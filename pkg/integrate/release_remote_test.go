@@ -5,7 +5,10 @@ package integrate
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -44,6 +47,201 @@ func releaseRemoteOptions(fx *testutil.WorktreeOrigin) CheckOptions {
 		Branch:   fx.Remote + "/develop",
 		Target:   fx.Remote + "/main",
 		Release:  true,
+	}
+}
+
+func TestRun_ReleaseCandidateReportsActualPushEndpointTarget(t *testing.T) {
+	t.Parallel()
+	fx := releaseRemoteFixture(t)
+	pushEndpoint := filepath.Join(t.TempDir(), "push.git")
+	runGit(t, fx.Clone, "clone", "--bare", fx.Origin, pushEndpoint)
+	runGit(t, fx.Clone, "remote", "set-url", "--push", fx.Remote, pushEndpoint)
+	opts := releaseRemoteOptions(fx)
+	opts.ReleaseCandidate, opts.NoFetch = true, true
+	opts.ExpectSource = strings.TrimSpace(gitOutput(t, fx.Clone, "rev-parse", fx.Remote+"/develop"))
+	opts.ExpectTarget = strings.TrimSpace(gitOutput(t, fx.Clone, "rev-parse", fx.Remote+"/main"))
+	report, err := Run(context.Background(), gitcmd.NewExecutor(), RunOptions{CheckOptions: opts})
+	if err != nil {
+		t.Fatalf("Run: %v\n%s", err, FormatRun(report))
+	}
+	if report.ReleaseTargetHead != opts.ExpectSource {
+		t.Fatalf("observed target = %q, want %q", report.ReleaseTargetHead, opts.ExpectSource)
+	}
+	if got := strings.TrimSpace(gitOutput(t, fx.Clone, "ls-remote", fx.Origin, "refs/heads/main")); !strings.HasPrefix(got, opts.ExpectTarget+"\t") {
+		t.Fatalf("fetch endpoint unexpectedly changed: %q", got)
+	}
+	if got := strings.TrimSpace(gitOutput(t, fx.Clone, "ls-remote", pushEndpoint, "refs/heads/main")); !strings.HasPrefix(got, opts.ExpectSource+"\t") {
+		t.Fatalf("push endpoint target = %q", got)
+	}
+	encoded, err := json.Marshal(BuildRunProtocol(report, nil, RunExitOK))
+	if err != nil || !strings.Contains(string(encoded), `"release_target_head":"`+opts.ExpectSource+`"`) {
+		t.Fatalf("release protocol = %s, error %v", encoded, err)
+	}
+}
+
+func TestRun_ReleaseCandidateDoesNotFastForwardAfterTargetChangesPostPush(t *testing.T) {
+	t.Parallel()
+	fx := releaseRemoteFixture(t)
+	opts := releaseRemoteOptions(fx)
+	opts.ReleaseCandidate, opts.NoFetch = true, true
+	opts.ExpectSource = strings.TrimSpace(gitOutput(t, fx.Clone, "rev-parse", fx.Remote+"/develop"))
+	opts.ExpectTarget = strings.TrimSpace(gitOutput(t, fx.Clone, "rev-parse", fx.Remote+"/main"))
+	hook := filepath.Join(fx.Origin, "hooks", "post-receive")
+	if err := os.WriteFile(hook, []byte("#!/bin/sh\ngit update-ref refs/heads/main "+opts.ExpectTarget+"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	report, err := Run(context.Background(), gitcmd.NewExecutor(), RunOptions{CheckOptions: opts})
+	if err == nil || report == nil || RunExitCode(report, err) != RunExitReclaimIncomplete {
+		t.Fatalf("Run = %+v, %v, want partial outcome", report, err)
+	}
+	if report.ReleaseTargetHead != opts.ExpectTarget {
+		t.Fatalf("observed target = %q, want %q", report.ReleaseTargetHead, opts.ExpectTarget)
+	}
+	if head := strings.TrimSpace(gitOutput(t, fx.Clone, "rev-parse", "HEAD")); head != opts.ExpectTarget {
+		t.Fatalf("local checkout advanced to %s before target proof", head)
+	}
+}
+
+func TestRun_ReleaseCandidateDoesNotFastForwardIfPostPushTargetIsMissing(t *testing.T) {
+	t.Parallel()
+	fx := releaseRemoteFixture(t)
+	opts := releaseRemoteOptions(fx)
+	opts.ReleaseCandidate, opts.NoFetch = true, true
+	opts.ExpectSource = strings.TrimSpace(gitOutput(t, fx.Clone, "rev-parse", fx.Remote+"/develop"))
+	opts.ExpectTarget = strings.TrimSpace(gitOutput(t, fx.Clone, "rev-parse", fx.Remote+"/main"))
+	hook := filepath.Join(fx.Origin, "hooks", "post-receive")
+	if err := os.WriteFile(hook, []byte("#!/bin/sh\ngit update-ref -d refs/heads/main\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	report, err := Run(context.Background(), gitcmd.NewExecutor(), RunOptions{CheckOptions: opts})
+	if err == nil || report == nil || RunExitCode(report, err) != RunExitReclaimIncomplete {
+		t.Fatalf("Run = %+v, %v, want partial outcome", report, err)
+	}
+	if report.ReleaseTargetHead != "" {
+		t.Fatalf("missing target produced observed SHA %q", report.ReleaseTargetHead)
+	}
+	if head := strings.TrimSpace(gitOutput(t, fx.Clone, "rev-parse", "HEAD")); head != opts.ExpectTarget {
+		t.Fatalf("local checkout advanced to %s before target proof", head)
+	}
+}
+
+func TestRun_ReleaseCandidateAllowsAdvancedIntegrationBranch(t *testing.T) {
+	t.Parallel()
+	fx := releaseRemoteFixture(t)
+	candidate := strings.TrimSpace(gitOutput(t, fx.Clone, "rev-parse", fx.Remote+"/develop"))
+	target := strings.TrimSpace(gitOutput(t, fx.Clone, "rev-parse", fx.Remote+"/main"))
+	runGit(t, fx.Worktree, "checkout", "-B", "develop", fx.Remote+"/develop")
+	writeRepoFile(t, fx.Worktree, "later.txt", "later\n")
+	runGit(t, fx.Worktree, "add", "later.txt")
+	runGit(t, fx.Worktree, "commit", "-m", "advance integration")
+	runGit(t, fx.Worktree, "push", fx.Remote, "develop")
+	advanced := strings.TrimSpace(gitOutput(t, fx.Worktree, "rev-parse", "HEAD"))
+	runGit(t, fx.Worktree, "checkout", "--detach")
+	runGit(t, fx.Worktree, "branch", "-D", "develop")
+	runGit(t, fx.Clone, "fetch", fx.Remote)
+
+	opts := releaseRemoteOptions(fx)
+	opts.ReleaseCandidate, opts.NoFetch = true, true
+	opts.ExpectSource, opts.ExpectTarget = candidate, target
+	report, err := Run(context.Background(), gitcmd.NewExecutor(), RunOptions{CheckOptions: opts})
+	if err != nil {
+		t.Fatalf("Run: %v\n%s", err, FormatRun(report))
+	}
+	if report.SHA != candidate {
+		t.Fatalf("promoted %s, want candidate %s", report.SHA, candidate)
+	}
+	if report.ReleaseTargetHead != candidate {
+		t.Fatalf("observed push endpoint target = %q, want %s", report.ReleaseTargetHead, candidate)
+	}
+	// A push to the explicit endpoint need not refresh the clone's tracking refs.
+	if got := gitOutput(t, fx.Origin, "rev-parse", "refs/heads/develop"); got != advanced {
+		t.Fatalf("remote integration ref = %s, want %s", got, advanced)
+	}
+	if got := gitOutput(t, fx.Origin, "rev-parse", "refs/heads/main"); got != candidate {
+		t.Fatalf("remote target ref = %s, want %s", got, candidate)
+	}
+	if got := gitOutput(t, fx.Clone, "rev-parse", "refs/heads/main"); got != candidate {
+		t.Fatalf("local target ref = %s, want %s", got, candidate)
+	}
+	if !strings.Contains(report.Reclaim.Skipped, "integration/default") {
+		t.Fatalf("release reclaimed integration ref: %+v", report.Reclaim)
+	}
+}
+
+func TestCheck_ReleaseCandidateRejectsMissingPinsAndUnrelatedCandidate(t *testing.T) {
+	t.Parallel()
+	fx := releaseRemoteFixture(t)
+	opts := releaseRemoteOptions(fx)
+	opts.ReleaseCandidate, opts.NoFetch = true, true
+	opts.ExpectSource = strings.TrimSpace(gitOutput(t, fx.Clone, "rev-parse", fx.Remote+"/develop"))
+	if _, err := Check(context.Background(), gitcmd.NewExecutor(), opts); err == nil {
+		t.Fatal("missing target pin accepted")
+	}
+	opts.ExpectTarget = strings.TrimSpace(gitOutput(t, fx.Clone, "rev-parse", fx.Remote+"/main"))
+	opts.ExpectSource = strings.Repeat("a", 40)
+	if _, err := Check(context.Background(), gitcmd.NewExecutor(), opts); !errors.Is(err, ErrSourceMismatch) {
+		t.Fatalf("missing candidate: %v, want source mismatch", err)
+	}
+	opts.ExpectSource = strings.TrimSpace(gitOutput(t, fx.Clone, "rev-parse", fx.Remote+"/develop"))
+	opts.NoFetch = false
+	if _, err := Check(context.Background(), gitcmd.NewExecutor(), opts); err == nil {
+		t.Fatal("release candidate accepted without --no-fetch")
+	}
+}
+
+func TestRun_ReleaseCandidateRefusesRewrittenRemoteSource(t *testing.T) {
+	t.Parallel()
+	fx := releaseRemoteFixture(t)
+	opts := releaseRemoteOptions(fx)
+	opts.ReleaseCandidate, opts.NoFetch = true, true
+	opts.ExpectSource = strings.TrimSpace(gitOutput(t, fx.Clone, "rev-parse", fx.Remote+"/develop"))
+	opts.ExpectTarget = strings.TrimSpace(gitOutput(t, fx.Clone, "rev-parse", fx.Remote+"/main"))
+	check, err := Check(context.Background(), gitcmd.NewExecutor(), opts)
+	if err != nil || !check.Ready {
+		t.Fatalf("Check: %v", err)
+	}
+	runGit(t, fx.Worktree, "push", "--force", fx.Remote, opts.ExpectTarget+":refs/heads/develop")
+	_, err = runChecked(context.Background(), gitcmd.NewExecutor(), RunOptions{CheckOptions: opts}, check)
+	if !errors.Is(err, ErrSourceMismatch) {
+		t.Fatalf("rewritten remote source: %v, want source mismatch", err)
+	}
+	remote := strings.TrimSpace(gitOutput(t, fx.Clone, "ls-remote", fx.Remote, "refs/heads/main"))
+	if !strings.HasPrefix(remote, opts.ExpectTarget+"\t") {
+		t.Fatalf("target moved after source rewrite: %s", remote)
+	}
+}
+
+func TestRun_ReleaseCandidateRejectsTargetMovement(t *testing.T) {
+	t.Parallel()
+	fx := releaseRemoteFixture(t)
+	opts := releaseRemoteOptions(fx)
+	opts.ReleaseCandidate, opts.NoFetch = true, true
+	opts.ExpectSource = strings.TrimSpace(gitOutput(t, fx.Clone, "rev-parse", fx.Remote+"/develop"))
+	opts.ExpectTarget = strings.TrimSpace(gitOutput(t, fx.Clone, "rev-parse", fx.Remote+"/main"))
+	check, err := Check(context.Background(), gitcmd.NewExecutor(), opts)
+	if err != nil || !check.Ready {
+		t.Fatalf("Check: %v", err)
+	}
+	runGit(t, fx.Worktree, "push", fx.Remote, opts.ExpectSource+":refs/heads/main")
+	_, err = runChecked(context.Background(), gitcmd.NewExecutor(), RunOptions{CheckOptions: opts}, check)
+	if !errors.Is(err, ErrTargetMismatch) {
+		t.Fatalf("moved target: %v, want target mismatch", err)
+	}
+}
+
+func TestCheck_ReleaseCandidateIgnoresReplaceRefs(t *testing.T) {
+	t.Parallel()
+	fx := releaseRemoteFixture(t)
+	opts := releaseRemoteOptions(fx)
+	opts.ReleaseCandidate, opts.NoFetch = true, true
+	opts.ExpectTarget = strings.TrimSpace(gitOutput(t, fx.Clone, "rev-parse", fx.Remote+"/main"))
+	tip := strings.TrimSpace(gitOutput(t, fx.Clone, "rev-parse", fx.Remote+"/develop"))
+	tree := strings.TrimSpace(gitOutput(t, fx.Clone, "rev-parse", "HEAD^{tree}"))
+	unrelated := strings.TrimSpace(gitOutput(t, fx.Clone, "commit-tree", tree, "-m", "unrelated candidate"))
+	runGit(t, fx.Clone, "replace", tip, unrelated)
+	opts.ExpectSource = unrelated
+	if _, err := Check(context.Background(), gitcmd.NewExecutor(), opts); !errors.Is(err, ErrSourceMismatch) {
+		t.Fatalf("replacement made unrelated candidate eligible: %v", err)
 	}
 }
 

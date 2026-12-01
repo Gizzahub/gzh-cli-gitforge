@@ -26,13 +26,16 @@ type RunOptions struct {
 
 // RunReport is the result of integrate run.
 type RunReport struct {
-	Check      *CheckReport
-	Source     string
-	Target     string
-	SHA        string
-	Reclaim    ReclaimResult
-	Printed    []string
-	Integrated bool
+	Check  *CheckReport
+	Source string
+	Target string
+	SHA    string
+	// ReleaseTargetHead is the target observed at the actual push endpoint
+	// after a pinned release push. Empty means that observation was unavailable.
+	ReleaseTargetHead string
+	Reclaim           ReclaimResult
+	Printed           []string
+	Integrated        bool
 	// Receipt is the durable evidence recorded for an execution-context run;
 	// nil for a legacy run.
 	Receipt *Receipt
@@ -84,6 +87,9 @@ func run(ctx context.Context, exec *gitcmd.Executor, opts RunOptions) (*RunRepor
 	}
 	if opts.Execution != nil {
 		opts.ExpectSource = opts.Execution.ExpectSource
+	}
+	if opts.ReleaseCandidate && opts.Execution != nil {
+		return nil, fmt.Errorf("--release-candidate cannot be combined with an execution record")
 	}
 	if err := requireHotfixRun(opts); err != nil {
 		return nil, err
@@ -213,6 +219,7 @@ func runChecked(ctx context.Context, exec *gitcmd.Executor, opts RunOptions, che
 		dir = "."
 	}
 	g := newGitRepo(exec, dir)
+	g.isolatedJudgment = opts.ReleaseCandidate
 	root, err := g.toplevel(ctx)
 	if err != nil {
 		return report, err
@@ -222,23 +229,12 @@ func runChecked(ctx context.Context, exec *gitcmd.Executor, opts RunOptions, che
 		return report, err
 	}
 
-	// A source that moved after Check is, under --expect-source, a
-	// mismatch with the approval, not a generic revalidation failure: compare
-	// it first so the caller gets ErrSourceMismatch (exit 4) for it too.
-	if err := requireExpectedSource(ctx, g, check.Plan.Branch, opts.ExpectSource); err != nil {
-		return report, err
-	}
-	sourceSHA, targetSHA, targetName, err := revalidateCheckedRefsForExpectedTarget(ctx, g, check, opts.NoFetch, opts.ExpectTarget)
+	sourceSHA, targetSHA, targetName, err := revalidateRunPair(ctx, g, opts, check)
 	if err != nil {
 		return report, err
 	}
-
-	anc, err := g.isAncestor(ctx, targetSHA, sourceSHA)
-	if err != nil {
+	if err := verifyRunFastForward(ctx, g, opts, check.Plan, targetSHA, sourceSHA); err != nil {
 		return report, err
-	}
-	if !anc {
-		return report, fmt.Errorf("%s is not an ancestor of %s; rebase and re-check", check.Plan.Target, check.Plan.Branch)
 	}
 	if err := revalidateController(ctx, g, check); err != nil {
 		return report, err
@@ -278,7 +274,7 @@ func runChecked(ctx context.Context, exec *gitcmd.Executor, opts RunOptions, che
 		report.Receipt = receipt
 		pushRemote = receipt.PushRemote
 	}
-	if err := pushFastForwardWithExpectedTarget(ctx, g, pushRemote, check.Plan.Remote, opts.ExpectTarget != "", sourceSHA, targetName, check.Plan.TargetSHA); err != nil {
+	if err := pushCheckedRun(ctx, g, opts, report, pushRemote, sourceSHA, targetName); err != nil {
 		return report, err
 	}
 	if report.Receipt != nil {
@@ -299,6 +295,64 @@ func runChecked(ctx context.Context, exec *gitcmd.Executor, opts RunOptions, che
 	return finishRunReclaim(ctx, exec, g, root, common, targetName, report, opts.NoFetch)
 }
 
+func revalidateRunPair(ctx context.Context, g gitRepo, opts RunOptions, check *CheckReport) (sourceSHA, targetSHA, targetName string, err error) {
+	// For a tip-only integration a moved source is an approval mismatch.
+	// Pinned releases check that the candidate is still in the source history.
+	if !opts.ReleaseCandidate {
+		if err := requireExpectedSource(ctx, g, check.Plan.Branch, opts.ExpectSource); err != nil {
+			return "", "", "", err
+		}
+	}
+	return revalidateCheckedRefsForExpectedTarget(ctx, g, check, opts.NoFetch, opts.ExpectTarget)
+}
+
+func verifyRunFastForward(ctx context.Context, g gitRepo, opts RunOptions, plan TargetPlan, targetSHA, sourceSHA string) error {
+	var ancestor bool
+	var err error
+	if opts.ReleaseCandidate {
+		ancestor, err = releaseCandidateAncestor(ctx, g, targetSHA, sourceSHA)
+	} else {
+		ancestor, err = g.isAncestor(ctx, targetSHA, sourceSHA)
+	}
+	if err != nil {
+		return err
+	}
+	if !ancestor {
+		return fmt.Errorf("%s is not an ancestor of %s; rebase and re-check", plan.Target, plan.Branch)
+	}
+	return nil
+}
+
+func pushCheckedRun(ctx context.Context, g gitRepo, opts RunOptions, report *RunReport, pushRemote, sourceSHA, targetName string) error {
+	plan := report.Check.Plan
+	if opts.ReleaseCandidate {
+		var err error
+		pushRemote, err = verifyReleaseCandidateAtPushEndpoint(ctx, g, plan)
+		if err != nil {
+			return err
+		}
+	}
+	if err := pushFastForwardWithExpectedTarget(ctx, g, pushRemote, plan.Remote, opts.ExpectTarget != "", sourceSHA, targetName, plan.TargetSHA); err != nil {
+		return err
+	}
+	if !opts.ReleaseCandidate {
+		return nil
+	}
+	// A successful push followed by a failed observation is a partial result.
+	// Leave the local target checkout alone until the endpoint confirms it.
+	report.Integrated = true
+	report.SHA = sourceSHA
+	observed, err := exactRemoteSHA(ctx, g, pushRemote, "refs/heads/"+targetName)
+	report.ReleaseTargetHead = observed
+	if err != nil {
+		return fmt.Errorf("target push succeeded but the release target could not be verified at the push endpoint: %w", err)
+	}
+	if observed != sourceSHA {
+		return fmt.Errorf("target push succeeded but the release target is now %s instead of %s at the push endpoint", observed, sourceSHA)
+	}
+	return nil
+}
+
 func revalidateCheckedRefs(ctx context.Context, g gitRepo, check *CheckReport, noFetch bool) (sourceSHA, targetSHA, targetName string, err error) {
 	return revalidateCheckedRefsForExpectedTarget(ctx, g, check, noFetch, "")
 }
@@ -313,7 +367,26 @@ func revalidateCheckedRefsForExpectedTarget(ctx context.Context, g gitRepo, chec
 	if err != nil {
 		return "", "", "", err
 	}
-	if !ok || sourceSHA != check.Plan.BranchSHA {
+	if check.Plan.ReleaseCandidate {
+		if !ok {
+			return "", "", "", fmt.Errorf("%w: integration source disappeared", ErrSourceMismatch)
+		}
+		tracking, exists, trackingErr := g.revParse(ctx, "refs/remotes/"+check.Plan.Branch)
+		if trackingErr != nil {
+			return "", "", "", trackingErr
+		}
+		if !exists || tracking != sourceSHA {
+			return "", "", "", fmt.Errorf("%w: integration tracking ref is shadowed", ErrSourceMismatch)
+		}
+		ancestor, ancestryErr := releaseCandidateAncestor(ctx, g, check.Plan.BranchSHA, sourceSHA)
+		if ancestryErr != nil {
+			return "", "", "", fmt.Errorf("verify release candidate ancestry: %w", ancestryErr)
+		}
+		if !ancestor {
+			return "", "", "", fmt.Errorf("%w: release candidate is no longer in the integration branch", ErrSourceMismatch)
+		}
+		sourceSHA = check.Plan.BranchSHA
+	} else if !ok || sourceSHA != check.Plan.BranchSHA {
 		return "", "", "", fmt.Errorf("source branch changed during readiness; re-run check")
 	}
 	targetName = targetBranchName(check.Plan.Target, check.Plan.Remote)
@@ -344,6 +417,28 @@ func revalidateCheckedRefsForExpectedTarget(ctx context.Context, g gitRepo, chec
 		return "", "", "", fmt.Errorf("%w: target %s is %s, expected %s", ErrTargetMismatch, targetRef, targetSHA, check.Plan.TargetSHA)
 	}
 	return sourceSHA, targetSHA, targetName, nil
+}
+
+// verifyReleaseCandidateAtPushEndpoint checks the source at the exact remote
+// used for the target push. Missing local objects make the ancestry check fail
+// closed, including under --no-fetch.
+func verifyReleaseCandidateAtPushEndpoint(ctx context.Context, g gitRepo, plan TargetPlan) (string, error) {
+	endpoint, err := pushEndpoint(ctx, g, plan.Remote)
+	if err != nil {
+		return "", err
+	}
+	remoteTip, err := exactRemoteSHA(ctx, g, endpoint, "refs/heads/"+plan.Integration.Name)
+	if err != nil {
+		return "", fmt.Errorf("read release source at push endpoint: %w", err)
+	}
+	ancestor, err := releaseCandidateAncestor(ctx, g, plan.BranchSHA, remoteTip)
+	if err != nil {
+		return "", fmt.Errorf("verify release candidate against remote source: %w", err)
+	}
+	if !ancestor {
+		return "", fmt.Errorf("%w: release candidate is no longer in the remote integration history", ErrSourceMismatch)
+	}
+	return endpoint, nil
 }
 
 func pushFastForwardWithExpectedTarget(ctx context.Context, g gitRepo, remote, remoteName string, expectTarget bool, sourceSHA, targetName, checkedTargetSHA string) error {

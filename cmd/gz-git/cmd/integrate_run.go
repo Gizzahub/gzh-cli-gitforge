@@ -19,6 +19,7 @@ var (
 	integrateRunTarget           string
 	integrateRunDirectToDefault  bool
 	integrateRunRelease          bool
+	integrateRunReleaseCandidate bool
 	integrateRunHotfix           bool
 	integrateRunControllerConfig string
 	integrateRunNoFetch          bool
@@ -54,6 +55,13 @@ integrationBranch unchanged. Any
 violation pushes nothing. Bringing the hotfix back into the integration branch
 is a separate step that this command does not perform. With --json the
 document carries landing: "hotfix".
+
+--release-candidate promotes the full commit named by --source when it is an
+ancestor of origin's integration branch. It requires --release, --no-fetch,
+and a full commit pin on --target. The source is checked at the push endpoint
+just before the target push, and the target uses an exact lease. The server
+must prevent integration-branch force updates and deletion while promotion is
+in progress because the source read and target update are separate operations.
 
 Reclaim only runs for names matching the repo-root taskPattern.
 No declaration means reclaim nothing. Remote branch delete uses
@@ -108,6 +116,7 @@ func init() {
 	integrateRunCmd.Flags().StringVar(&integrateRunTarget, "target", "", "integration target (required when none can be resolved)")
 	integrateRunCmd.Flags().BoolVar(&integrateRunDirectToDefault, "direct-to-default", false, "allow targeting the default branch when no integration branch exists")
 	integrateRunCmd.Flags().BoolVar(&integrateRunRelease, "release", false, "promote the integration branch onto the default branch")
+	integrateRunCmd.Flags().BoolVar(&integrateRunReleaseCandidate, "release-candidate", false, "promote a pinned ancestor of the integration branch; requires --release, --source, pinned --target and --no-fetch")
 	integrateRunCmd.Flags().BoolVar(&integrateRunHotfix, "hotfix", false, "land a task branch on the default branch without a release; requires --source, --record, --owner and a pinned --target")
 	integrateRunCmd.Flags().StringVar(&integrateRunControllerConfig, "controller-config", "", "explicit devbox/controller config; never searched automatically")
 	integrateRunCmd.Flags().BoolVar(&integrateRunNoFetch, "no-fetch", false, "integrate from local tracking refs without fetching; remote delete failures fail closed")
@@ -174,6 +183,7 @@ func runIntegrateRun(cmd *cobra.Command, args []string) error {
 			Target:           runArgs.Target,
 			DirectToDefault:  integrateRunDirectToDefault,
 			Release:          integrateRunRelease,
+			ReleaseCandidate: integrateRunReleaseCandidate,
 			Hotfix:           integrateRunHotfix,
 			ControllerConfig: integrateRunControllerConfig,
 			NoFetch:          integrateRunNoFetch,

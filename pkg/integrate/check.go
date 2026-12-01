@@ -34,6 +34,9 @@ type CheckOptions struct {
 	Target          string
 	DirectToDefault bool
 	Release         bool
+	// ReleaseCandidate promotes ExpectSource even if the integration ref has
+	// advanced, after proving the candidate remains in its history.
+	ReleaseCandidate bool
 	// Hotfix lands a task branch on the default branch without a release, under
 	// the conditions in hotfix.go.
 	Hotfix            bool
@@ -94,16 +97,14 @@ func Check(ctx context.Context, exec *gitcmd.Executor, opts CheckOptions) (repor
 	if exec == nil {
 		return nil, fmt.Errorf("git executor is nil")
 	}
-	if err := normalizeExpectedApprovals(&opts); err != nil {
-		return nil, err
-	}
-	if err := validateHotfixOptions(opts); err != nil {
+	if err := validateCheckOptions(&opts); err != nil {
 		return nil, err
 	}
 	g, root, err := openCheckRepo(ctx, exec, opts.RepoPath)
 	if err != nil {
 		return nil, err
 	}
+	g.isolatedJudgment = opts.ReleaseCandidate
 
 	repositoryTarget := strings.TrimSpace(opts.ControllerConfig) == "" && len(opts.IntegrationConfig) == 0
 	controller, err := resolveCheckController(ctx, g, &opts)
@@ -189,6 +190,16 @@ func Check(ctx context.Context, exec *gitcmd.Executor, opts CheckOptions) (repor
 	}
 	report.Ready = report.Failures == 0
 	return report, nil
+}
+
+func validateCheckOptions(opts *CheckOptions) error {
+	if err := normalizeExpectedApprovals(opts); err != nil {
+		return err
+	}
+	if opts.ReleaseCandidate && (!opts.Release || opts.ExpectSource == "" || opts.ExpectTarget == "" || !opts.NoFetch || opts.Hotfix || opts.ControllerConfig != "") {
+		return fmt.Errorf("--release-candidate requires --release, --source, a pinned --target and --no-fetch without --hotfix or --controller-config")
+	}
+	return validateHotfixOptions(*opts)
 }
 
 // openCheckRepo binds the executor to the requested repository path and

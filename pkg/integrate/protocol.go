@@ -21,6 +21,9 @@ type RunProtocol struct {
 	SchemaVersion int    `json:"schema_version"`
 	Command       string `json:"command"`
 	Integrated    bool   `json:"integrated"`
+	// ReleaseTargetHead is reported only when a pinned release observed its
+	// target at the push endpoint after the push.
+	ReleaseTargetHead string `json:"release_target_head,omitempty"`
 	// Landing is "hotfix" for a --hotfix landing and omitted for any other.
 	Landing             string           `json:"landing,omitempty"`
 	ExecutionID         string           `json:"execution_id"`
@@ -61,6 +64,7 @@ func BuildRunProtocol(report *RunReport, err error, exitCode int) *RunProtocol {
 	}
 	if report != nil {
 		p.Integrated = report.Integrated
+		p.ReleaseTargetHead = report.ReleaseTargetHead
 		p.TaskSHA = report.SHA
 		p.ReclaimSkipped = report.Reclaim.Skipped
 		p.ReclaimDone = report.Reclaim.Done

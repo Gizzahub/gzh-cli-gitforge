@@ -22,6 +22,25 @@ task-branch rules: HEAD must be that branch.
 gz-git runs no repository code, so the git rows alone decide readiness
 ([removed gate declarations](integrate-prepare-profile.md)).
 
+## Pinned release candidate
+
+`gz-git integrate run origin/develop --release --release-candidate --source <candidate> --target origin/master@<target>`
+with `--no-fetch` promotes the exact candidate. Both pins are full commit
+IDs. The integration branch comes from the committed default-branch
+declaration. New commits on that integration branch can land while the
+candidate is verified. The candidate must remain in its history, and the
+default branch must still be at the expected target.
+
+Use a Git version that supports `--no-lazy-fetch`, and make sure the commit
+objects and current remote-tracking refs are available locally. The provider
+rechecks source ancestry at the target's push endpoint immediately before
+performing a fast-forward push with an exact target lease. After the push it
+reads the target at the same endpoint. On a successful observation, the
+`--json` response carries the observed SHA as `release_target_head`. The
+source read and target update are separate operations. The server must protect the
+integration branch against deletion and non-fast-forward updates throughout
+promotion. Release never reclaims either standing branch.
+
 ## Declaration source
 
 A release reads the repository-root `.gz-git.{yaml,yml,json}` from commits,

@@ -13,8 +13,9 @@ import (
 )
 
 type gitRepo struct {
-	exec *gitcmd.Executor
-	dir  string
+	exec             *gitcmd.Executor
+	dir              string
+	isolatedJudgment bool
 }
 
 func newGitRepo(exec *gitcmd.Executor, dir string) gitRepo {
@@ -22,7 +23,14 @@ func newGitRepo(exec *gitcmd.Executor, dir string) gitRepo {
 }
 
 func (g gitRepo) run(ctx context.Context, args ...string) (*gitcmd.Result, error) {
-	res, err := g.exec.Run(ctx, g.dir, args...)
+	var res *gitcmd.Result
+	var err error
+	if g.isolatedJudgment {
+		res, err = g.exec.RunWithEnv(ctx, g.dir, releaseJudgmentEnv(),
+			append([]string{"--no-lazy-fetch", "--no-replace-objects"}, args...)...)
+	} else {
+		res, err = g.exec.Run(ctx, g.dir, args...)
+	}
 	if err != nil {
 		return res, fmt.Errorf("git %s: %w", strings.Join(args, " "), err)
 	}
@@ -30,6 +38,16 @@ func (g gitRepo) run(ctx context.Context, args ...string) (*gitcmd.Result, error
 }
 
 func (g gitRepo) output(ctx context.Context, args ...string) (string, error) {
+	if g.isolatedJudgment {
+		result, err := g.run(ctx, args...)
+		if err != nil {
+			return "", err
+		}
+		if result.ExitCode != 0 {
+			return "", fmt.Errorf("git %s exited %d: %s", strings.Join(args, " "), result.ExitCode, strings.TrimSpace(result.Stderr))
+		}
+		return strings.TrimSpace(result.Stdout), nil
+	}
 	out, err := g.exec.RunOutput(ctx, g.dir, args...)
 	if err != nil {
 		return "", fmt.Errorf("git %s: %w", strings.Join(args, " "), err)

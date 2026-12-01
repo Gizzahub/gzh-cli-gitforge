@@ -137,6 +137,7 @@ func setIntegrateRunGlobals(t *testing.T) func() {
 	origTarget := integrateRunTarget
 	origDirect := integrateRunDirectToDefault
 	origRelease := integrateRunRelease
+	origReleaseCandidate := integrateRunReleaseCandidate
 	origController := integrateRunControllerConfig
 	origNoFetch := integrateRunNoFetch
 	origSource := integrateRunSource
@@ -147,6 +148,7 @@ func setIntegrateRunGlobals(t *testing.T) func() {
 	integrateRunTarget = ""
 	integrateRunDirectToDefault = false
 	integrateRunRelease = false
+	integrateRunReleaseCandidate = false
 	integrateRunControllerConfig = ""
 	integrateRunNoFetch = false
 	integrateRunSource = ""
@@ -159,6 +161,7 @@ func setIntegrateRunGlobals(t *testing.T) func() {
 		integrateRunTarget = origTarget
 		integrateRunDirectToDefault = origDirect
 		integrateRunRelease = origRelease
+		integrateRunReleaseCandidate = origReleaseCandidate
 		integrateRunControllerConfig = origController
 		integrateRunNoFetch = origNoFetch
 		integrateRunSource = origSource

@@ -93,6 +93,9 @@ type TargetPlan struct {
 	Integration Resolution
 	HeadSHA     string
 	Release     bool
+	// ReleaseCandidate distinguishes a pinned candidate from the live source tip.
+	ReleaseCandidate bool
+	SourceTip        string
 	// Hotfix reports a landing on the default branch without a release
 	// (hotfix.go).
 	Hotfix bool
@@ -161,13 +164,9 @@ func resolveTarget(ctx context.Context, g gitRepo, exec *gitcmd.Executor, opts C
 		return plan, err
 	}
 
-	// The source is read after the fetch, so a remote-tracking source is the
-	// commit the fetch just saw and the expectation compares that same SHA.
-	sha, err := resolveSource(ctx, g, branch, opts.ExpectSource)
-	if err != nil {
+	if err := resolvePlannedSource(ctx, g, &plan, opts); err != nil {
 		return plan, err
 	}
-	plan.BranchSHA = sha
 
 	var releaseTargetSHA string
 	if opts.Release {
@@ -220,11 +219,40 @@ func resolveTarget(ctx context.Context, g gitRepo, exec *gitcmd.Executor, opts C
 	plan.Target = target
 	plan.TargetSHA = tsha
 	plan.Release = opts.Release
+	plan.ReleaseCandidate = opts.ReleaseCandidate
 	plan.Hotfix = opts.Hotfix
 	if err := requireLandingRules(ctx, g, plan); err != nil {
 		return plan, err
 	}
 	return plan, rejectHeuristicRunPlan(plan, opts)
+}
+
+// resolvePlannedSource runs after the fetch. A tip-only integration compares
+// the observed source with its pin. A pinned release checks ancestry and keeps
+// both the observed integration tip and the candidate to be promoted.
+func resolvePlannedSource(ctx context.Context, g gitRepo, plan *TargetPlan, opts CheckOptions) error {
+	if !opts.ReleaseCandidate {
+		sha, err := resolveSource(ctx, g, plan.Branch, opts.ExpectSource)
+		plan.BranchSHA = sha
+		return err
+	}
+	tip, err := resolveSource(ctx, g, plan.Branch, "")
+	if err != nil {
+		return err
+	}
+	candidate, ok, err := g.revParse(ctx, opts.ExpectSource)
+	if err != nil || !ok || candidate != opts.ExpectSource {
+		return fmt.Errorf("%w: release candidate is unavailable or not a commit", ErrSourceMismatch)
+	}
+	ancestor, err := releaseCandidateAncestor(ctx, g, candidate, tip)
+	if err != nil {
+		return fmt.Errorf("verify release candidate ancestry: %w", err)
+	}
+	if !ancestor {
+		return fmt.Errorf("%w: release candidate is not in the integration branch history", ErrSourceMismatch)
+	}
+	plan.SourceTip, plan.BranchSHA = tip, candidate
+	return nil
 }
 
 // resolveSource reads the source commit and holds it to the caller's
@@ -311,6 +339,9 @@ func resolveReleaseTarget(ctx context.Context, g gitRepo, target string) (string
 // requireRemoteReleaseRef holds a remote release source to the
 // remote-tracking ref it claims to be.
 func requireRemoteReleaseRef(ctx context.Context, g gitRepo, plan TargetPlan) error {
+	if plan.ReleaseCandidate && (plan.Remote != "origin" || plan.Branch != "origin/"+plan.Integration.Name || plan.Target != plan.DefaultRef) {
+		return fmt.Errorf("--release-candidate requires the origin integration ref and origin default target")
+	}
 	if !plan.releasesRemoteRef() {
 		return nil
 	}
@@ -322,7 +353,11 @@ func requireRemoteReleaseRef(ctx context.Context, g gitRepo, plan TargetPlan) er
 	if err != nil {
 		return err
 	}
-	if !ok || remoteSHA != plan.BranchSHA {
+	expected := plan.BranchSHA
+	if plan.ReleaseCandidate {
+		expected = plan.SourceTip
+	}
+	if !ok || remoteSHA != expected {
 		return fmt.Errorf("release source %s does not resolve to refs/remotes/%s; a local branch with that name shadows it", plan.Branch, plan.Branch)
 	}
 	return nil
