@@ -315,6 +315,120 @@ func TestScratchCreationRefusesReplacedConflictStorage(t *testing.T) {
 	}
 }
 
+func TestContinueConflictAcceptsOnlyTheStagedResolution(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		want Outcome
+	}{
+		{name: "unresolved", want: OutcomeRefused},
+		{name: "staged outside conflict", want: OutcomeRefused},
+		{name: "unstaged", want: OutcomeRefused},
+		{name: "metadata changed", want: OutcomeRefused},
+		{name: "staged resolution", want: OutcomePrepared},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t, true)
+			parent, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(parent, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			paused := PrepareWithConflicts(t.Context(), f.request(), parent, []string{"shared.txt", "task.txt"})
+			if paused.Outcome != OutcomeConflict || paused.Conflict == nil {
+				t.Fatalf("prepare = %+v, want checkpoint", paused)
+			}
+			checkpoint := *paused.Conflict
+			scratch := checkpoint.ScratchPath
+			t.Cleanup(func() {
+				runGit(t, f.canonical, "worktree", "remove", "--force", "--", scratch)
+			})
+			if tc.name != "unresolved" {
+				write(t, filepath.Join(scratch, "shared.txt"), "resolution\n")
+				runGit(t, scratch, "add", "--", "shared.txt")
+			}
+			switch tc.name {
+			case "staged outside conflict":
+				write(t, filepath.Join(scratch, "task.txt"), "unrelated staged edit\n")
+				runGit(t, scratch, "add", "--", "task.txt")
+			case "unstaged":
+				write(t, filepath.Join(scratch, "shared.txt"), "extra unstaged edit\n")
+			case "metadata changed":
+				write(t, filepath.Join(checkpoint.ScratchGitDir, "rebase-merge", "git-rebase-todo"), "# modified\n")
+			}
+			got := ContinueConflict(t.Context(), checkpoint, parent)
+			if got.Outcome != tc.want {
+				t.Fatalf("continue = %+v, want %s", got, tc.want)
+			}
+			if head := gitOutput(t, f.task, "rev-parse", "HEAD"); head != f.taskHead {
+				t.Fatalf("original task HEAD moved to %s", head)
+			}
+			if tc.want == OutcomeRefused {
+				if head := gitOutput(t, scratch, "rev-parse", "HEAD"); head != checkpoint.ScratchHEAD || got.Prepared != nil {
+					t.Fatalf("refused continuation changed scratch HEAD to %s: %+v", head, got)
+				}
+				return
+			}
+			if got.Prepared == nil || !got.OriginalUnchanged || !got.RetainedScratch || got.RetainedScratchPath != scratch {
+				t.Fatalf("continue did not retain scratch and pin candidate: %+v", got)
+			}
+			if tree := gitOutput(t, f.canonical, "show", got.Prepared.CandidateOID+":shared.txt"); tree != "resolution" {
+				t.Fatalf("candidate resolution = %q", tree)
+			}
+			if err := Release(t.Context(), f.canonical, *got.Prepared); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestContinueConflictAdvancesToANewCheckpoint(t *testing.T) {
+	f := newFixture(t, true)
+	write(t, filepath.Join(f.task, "shared.txt"), "second task edit\n")
+	runGit(t, f.task, "add", "--", "shared.txt")
+	runGit(t, f.task, "commit", "-m", "second task commit")
+	f.taskHead = gitOutput(t, f.task, "rev-parse", "HEAD")
+	parent, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(parent, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	first := PrepareWithConflicts(t.Context(), f.request(), parent, []string{"shared.txt"})
+	if first.Conflict == nil {
+		t.Fatalf("prepare = %+v, want first conflict", first)
+	}
+	scratch := first.Conflict.ScratchPath
+	t.Cleanup(func() {
+		runGit(t, f.canonical, "worktree", "remove", "--force", "--", scratch)
+	})
+	write(t, filepath.Join(scratch, "shared.txt"), "first resolution\n")
+	runGit(t, scratch, "add", "--", "shared.txt")
+	next := ContinueConflict(t.Context(), *first.Conflict, parent)
+	if next.Outcome != OutcomeConflict || next.Conflict == nil || next.Prepared != nil ||
+		next.Conflict.ScratchPath != scratch || next.Conflict.RebaseHEAD != f.taskHead ||
+		next.Conflict.ScratchHEAD == first.Conflict.ScratchHEAD {
+		t.Fatalf("continue = %+v, want a new conflict checkpoint", next)
+	}
+	write(t, filepath.Join(scratch, "shared.txt"), "second resolution\n")
+	runGit(t, scratch, "add", "--", "shared.txt")
+	if old := ContinueConflict(t.Context(), *first.Conflict, parent); old.Outcome != OutcomeRefused {
+		t.Fatalf("stale checkpoint = %+v, want refusal", old)
+	}
+	final := ContinueConflict(t.Context(), *next.Conflict, parent)
+	if final.Outcome != OutcomePrepared || final.Prepared == nil {
+		t.Fatalf("continue = %+v, want candidate from the second resolution", final)
+	}
+	if gitOutput(t, f.canonical, "show", final.Prepared.CandidateOID+":shared.txt") != "second resolution" {
+		t.Fatal("prepared candidate differs from the second resolution")
+	}
+	if err := Release(t.Context(), f.canonical, *final.Prepared); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestPrepareCleanRejectsDirtyAndUnsafeConfiguration(t *testing.T) {
 	f := newFixture(t, false)
 	write(t, filepath.Join(f.task, "untracked.txt"), "x\n")

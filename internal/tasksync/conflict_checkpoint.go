@@ -143,6 +143,18 @@ func observeConflictCheckpoint(ctx context.Context, exec *gitcmd.Executor, reque
 	if err := scratch.verifyStorage(); err != nil {
 		return nil, err
 	}
+	scope, err := conflictPathSet(conflicts)
+	if err != nil {
+		return nil, err
+	}
+	indexDigest, err := conflictIndexDigest(ctx, exec, scratch.path, scope)
+	if err != nil {
+		return nil, err
+	}
+	rebaseDigest, err := conflictRebaseDigest(scratch.adminID)
+	if err != nil {
+		return nil, err
+	}
 	allowedPaths := make([]string, 0, len(allowed))
 	for path := range allowed {
 		allowedPaths = append(allowedPaths, path)
@@ -151,6 +163,7 @@ func observeConflictCheckpoint(ctx context.Context, exec *gitcmd.Executor, reque
 	return &ConflictCheckpoint{
 		Request: request, ScratchPath: scratch.path, ScratchGitDir: scratch.adminID,
 		ScratchHEAD: head, RebaseHEAD: stopped, ConflictPaths: conflicts, AllowedPaths: allowedPaths,
+		IndexDigest: indexDigest, RebaseDigest: rebaseDigest,
 	}, nil
 }
 

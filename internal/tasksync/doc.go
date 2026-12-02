@@ -26,8 +26,10 @@ prepared candidate와 실제 task 동기화 완료를 구분한다.
 범위에 속하고 원본과 source가 그대로인 경우에만,
 scratch의 Git 디렉터리와 HEAD, 멈춘 커밋을 묶은 내부 checkpoint를 돌려준다.
 경로 범위가 다르거나 검증에 실패하면 scratch를 보존하고 결과를 `uncertain`으로 반환한다.
-기존 `PrepareClean`은 충돌 시 원복한다. 이 checkpoint를 소비하는 재개·취소와 CLI 연결은
-후속 계약의 범위다.
+기존 `PrepareClean`은 충돌 시 원복한다. 내부 `ContinueConflict`는 호출자가 checkpoint의
+소유권 잠금을 잡은 상태에서 실행한다. 고정된 Git 상태와 충돌 외 index를 대조하고,
+staged 해결만 진행한다. 다음 충돌은 새 checkpoint를 돌려준다. 완료하면 후보를
+private ref에 고정하고 결과 기록 전까지 scratch를 보존한다. 취소와 CLI 연결은 후속 범위다.
 
 공유 Git 상태에는 scratch worktree 관리 자료와 새 commit object가 생긴다.
 반환 candidate는 소유된 private ref로 도달 가능하게 유지하며, caller가 결과를 수용하거나

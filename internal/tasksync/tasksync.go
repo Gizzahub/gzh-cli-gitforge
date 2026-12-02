@@ -95,6 +95,8 @@ type ConflictCheckpoint struct {
 	RebaseHEAD    string
 	ConflictPaths []string
 	AllowedPaths  []string
+	IndexDigest   string
+	RebaseDigest  string
 }
 
 // PrepareClean replays the pinned task head on the pinned source in an owned,
@@ -118,19 +120,27 @@ func PrepareWithConflicts(ctx context.Context, request Request, scratchParent st
 		return refused(err)
 	}
 	defer storage.Close()
-	if len(allowedPaths) == 0 {
-		return refused(fmt.Errorf("conflict preparation needs allowed paths"))
+	allowed, err := conflictPathSet(allowedPaths)
+	if err != nil {
+		return refused(err)
 	}
-	allowed := make(map[string]bool, len(allowedPaths))
-	for _, path := range allowedPaths {
+	return prepare(ctx, request, randomHandle, storage, allowed)
+}
+
+func conflictPathSet(paths []string) (map[string]bool, error) {
+	if len(paths) == 0 {
+		return nil, fmt.Errorf("conflict scope is empty")
+	}
+	allowed := make(map[string]bool, len(paths))
+	for _, path := range paths {
 		first, _, _ := strings.Cut(path, "/")
 		if !filepath.IsLocal(path) || path == "." || filepath.Clean(path) != path ||
 			strings.EqualFold(first, ".git") || strings.ContainsAny(path, "\\\x00\r\n") || allowed[path] {
-			return refused(fmt.Errorf("invalid or duplicate allowed conflict path"))
+			return nil, fmt.Errorf("invalid or duplicate conflict path")
 		}
 		allowed[path] = true
 	}
-	return prepare(ctx, request, randomHandle, storage, allowed)
+	return allowed, nil
 }
 
 func prepare(ctx context.Context, request Request, newHandle func() (string, error), storage *os.Root, allowedConflicts map[string]bool) Result {
