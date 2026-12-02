@@ -275,6 +275,46 @@ func TestPrepareWithConflictsRefusesStorageInsideTaskWorktree(t *testing.T) {
 	}
 }
 
+func TestScratchCreationRefusesReplacedConflictStorage(t *testing.T) {
+	f := newFixture(t, true)
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	parent := filepath.Join(root, "checkpoint-storage")
+	if err := os.Mkdir(parent, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	storage, err := openConflictStorage(f.request(), parent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer storage.Close()
+	moved := filepath.Join(root, "original-storage")
+	if err := os.Rename(parent, moved); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(parent, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	before := worktreeCount(t, f.canonical)
+	executor, err := newExecutor()
+	if err != nil {
+		t.Fatal(err)
+	}
+	scratch, result := createScratch(t.Context(), executor, f.canonical, f.taskHead, storage)
+	if scratch != nil || result == nil || result.Outcome != OutcomeUncertain || result.RetainedScratch ||
+		!strings.Contains(result.Reason, "storage identity changed") || worktreeCount(t, f.canonical) != before {
+		t.Fatalf("createScratch = %+v, %+v, want replacement refusal with unchanged worktrees", scratch, result)
+	}
+	for _, dir := range []string{parent, moved} {
+		entries, err := os.ReadDir(dir)
+		if err != nil || len(entries) != 0 {
+			t.Fatalf("unexpected scratch under %s: %v, %v", dir, entries, err)
+		}
+	}
+}
+
 func TestPrepareCleanRejectsDirtyAndUnsafeConfiguration(t *testing.T) {
 	f := newFixture(t, false)
 	write(t, filepath.Join(f.task, "untracked.txt"), "x\n")

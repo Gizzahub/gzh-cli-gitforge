@@ -105,7 +105,7 @@ func PrepareClean(ctx context.Context, request Request) Result {
 }
 
 func prepareClean(ctx context.Context, request Request, newHandle func() (string, error)) Result {
-	return prepare(ctx, request, newHandle, "", nil)
+	return prepare(ctx, request, newHandle, nil, nil)
 }
 
 // PrepareWithConflicts retains a verified conflict in its detached scratch
@@ -113,9 +113,11 @@ func prepareClean(ctx context.Context, request Request, newHandle func() (string
 // scratchParent is the caller-approved private location for the retained data.
 // A conflict leaves both the original worktree and branch untouched.
 func PrepareWithConflicts(ctx context.Context, request Request, scratchParent string, allowedPaths []string) Result {
-	if err := validateConflictStorage(request, scratchParent); err != nil {
+	storage, err := openConflictStorage(request, scratchParent)
+	if err != nil {
 		return refused(err)
 	}
+	defer storage.Close()
 	if len(allowedPaths) == 0 {
 		return refused(fmt.Errorf("conflict preparation needs allowed paths"))
 	}
@@ -128,10 +130,10 @@ func PrepareWithConflicts(ctx context.Context, request Request, scratchParent st
 		}
 		allowed[path] = true
 	}
-	return prepare(ctx, request, randomHandle, scratchParent, allowed)
+	return prepare(ctx, request, randomHandle, storage, allowed)
 }
 
-func prepare(ctx context.Context, request Request, newHandle func() (string, error), scratchParent string, allowedConflicts map[string]bool) Result {
+func prepare(ctx context.Context, request Request, newHandle func() (string, error), storage *os.Root, allowedConflicts map[string]bool) Result {
 	if err := validateRequest(request); err != nil {
 		return refused(err)
 	}
@@ -143,11 +145,14 @@ func prepare(ctx context.Context, request Request, newHandle func() (string, err
 	if err != nil {
 		return refused(err)
 	}
-	ownedScratch, result := createScratch(ctx, exec, request.CanonicalWorktree, state.TaskHEAD, scratchParent)
+	ownedScratch, result := createScratch(ctx, exec, request.CanonicalWorktree, state.TaskHEAD, storage)
 	if result != nil {
 		return *result
 	}
 	cleanup := func() error {
+		if err := ownedScratch.verifyStorage(); err != nil {
+			return err
+		}
 		return cleanupScratch(ctx, exec, request.CanonicalWorktree, ownedScratch.root, ownedScratch.path, ownedScratch.adminID)
 	}
 	if result := replayScratch(ctx, exec, request, *ownedScratch, cleanup, allowedConflicts); result != nil {
@@ -207,19 +212,35 @@ func prepare(ctx context.Context, request Request, newHandle func() (string, err
 
 type scratchWorktree struct {
 	root, path, adminID string
+	storage             *os.Root
+	rootInfo            os.FileInfo
 }
 
-func createScratch(ctx context.Context, exec *gitcmd.Executor, canonical, taskHead, parent string) (*scratchWorktree, *Result) {
-	root, err := os.MkdirTemp(parent, "gzh-task-sync-")
-	if err != nil {
-		return nil, &Result{Outcome: OutcomeUncertain, Reason: "create owned scratch root failed"}
+func (scratch scratchWorktree) verifyStorage() error {
+	if scratch.storage == nil {
+		return nil
 	}
-	physicalRoot, err := filepath.EvalSymlinks(root)
+	return verifyStoragePath(scratch.storage, scratch.root, scratch.rootInfo)
+}
+
+func createScratch(ctx context.Context, exec *gitcmd.Executor, canonical, taskHead string, storage *os.Root) (*scratchWorktree, *Result) {
+	root, rootInfo, err := makeScratchRoot(storage)
 	if err != nil {
-		return nil, &Result{Outcome: OutcomeUncertain, Reason: "resolve owned scratch root failed", RetainedScratch: true, RetainedScratchPath: root}
+		return nil, &Result{Outcome: OutcomeUncertain, Reason: err.Error(), RetainedScratch: root != "", RetainedScratchPath: root}
+	}
+	physicalRoot := root
+	if storage == nil {
+		physicalRoot, err = filepath.EvalSymlinks(root)
+		if err != nil {
+			return nil, &Result{Outcome: OutcomeUncertain, Reason: "resolve owned scratch root failed", RetainedScratch: true, RetainedScratchPath: root}
+		}
 	}
 	path := filepath.Join(physicalRoot, "worktree")
+	scratch := &scratchWorktree{root: physicalRoot, path: path, storage: storage, rootInfo: rootInfo}
 	added, err := runResult(ctx, exec, canonical, "worktree", "add", "--detach", "--", path, taskHead)
+	if storageErr := scratch.verifyStorage(); storageErr != nil {
+		return nil, &Result{Outcome: OutcomeUncertain, Reason: storageErr.Error(), RetainedScratch: true, RetainedScratchPath: path}
+	}
 	if err != nil || added == nil || added.ExitCode < 0 {
 		return nil, &Result{Outcome: OutcomeUncertain, Reason: "scratch worktree creation outcome is uncertain", RetainedScratch: true, RetainedScratchPath: path}
 	}
@@ -233,11 +254,15 @@ func createScratch(ctx context.Context, exec *gitcmd.Executor, canonical, taskHe
 	if err != nil {
 		return nil, &Result{Outcome: OutcomeUncertain, Reason: "scratch administrative identity unavailable", RetainedScratch: true, RetainedScratchPath: path}
 	}
-	return &scratchWorktree{root: physicalRoot, path: path, adminID: adminID}, nil
+	scratch.adminID = adminID
+	return scratch, nil
 }
 
 func replayScratch(ctx context.Context, exec *gitcmd.Executor, request Request, owned scratchWorktree, cleanup func() error, allowedConflicts map[string]bool) *Result {
 	scratch := owned.path
+	if err := owned.verifyStorage(); err != nil {
+		return &Result{Outcome: OutcomeUncertain, Reason: err.Error(), RetainedScratch: true, RetainedScratchPath: scratch}
+	}
 	// Rebase can create commits in this detached, owned worktree only. Hooks,
 	// rerere, autostash, signing, replacement objects and ambient config are
 	// disabled or rejected before reaching this point.
@@ -252,6 +277,9 @@ func replayScratch(ctx context.Context, exec *gitcmd.Executor, request Request, 
 		args = append(args, "--merge")
 	}
 	res, err := runResult(ctx, exec, scratch, append(args, request.SourceOID)...)
+	if storageErr := owned.verifyStorage(); storageErr != nil {
+		return &Result{Outcome: OutcomeUncertain, Reason: storageErr.Error(), RetainedScratch: true, RetainedScratchPath: scratch}
+	}
 	if err != nil {
 		return &Result{Outcome: OutcomeUncertain, Reason: "scratch replay execution outcome is uncertain", RetainedScratch: true, RetainedScratchPath: scratch}
 	}

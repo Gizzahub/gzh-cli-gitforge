@@ -15,36 +15,90 @@ import (
 	"github.com/gizzahub/gzh-cli-gitforge/internal/gitcmd"
 )
 
-func validateConflictStorage(request Request, parent string) error {
+func openConflictStorage(request Request, parent string) (*os.Root, error) {
 	if err := safeWorktreePath(parent); err != nil {
-		return err
+		return nil, err
 	}
 	info, err := os.Lstat(parent)
-	if err != nil || info.Mode().Perm() != 0o700 {
-		return fmt.Errorf("conflict storage must be a private directory with mode 0700")
+	if err != nil || !info.IsDir() || info.Mode().Perm() != 0o700 {
+		return nil, fmt.Errorf("conflict storage must be a private directory with mode 0700")
 	}
 	protected := make([]os.FileInfo, 0, 3)
 	for _, path := range []string{request.CanonicalWorktree, request.TaskWorktree, request.CommonDir} {
 		entry, err := os.Stat(path)
 		if err != nil {
-			return fmt.Errorf("repository storage boundary cannot be verified")
+			return nil, fmt.Errorf("repository storage boundary cannot be verified")
 		}
 		protected = append(protected, entry)
 	}
 	for current := parent; ; current = filepath.Dir(current) {
 		entry, err := os.Lstat(current)
 		if err != nil || !entry.IsDir() {
-			return fmt.Errorf("conflict storage path cannot be verified")
+			return nil, fmt.Errorf("conflict storage path cannot be verified")
 		}
 		for _, boundary := range protected {
 			if os.SameFile(entry, boundary) {
-				return fmt.Errorf("conflict storage must be outside the repository worktrees and metadata")
+				return nil, fmt.Errorf("conflict storage must be outside the repository worktrees and metadata")
 			}
 		}
 		if filepath.Dir(current) == current {
-			return nil
+			break
 		}
 	}
+	storage, err := os.OpenRoot(parent)
+	if err != nil {
+		return nil, err
+	}
+	opened, err := storage.Stat(".")
+	if err != nil || !os.SameFile(info, opened) {
+		_ = storage.Close()
+		return nil, fmt.Errorf("conflict storage identity changed while opening it")
+	}
+	return storage, nil
+}
+
+// verifyStoragePath binds the absolute path required by Git to the open
+// directory, and optionally to the specific child this invocation created.
+func verifyStoragePath(storage *os.Root, childPath string, child os.FileInfo) error {
+	if err := safeWorktreePath(storage.Name()); err != nil {
+		return err
+	}
+	info, err := os.Lstat(storage.Name())
+	opened, openErr := storage.Stat(".")
+	if err != nil || openErr != nil || !info.IsDir() || info.Mode().Perm() != 0o700 || !os.SameFile(info, opened) {
+		return fmt.Errorf("conflict storage identity changed")
+	}
+	if child != nil {
+		current, err := os.Lstat(childPath)
+		if err != nil || filepath.Dir(childPath) != storage.Name() || !current.IsDir() || !os.SameFile(child, current) {
+			return fmt.Errorf("owned scratch directory identity changed")
+		}
+	}
+	return nil
+}
+
+func makeScratchRoot(storage *os.Root) (path string, info os.FileInfo, err error) {
+	if storage == nil {
+		path, err := os.MkdirTemp("", "gzh-task-sync-")
+		return path, nil, err
+	}
+	if err := verifyStoragePath(storage, "", nil); err != nil {
+		return "", nil, err
+	}
+	id, err := randomHandle()
+	if err != nil {
+		return "", nil, err
+	}
+	name := "gzh-task-sync-" + id
+	if err := storage.Mkdir(name, 0o700); err != nil {
+		return "", nil, err
+	}
+	path = filepath.Join(storage.Name(), name)
+	info, err = storage.Lstat(name)
+	if err != nil || !info.IsDir() {
+		return path, nil, fmt.Errorf("created scratch directory identity unavailable")
+	}
+	return path, info, verifyStoragePath(storage, path, info)
 }
 
 func observeConflictCheckpoint(ctx context.Context, exec *gitcmd.Executor, request Request, scratch scratchWorktree, allowed map[string]bool) (*ConflictCheckpoint, error) {
@@ -85,6 +139,9 @@ func observeConflictCheckpoint(ctx context.Context, exec *gitcmd.Executor, reque
 	}
 	if !originalUnchanged(ctx, exec, request) {
 		return nil, fmt.Errorf("task or source changed while retaining conflicts")
+	}
+	if err := scratch.verifyStorage(); err != nil {
+		return nil, err
 	}
 	allowedPaths := make([]string, 0, len(allowed))
 	for path := range allowed {
