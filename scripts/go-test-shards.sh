@@ -68,9 +68,11 @@ run() {
 	shift 3
 	case "$n" in '' | *[!0-9]* | 0) die "shards must be a positive integer: $n" ;; esac
 
-	local tmp
+	local tmp cleanup
 	tmp=$(mktemp -d "${TMPDIR:-/tmp}/gz-git-shards.XXXXXX") || die "mktemp failed"
-	trap 'rm -rf "$tmp"' EXIT
+	# EXIT can run after this function's local variables have gone out of scope.
+	printf -v cleanup 'rm -rf -- %q' "$tmp"
+	trap "$cleanup" EXIT
 	# INT/TERM: 기록한 샤드 PID 의 프로세스 그룹만 종료한다(이름·패턴 검색 없음). set -m 으로
 	# 샤드마다 자기 그룹을 가지므로 go test 와 테스트 바이너리 자식이 함께 죽는다.
 	pids=""

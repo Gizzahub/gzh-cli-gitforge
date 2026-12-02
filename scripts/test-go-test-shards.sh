@@ -70,14 +70,17 @@ case "$run" in *"${FAKE_FAIL:-NOPE_NEVER}"*) echo "--- FAIL"; exit 1 ;; esac
 FAKE
 chmod +x "$tmpdir/bin/go"
 
-out=$(PATH="$tmpdir/bin:$PATH" "$tool" run 2 "$tmpdir/out.cov" ./pkg/x -short 2>&1); rc=$?
+mkdir "$tmpdir/run-tmp"
+out=$(TMPDIR="$tmpdir/run-tmp" PATH="$tmpdir/bin:$PATH" "$tool" run 2 "$tmpdir/out.cov" ./pkg/x -short 2>&1); rc=$?
 check "run ok exit" 0 "$rc"
+check "successful run removes shard directory" '' "$(ls -A "$tmpdir/run-tmp")"
 check "run profile written" 'mode: set
 f.go:1.1,2.2 1 1' "$(cat "$tmpdir/out.cov")"
 case "$out" in *"3 tests of ./pkg/x in 2 shards"*) check "run summary" 1 1 ;; *) check "run summary" 1 0 ;; esac
 
-out=$(FAKE_FAIL=TestB PATH="$tmpdir/bin:$PATH" "$tool" run 2 "$tmpdir/fail.cov" ./pkg/x 2>&1); rc=$?
+out=$(TMPDIR="$tmpdir/run-tmp" FAKE_FAIL=TestB PATH="$tmpdir/bin:$PATH" "$tool" run 2 "$tmpdir/fail.cov" ./pkg/x 2>&1); rc=$?
 check "shard failure fails" 1 "$rc"
+check "failed run removes shard directory" '' "$(ls -A "$tmpdir/run-tmp")"
 case "$out" in *"--- FAIL"*) check "failure output visible" 1 1 ;; *) check "failure output visible" 1 0 ;; esac
 check "no profile on failure" 1 "$([ -e "$tmpdir/fail.cov" ] && echo 0 || echo 1)"
 
