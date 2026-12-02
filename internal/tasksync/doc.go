@@ -21,6 +21,14 @@ prepared candidate와 실제 task 동기화 완료를 구분한다.
 결과는 준비된 candidate이며 원본 HEAD가 이동했다는 뜻이 아니다. 충돌이나 지원하지 않는
 상태는 명시적으로 거절한다. 임의 파일 내용 선택·stash·fetch·push·trunk 통합을 하지 않는다.
 
+내부 `PrepareWithConflicts`는 호출자가 충돌 허용 경로와 저장소 바깥의 전용 디렉터리
+(권한 0700)를 명시했을 때만 분리된 scratch를 보존한다. 실제 미해결 경로가 모두 허용
+범위에 속하고 원본과 source가 그대로인 경우에만,
+scratch의 Git 디렉터리와 HEAD, 멈춘 커밋을 묶은 내부 checkpoint를 돌려준다.
+경로 범위가 다르거나 검증에 실패하면 scratch를 보존하고 결과를 `uncertain`으로 반환한다.
+기존 `PrepareClean`은 충돌 시 원복한다. 이 checkpoint를 소비하는 재개·취소와 CLI 연결은
+후속 계약의 범위다.
+
 공유 Git 상태에는 scratch worktree 관리 자료와 새 commit object가 생긴다.
 반환 candidate는 소유된 private ref로 도달 가능하게 유지하며, caller가 결과를 수용하거나
 취소할 때 정확한 ref/OID의 CAS로 해제한다. 다른 ref나 사용자 자료를 대신 정리하지 않는다.

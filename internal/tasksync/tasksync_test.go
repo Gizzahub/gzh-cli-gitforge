@@ -190,6 +190,7 @@ func TestApplyLocalRecordFailure(t *testing.T) {
 
 func TestPrepareCleanConflictLeavesOriginalUnchanged(t *testing.T) {
 	f := newFixture(t, true)
+	before := worktreeCount(t, f.canonical)
 	result := PrepareClean(context.Background(), f.request())
 	if result.Outcome != OutcomeConflict || !result.OriginalUnchanged {
 		t.Fatalf("prepare = %+v, want conflict with unchanged original", result)
@@ -199,6 +200,78 @@ func TestPrepareCleanConflictLeavesOriginalUnchanged(t *testing.T) {
 	}
 	if status := gitOutput(t, f.task, "status", "--porcelain"); status != "" {
 		t.Fatalf("original task became dirty: %q", status)
+	}
+	if result.Conflict != nil || result.RetainedScratch || worktreeCount(t, f.canonical) != before {
+		t.Fatalf("clean prepare retained a conflict or scratch worktree: %+v", result)
+	}
+}
+
+func TestPrepareWithConflictsBindsTheRetainedCheckpoint(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		allowed string
+		want    Outcome
+	}{
+		{name: "allowed", allowed: "shared.txt", want: OutcomeConflict},
+		{name: "outside scope", allowed: "task.txt", want: OutcomeUncertain},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t, true)
+			root, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			parent := filepath.Join(root, "checkpoint-storage")
+			if err := os.Mkdir(parent, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			result := PrepareWithConflicts(t.Context(), f.request(), parent, []string{tc.allowed})
+			if result.RetainedScratchPath != "" {
+				t.Cleanup(func() {
+					runGit(t, result.RetainedScratchPath, "rebase", "--abort")
+					runGit(t, f.canonical, "worktree", "remove", "--", result.RetainedScratchPath)
+				})
+			}
+			if result.Outcome != tc.want || !result.RetainedScratch || result.Prepared != nil || result.RetainedScratchPath == "" {
+				t.Fatalf("prepare = %+v, want %s with retained scratch", result, tc.want)
+			}
+			if filepath.Dir(filepath.Dir(result.RetainedScratchPath)) != parent {
+				t.Fatalf("scratch escaped the approved storage: %+v", result)
+			}
+			if head := gitOutput(t, f.task, "rev-parse", "HEAD"); head != f.taskHead {
+				t.Fatalf("original task HEAD = %s, want %s", head, f.taskHead)
+			}
+			if status := gitOutput(t, f.task, "status", "--porcelain"); status != "" {
+				t.Fatalf("original task became dirty: %q", status)
+			}
+			if tc.want == OutcomeUncertain {
+				if result.Conflict != nil {
+					t.Fatalf("unapproved path received a checkpoint: %+v", result.Conflict)
+				}
+				return
+			}
+			checkpoint := result.Conflict
+			if checkpoint == nil || !result.OriginalUnchanged || checkpoint.Request != f.request() ||
+				checkpoint.ScratchPath != result.RetainedScratchPath || checkpoint.ScratchHEAD != f.source ||
+				checkpoint.RebaseHEAD != f.taskHead || strings.Join(checkpoint.ConflictPaths, ",") != "shared.txt" ||
+				strings.Join(checkpoint.AllowedPaths, ",") != "shared.txt" {
+				t.Fatalf("checkpoint does not bind the paused rebase: %+v", result)
+			}
+		})
+	}
+}
+
+func TestPrepareWithConflictsRefusesStorageInsideTaskWorktree(t *testing.T) {
+	f := newFixture(t, true)
+	parent := filepath.Join(f.task, "generated")
+	if err := os.Mkdir(parent, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	before := worktreeCount(t, f.canonical)
+	result := PrepareWithConflicts(t.Context(), f.request(), parent, []string{"shared.txt"})
+	if result.Outcome != OutcomeRefused || !strings.Contains(result.Reason, "outside the repository") ||
+		worktreeCount(t, f.canonical) != before {
+		t.Fatalf("prepare = %+v, want storage boundary refusal with unchanged worktrees", result)
 	}
 }
 

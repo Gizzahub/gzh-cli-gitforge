@@ -82,6 +82,19 @@ type Result struct {
 	OriginalUnchanged   bool
 	RetainedScratch     bool
 	RetainedScratchPath string
+	Conflict            *ConflictCheckpoint
+}
+
+// ConflictCheckpoint records the local Git identities at a verified pause.
+// It is an internal provider result, not a wire format or authorization.
+type ConflictCheckpoint struct {
+	Request       Request
+	ScratchPath   string
+	ScratchGitDir string
+	ScratchHEAD   string
+	RebaseHEAD    string
+	ConflictPaths []string
+	AllowedPaths  []string
 }
 
 // PrepareClean replays the pinned task head on the pinned source in an owned,
@@ -92,6 +105,33 @@ func PrepareClean(ctx context.Context, request Request) Result {
 }
 
 func prepareClean(ctx context.Context, request Request, newHandle func() (string, error)) Result {
+	return prepare(ctx, request, newHandle, "", nil)
+}
+
+// PrepareWithConflicts retains a verified conflict in its detached scratch
+// worktree only when every conflict path is explicitly permitted by the caller.
+// scratchParent is the caller-approved private location for the retained data.
+// A conflict leaves both the original worktree and branch untouched.
+func PrepareWithConflicts(ctx context.Context, request Request, scratchParent string, allowedPaths []string) Result {
+	if err := validateConflictStorage(request, scratchParent); err != nil {
+		return refused(err)
+	}
+	if len(allowedPaths) == 0 {
+		return refused(fmt.Errorf("conflict preparation needs allowed paths"))
+	}
+	allowed := make(map[string]bool, len(allowedPaths))
+	for _, path := range allowedPaths {
+		first, _, _ := strings.Cut(path, "/")
+		if !filepath.IsLocal(path) || path == "." || filepath.Clean(path) != path ||
+			strings.EqualFold(first, ".git") || strings.ContainsAny(path, "\\\x00\r\n") || allowed[path] {
+			return refused(fmt.Errorf("invalid or duplicate allowed conflict path"))
+		}
+		allowed[path] = true
+	}
+	return prepare(ctx, request, randomHandle, scratchParent, allowed)
+}
+
+func prepare(ctx context.Context, request Request, newHandle func() (string, error), scratchParent string, allowedConflicts map[string]bool) Result {
 	if err := validateRequest(request); err != nil {
 		return refused(err)
 	}
@@ -103,14 +143,14 @@ func prepareClean(ctx context.Context, request Request, newHandle func() (string
 	if err != nil {
 		return refused(err)
 	}
-	ownedScratch, result := createScratch(ctx, exec, request.CanonicalWorktree, state.TaskHEAD)
+	ownedScratch, result := createScratch(ctx, exec, request.CanonicalWorktree, state.TaskHEAD, scratchParent)
 	if result != nil {
 		return *result
 	}
 	cleanup := func() error {
 		return cleanupScratch(ctx, exec, request.CanonicalWorktree, ownedScratch.root, ownedScratch.path, ownedScratch.adminID)
 	}
-	if result := replayScratch(ctx, exec, request, ownedScratch.path, cleanup); result != nil {
+	if result := replayScratch(ctx, exec, request, *ownedScratch, cleanup, allowedConflicts); result != nil {
 		return *result
 	}
 	candidate, err := oid(ctx, exec, ownedScratch.path, "HEAD")
@@ -169,8 +209,8 @@ type scratchWorktree struct {
 	root, path, adminID string
 }
 
-func createScratch(ctx context.Context, exec *gitcmd.Executor, canonical, taskHead string) (*scratchWorktree, *Result) {
-	root, err := os.MkdirTemp("", "gzh-task-sync-")
+func createScratch(ctx context.Context, exec *gitcmd.Executor, canonical, taskHead, parent string) (*scratchWorktree, *Result) {
+	root, err := os.MkdirTemp(parent, "gzh-task-sync-")
 	if err != nil {
 		return nil, &Result{Outcome: OutcomeUncertain, Reason: "create owned scratch root failed"}
 	}
@@ -196,16 +236,22 @@ func createScratch(ctx context.Context, exec *gitcmd.Executor, canonical, taskHe
 	return &scratchWorktree{root: physicalRoot, path: path, adminID: adminID}, nil
 }
 
-func replayScratch(ctx context.Context, exec *gitcmd.Executor, request Request, scratch string, cleanup func() error) *Result {
+func replayScratch(ctx context.Context, exec *gitcmd.Executor, request Request, owned scratchWorktree, cleanup func() error, allowedConflicts map[string]bool) *Result {
+	scratch := owned.path
 	// Rebase can create commits in this detached, owned worktree only. Hooks,
 	// rerere, autostash, signing, replacement objects and ambient config are
 	// disabled or rejected before reaching this point.
-	res, err := runResult(ctx, exec, scratch,
+	args := []string{
 		"-c", "core.hooksPath=/dev/null", "-c", "rebase.autoStash=false",
 		"-c", "rerere.enabled=false", "-c", "commit.gpgsign=false",
 		"-c", "core.attributesFile=/dev/null", "rebase", "--no-autostash",
 		"--no-update-refs", "--no-autosquash", "--no-fork-point", "--no-verify",
-		"--no-gpg-sign", request.SourceOID)
+		"--no-gpg-sign",
+	}
+	if allowedConflicts != nil {
+		args = append(args, "--merge")
+	}
+	res, err := runResult(ctx, exec, scratch, append(args, request.SourceOID)...)
 	if err != nil {
 		return &Result{Outcome: OutcomeUncertain, Reason: "scratch replay execution outcome is uncertain", RetainedScratch: true, RetainedScratchPath: scratch}
 	}
@@ -221,6 +267,16 @@ func replayScratch(ctx context.Context, exec *gitcmd.Executor, request Request, 
 			return &Result{Outcome: OutcomeUncertain, Reason: "non-conflict scratch replay cleanup failed", RetainedScratch: true, RetainedScratchPath: scratch}
 		}
 		return &Result{Outcome: OutcomeRefused, Reason: "pinned replay failed without a merge conflict"}
+	}
+	if allowedConflicts != nil {
+		checkpoint, err := observeConflictCheckpoint(ctx, exec, request, owned, allowedConflicts)
+		if err != nil {
+			return &Result{Outcome: OutcomeUncertain, Reason: err.Error(), RetainedScratch: true, RetainedScratchPath: scratch}
+		}
+		return &Result{
+			Outcome: OutcomeConflict, Reason: "pinned replay paused on allowed conflict paths",
+			OriginalUnchanged: true, RetainedScratch: true, RetainedScratchPath: scratch, Conflict: checkpoint,
+		}
 	}
 	if _, abortErr := run(ctx, exec, scratch, "rebase", "--abort"); abortErr != nil {
 		return &Result{Outcome: OutcomeUncertain, Reason: "scratch rebase outcome cannot be restored", RetainedScratch: true, RetainedScratchPath: scratch}
