@@ -66,6 +66,13 @@ lease는 기존 caller와 진행 중 작업까지 배제한 실제 권한·gener
 
 ## 실행 파일 연동 (co-process)
 
+분리된 작업공간의 준비·재개·취소는 내부 `HandleRecoveryFrame`에서
+`task-sync-recovery-v1` 요청을 처리한다. 한 요청은 줄 끝을 제외한 최대 1 MiB JSON
+하나다. 작업공간, 기준 Git 커밋과 필요한 충돌 체크포인트를 받는다. 중복 키·대소문자
+별칭·범위 밖 경로는 실행 전에 거절한다. 결과에는 Git 작업의 판정과 후보 또는 보존 자료의
+참조를 담는다. 호출자는 호출 기한과 같은 체크포인트에 대한 배타적 접근을 관리한다.
+실행 명령, 물리적인 I/O 기한, 교차 프로세스 배타 제어와 capability 게시는 후속 범위다.
+
 RunCoprocess는 숨김 명령 `gz-git task-sync-apply`의 본체다. capability는 정확히
 `task-sync-apply-v1`이다. stdin·stdout은 줄 단위 JSON이고 메시지는 schema, type, plan_id,
 step, sequence를 가진다. 수신은 strict decoder로 미지 필드·후속 자료·1 MiB 초과 줄을
