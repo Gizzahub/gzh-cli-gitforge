@@ -92,8 +92,9 @@ func archiveDigest(artifact *os.Root) (string, error) {
 }
 
 type conflictArchive struct {
-	tar    *tar.Writer
-	budget *archiveBudget
+	tar       *tar.Writer
+	budget    *archiveBudget
+	oidLength int
 }
 
 type archiveBudget struct {
@@ -116,7 +117,7 @@ func writeConflictArchive(ctx context.Context, executor *gitcmd.Executor, scratc
 	}
 	budget := &archiveBudget{writer: writer, remaining: cancelArchiveLimit}
 	tw := tar.NewWriter(budget)
-	archive := conflictArchive{tar: tw, budget: budget}
+	archive := conflictArchive{tar: tw, budget: budget, oidLength: len(manifest.Checkpoint.Request.ExpectedTaskHEAD)}
 	manifestJSON, err := json.Marshal(manifest)
 	if err != nil {
 		return err
@@ -175,7 +176,7 @@ func (archive *conflictArchive) walk(ctx context.Context, root *os.Root, start, 
 		if err != nil || !info.IsDir() {
 			return fmt.Errorf("conflict archive directory identity changed")
 		}
-		return archive.tar.WriteHeader(&tar.Header{Name: target, Mode: int64(info.Mode().Perm()), Typeflag: tar.TypeDir})
+		return archive.writeValidatedHeader(&tar.Header{Name: target, Mode: int64(info.Mode().Perm()), Typeflag: tar.TypeDir})
 	})
 }
 
@@ -211,7 +212,14 @@ func (archive *conflictArchive) writeHeader(name string, mode os.FileMode, size 
 	if size < 0 || size > archive.budget.remaining {
 		return fmt.Errorf("conflict archive exceeds its size limit")
 	}
-	return archive.tar.WriteHeader(&tar.Header{Name: name, Mode: int64(mode), Size: size, Typeflag: tar.TypeReg})
+	return archive.writeValidatedHeader(&tar.Header{Name: name, Mode: int64(mode), Size: size, Typeflag: tar.TypeReg})
+}
+
+func (archive *conflictArchive) writeValidatedHeader(header *tar.Header) error {
+	if !validRestoreEntry(header, archive.oidLength) {
+		return fmt.Errorf("conflict archive path cannot be restored")
+	}
+	return archive.tar.WriteHeader(header)
 }
 
 func (archive *conflictArchive) writeIndexObjects(ctx context.Context, executor *gitcmd.Executor, scratch scratchWorktree) error {

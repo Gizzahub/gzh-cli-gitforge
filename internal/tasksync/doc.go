@@ -35,8 +35,12 @@ private ref에 고정하고 결과 기록 전까지 scratch를 보존한다.
 원본/멈춘 커밋의 private ref 고정을 마친 뒤에만 `git rebase --abort`를 호출한다.
 tar는 작업 파일, raw index, rebase 상태, 변경된 index object와 manifest를 보존한다.
 파일을 보존할 수 없거나 해시가 달라지면 abort하지 않는다. 원복 후에도 추적되지 않은
-파일이 남으면 그것을 보존하고 `uncertain`으로 반환한다. 아카이브와 참조는 유지하며,
-복원 명령과 CE의 저널·활성화는 후속 범위다.
+파일이 남으면 그것을 보존하고 `uncertain`으로 반환한다. 아카이브와 참조는 유지한다.
+
+내부 `PreviewConflictRestore`는 호출자가 보관한 checkpoint, 아카이브 해시와 Git
+참조를 확인하고 복원 파일 수와 크기를 돌려준다. `RestoreConflictArtifact`는 같은
+미리보기를 재검증한 뒤 새 private 디렉터리에 파일과 인덱스 자료를 복원한다. 작업 트리나
+Git 참조를 직접 갱신하지 않는다. 라이브 인덱스 적용과 CE 연결은 후속 범위다.
 
 공유 Git 상태에는 scratch worktree 관리 자료와 새 commit object가 생긴다.
 반환 candidate는 소유된 private ref로 도달 가능하게 유지하며, caller가 결과를 수용하거나

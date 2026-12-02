@@ -15,6 +15,8 @@ import (
 	"github.com/gizzahub/gzh-cli-gitforge/internal/gitcmd"
 )
 
+const cancelArtifactPrefix = "gzh-task-sync-cancel-"
+
 // CancelConflict preserves the scratch edits and rebase state before aborting.
 // The caller must hold the owner fence and approve durable scratch storage.
 func CancelConflict(ctx context.Context, checkpoint ConflictCheckpoint, scratchParent string) Result {
@@ -46,7 +48,7 @@ func cancelScratch(ctx context.Context, executor *gitcmd.Executor, checkpoint Co
 	if err != nil {
 		return refused(err)
 	}
-	artifactID := "gzh-task-sync-cancel-" + id
+	artifactID := cancelArtifactPrefix + id
 	if err := scratch.storage.Mkdir(artifactID, 0o700); err != nil {
 		return refused(fmt.Errorf("cannot create private conflict artifact"))
 	}
