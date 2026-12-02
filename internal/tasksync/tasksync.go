@@ -417,6 +417,9 @@ func rejectUnsupported(ctx context.Context, exec *gitcmd.Executor, r Request) er
 }
 
 func ownedRebaseConflict(ctx context.Context, exec *gitcmd.Executor, scratch string) (bool, error) {
+	var backend string
+	var rebasePath string
+	var rebaseInfo fs.FileInfo
 	for _, marker := range []string{"rebase-merge", "rebase-apply"} {
 		path, err := output(ctx, exec, scratch, "rev-parse", "--path-format=absolute", "--git-path", marker)
 		if err != nil {
@@ -429,13 +432,33 @@ func ownedRebaseConflict(ctx context.Context, exec *gitcmd.Executor, scratch str
 		if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 			return false, fmt.Errorf("rebase state cannot be verified")
 		}
-		unmerged, err := output(ctx, exec, scratch, "diff", "--name-only", "--diff-filter=U", "-z")
-		if err != nil {
-			return false, err
+		if backend != "" {
+			return false, fmt.Errorf("multiple rebase backends are present")
 		}
-		return unmerged != "", nil
+		backend = marker
+		rebasePath = path
+		rebaseInfo = info
 	}
-	return false, nil
+	if backend == "" {
+		return false, nil
+	}
+	// Both backends keep state in the worktree's private Git directory. Recheck
+	// that the marker still names the same directory before classifying the
+	// index, so a disappearing or replaced state is not reported as a clean
+	// non-conflict replay.
+	currentPath, err := output(ctx, exec, scratch, "rev-parse", "--path-format=absolute", "--git-path", backend)
+	if err != nil || currentPath != rebasePath {
+		return false, fmt.Errorf("rebase state changed while classifying conflict")
+	}
+	currentInfo, err := os.Lstat(currentPath)
+	if err != nil || !os.SameFile(rebaseInfo, currentInfo) {
+		return false, fmt.Errorf("rebase state changed while classifying conflict")
+	}
+	unmerged, err := output(ctx, exec, scratch, "ls-files", "--unmerged", "-z")
+	if err != nil {
+		return false, err
+	}
+	return unmerged != "", nil
 }
 
 func oid(ctx context.Context, exec *gitcmd.Executor, dir, ref string) (string, error) {
