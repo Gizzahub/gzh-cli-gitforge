@@ -13,6 +13,7 @@ import (
 	"os"
 	osexec "os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -38,6 +39,8 @@ const (
 	OutcomeUncertain Outcome = "uncertain"
 	// OutcomeApplied describes a candidate applied to the pinned task branch.
 	OutcomeApplied Outcome = "applied"
+	// OutcomeCanceled describes an aborted scratch with verified preservation.
+	OutcomeCanceled Outcome = "canceled"
 )
 
 // Request pins every Git identity this local primitive may inspect.
@@ -83,6 +86,7 @@ type Result struct {
 	RetainedScratch     bool
 	RetainedScratchPath string
 	Conflict            *ConflictCheckpoint
+	Preservation        *ConflictArtifact
 }
 
 // ConflictCheckpoint records the local Git identities at a verified pause.
@@ -580,12 +584,16 @@ func run(ctx context.Context, exec *gitcmd.Executor, dir string, args ...string)
 }
 
 func runResult(ctx context.Context, exec *gitcmd.Executor, dir string, args ...string) (*gitcmd.Result, error) {
-	base := []string{"--no-replace-objects", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "gc.auto=0", "-c", "maintenance.auto=false", "-c", "rerere.enabled=false"}
-	result, overflow, err := exec.RunWithOutputLimitCleanEnv(ctx, dir, cleanEnv(), outputLimit, append(base, args...)...)
+	result, overflow, err := exec.RunWithOutputLimitCleanEnv(ctx, dir, cleanEnv(), outputLimit, guardedGitArgs(args...)...)
 	if err != nil || overflow || result == nil || result.ExitCode < 0 || ctx.Err() != nil {
 		return result, fmt.Errorf("git command unavailable or output exceeded limit")
 	}
 	return result, nil
+}
+
+func guardedGitArgs(args ...string) []string {
+	base := []string{"--no-replace-objects", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "gc.auto=0", "-c", "maintenance.auto=false", "-c", "rerere.enabled=false"}
+	return slices.Concat(base, args)
 }
 
 // cleanupScratch removes only a worktree rooted in the private directory this

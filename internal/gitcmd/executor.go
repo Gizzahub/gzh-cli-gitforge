@@ -11,6 +11,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -213,8 +214,23 @@ func (e *Executor) RunWithOutputLimitCleanEnv(ctx context.Context, dir string, e
 }
 
 func (e *Executor) runWithOutputLimit(ctx context.Context, dir string, env []string, limit int64, args ...string) (*Result, bool, error) {
+	var stdout bytes.Buffer
+	result, overflow, err := e.runWithBoundedOutput(ctx, dir, env, &stdout, limit, args...)
+	if result != nil {
+		result.Stdout = stdout.String()
+	}
+	return result, overflow, err
+}
+
+// StreamWithOutputLimitCleanEnv streams bounded stdout to dst without storing it
+// in Result. The caller must reject overflow and check the command result.
+func (e *Executor) StreamWithOutputLimitCleanEnv(ctx context.Context, dir string, env []string, dst io.Writer, limit int64, args ...string) (*Result, bool, error) {
+	return e.runWithBoundedOutput(ctx, dir, append([]string{}, env...), dst, limit, args...)
+}
+
+func (e *Executor) runWithBoundedOutput(ctx context.Context, dir string, env []string, dst io.Writer, limit int64, args ...string) (*Result, bool, error) {
 	start := time.Now()
-	if limit <= 0 {
+	if limit <= 0 || dst == nil {
 		return &Result{ExitCode: -1}, false, fmt.Errorf("output limit must be positive")
 	}
 	sanitizedArgs, err := SanitizeArgs(args)
@@ -235,7 +251,7 @@ func (e *Executor) runWithOutputLimit(ctx context.Context, dir string, env []str
 	cmd.WaitDelay = cancelWaitDelay
 	// Stdout is a writer, not StdoutPipe, so exec owns the copy and WaitDelay
 	// bounds it: a child holding the pipe open cannot stall the read.
-	stdout := &stdoutLimitWriter{limit: limit, onOverflow: cancelCommand}
+	stdout := &stdoutLimitWriter{dst: dst, remaining: limit, onOverflow: cancelCommand}
 	cmd.Stdout = stdout
 	var stderr bytes.Buffer
 	cmd.Stderr = &outputLimitWriter{w: &stderr, remaining: 128 << 10}
@@ -243,16 +259,16 @@ func (e *Executor) runWithOutputLimit(ctx context.Context, dir string, env []str
 		return &Result{Error: err, ExitCode: -1}, false, nil
 	}
 	waitErr := ignoreWaitDelay(cmd, cmd.Wait())
-	data, overflow := stdout.result()
-	return commandResult(string(data), stderr.String(), waitErr, start), overflow, nil
+	overflow := stdout.exceeded()
+	return commandResult("", stderr.String(), waitErr, start), overflow, nil
 }
 
 // stdoutLimitWriter keeps the first limit bytes. The first byte past the limit
 // marks overflow and cancels git; later output is discarded so the copy drains.
 type stdoutLimitWriter struct {
 	mu         sync.Mutex
-	buf        bytes.Buffer
-	limit      int64
+	dst        io.Writer
+	remaining  int64
 	overflow   bool
 	onOverflow func()
 }
@@ -263,20 +279,27 @@ func (w *stdoutLimitWriter) Write(data []byte) (int, error) {
 	if w.overflow {
 		return len(data), nil
 	}
-	if room := w.limit - int64(w.buf.Len()); int64(len(data)) > room {
-		w.buf.Write(data[:room])
+	if int64(len(data)) > w.remaining {
+		n, err := w.dst.Write(data[:w.remaining])
+		if err != nil {
+			return n, err
+		}
+		if int64(n) != w.remaining {
+			return n, io.ErrShortWrite
+		}
 		w.overflow = true
 		w.onOverflow()
 		return len(data), nil
 	}
-	w.buf.Write(data)
-	return len(data), nil
+	n, err := w.dst.Write(data)
+	w.remaining -= int64(n)
+	return n, err
 }
 
-func (w *stdoutLimitWriter) result() ([]byte, bool) {
+func (w *stdoutLimitWriter) exceeded() bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return w.buf.Bytes(), w.overflow
+	return w.overflow
 }
 
 func commandResult(stdout, stderr string, commandErr error, started time.Time) *Result {

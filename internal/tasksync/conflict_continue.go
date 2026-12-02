@@ -30,17 +30,9 @@ func ContinueConflict(ctx context.Context, checkpoint ConflictCheckpoint, scratc
 		return refused(err)
 	}
 	defer storage.Close()
-	root := filepath.Dir(checkpoint.ScratchPath)
-	if filepath.Dir(root) != storage.Name() || filepath.Base(checkpoint.ScratchPath) != "worktree" {
-		return refused(fmt.Errorf("checkpoint is outside the approved scratch storage"))
-	}
-	rootInfo, err := storage.Lstat(filepath.Base(root))
-	if err != nil || !rootInfo.IsDir() || rootInfo.Mode().Perm() != 0o700 {
-		return refused(fmt.Errorf("checkpoint scratch directory is unavailable"))
-	}
-	scratch := scratchWorktree{
-		root: root, path: checkpoint.ScratchPath, adminID: checkpoint.ScratchGitDir,
-		storage: storage, rootInfo: rootInfo,
+	scratch, err := reopenConflictScratch(storage, checkpoint)
+	if err != nil {
+		return refused(err)
 	}
 	executor, err := newExecutor()
 	if err != nil {
@@ -54,6 +46,25 @@ func ContinueConflict(ctx context.Context, checkpoint ConflictCheckpoint, scratc
 		return refused(err)
 	}
 
+	return continueScratch(ctx, executor, checkpoint, scratch, allowed)
+}
+
+func reopenConflictScratch(storage *os.Root, checkpoint ConflictCheckpoint) (scratchWorktree, error) {
+	root := filepath.Dir(checkpoint.ScratchPath)
+	if filepath.Dir(root) != storage.Name() || filepath.Base(checkpoint.ScratchPath) != "worktree" {
+		return scratchWorktree{}, fmt.Errorf("checkpoint is outside the approved scratch storage")
+	}
+	rootInfo, err := storage.Lstat(filepath.Base(root))
+	if err != nil || !rootInfo.IsDir() || rootInfo.Mode().Perm() != 0o700 {
+		return scratchWorktree{}, fmt.Errorf("checkpoint scratch directory is unavailable")
+	}
+	return scratchWorktree{
+		root: root, path: checkpoint.ScratchPath, adminID: checkpoint.ScratchGitDir,
+		storage: storage, rootInfo: rootInfo,
+	}, nil
+}
+
+func continueScratch(ctx context.Context, executor *gitcmd.Executor, checkpoint ConflictCheckpoint, scratch scratchWorktree, allowed map[string]bool) Result {
 	// The matching rebase state was created by replayScratch under the same
 	// Git configuration restrictions, including disabled update-refs.
 	result, err := runResult(ctx, executor, scratch.path,
@@ -68,7 +79,7 @@ func ContinueConflict(ctx context.Context, checkpoint ConflictCheckpoint, scratc
 		if err != nil || !paused {
 			return retainedContinue(scratch, "scratch continuation did not complete or reach a verified conflict")
 		}
-		next, err := observeConflictCheckpoint(ctx, executor, request, scratch, allowed)
+		next, err := observeConflictCheckpoint(ctx, executor, checkpoint.Request, scratch, allowed)
 		if err != nil || next.RebaseHEAD == checkpoint.RebaseHEAD {
 			return retainedContinue(scratch, "next conflict checkpoint cannot be verified")
 		}
@@ -76,7 +87,7 @@ func ContinueConflict(ctx context.Context, checkpoint ConflictCheckpoint, scratc
 		result.Outcome, result.OriginalUnchanged, result.Conflict = OutcomeConflict, true, next
 		return result
 	}
-	return pinContinuedCandidate(ctx, executor, request, scratch)
+	return pinContinuedCandidate(ctx, executor, checkpoint.Request, scratch)
 }
 
 func retainedContinue(scratch scratchWorktree, reason string) Result {
@@ -84,6 +95,33 @@ func retainedContinue(scratch scratchWorktree, reason string) Result {
 }
 
 func verifyConflictResolution(ctx context.Context, executor *gitcmd.Executor, checkpoint ConflictCheckpoint, scratch scratchWorktree, allowed map[string]bool) error {
+	if err := verifyRetainedRebase(ctx, executor, checkpoint, scratch); err != nil {
+		return err
+	}
+	scope, err := conflictPathSet(checkpoint.ConflictPaths)
+	if err != nil {
+		return err
+	}
+	for path := range scope {
+		if !allowed[path] {
+			return fmt.Errorf("checkpoint conflict path exceeds the approved scope")
+		}
+	}
+	unmerged, err := output(ctx, executor, scratch.path, "ls-files", "--unmerged", "-z")
+	if err != nil || unmerged != "" {
+		return fmt.Errorf("scratch has unresolved index entries")
+	}
+	indexDigest, err := conflictIndexDigest(ctx, executor, scratch.path, scope)
+	if err != nil || indexDigest != checkpoint.IndexDigest {
+		return fmt.Errorf("scratch index changed outside the conflict paths")
+	}
+	if err := verifyStagedScratch(ctx, executor, scratch.path); err != nil {
+		return err
+	}
+	return scratch.verifyStorage()
+}
+
+func verifyRetainedRebase(ctx context.Context, executor *gitcmd.Executor, checkpoint ConflictCheckpoint, scratch scratchWorktree) error {
 	request := checkpoint.Request
 	if err := scratch.verifyStorage(); err != nil {
 		return err
@@ -108,26 +146,6 @@ func verifyConflictResolution(ctx context.Context, executor *gitcmd.Executor, ch
 	rebaseDigest, err := conflictRebaseDigest(scratch.adminID)
 	if err != nil || rebaseDigest != checkpoint.RebaseDigest {
 		return fmt.Errorf("scratch rebase metadata differs from the checkpoint")
-	}
-	scope, err := conflictPathSet(checkpoint.ConflictPaths)
-	if err != nil {
-		return err
-	}
-	for path := range scope {
-		if !allowed[path] {
-			return fmt.Errorf("checkpoint conflict path exceeds the approved scope")
-		}
-	}
-	unmerged, err := output(ctx, executor, scratch.path, "ls-files", "--unmerged", "-z")
-	if err != nil || unmerged != "" {
-		return fmt.Errorf("scratch has unresolved index entries")
-	}
-	indexDigest, err := conflictIndexDigest(ctx, executor, scratch.path, scope)
-	if err != nil || indexDigest != checkpoint.IndexDigest {
-		return fmt.Errorf("scratch index changed outside the conflict paths")
-	}
-	if err := verifyStagedScratch(ctx, executor, scratch.path); err != nil {
-		return err
 	}
 	return scratch.verifyStorage()
 }
