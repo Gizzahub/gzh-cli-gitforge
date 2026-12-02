@@ -20,6 +20,7 @@ func TestCapabilityCommandReportsSupportedCapability(t *testing.T) {
 		contextReferenceObserveV1Capability,
 		integrateRunContextV1Capability,
 		taskSyncApplyV1Capability,
+		taskSyncRecoveryV1Capability,
 	} {
 		t.Run(capability, func(t *testing.T) {
 			cmd := newCapabilityCommand()

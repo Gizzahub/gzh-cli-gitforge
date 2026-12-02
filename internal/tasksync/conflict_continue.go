@@ -18,8 +18,8 @@ import (
 )
 
 // ContinueConflict replays a staged conflict resolution in the retained
-// scratch worktree. The caller must hold the owner fence for this checkpoint
-// before invoking it. The scratch is kept until the caller records the result.
+// scratch worktree and serializes other recovery operations on that checkout.
+// The scratch is kept for the caller to record or inspect the result.
 func ContinueConflict(ctx context.Context, checkpoint ConflictCheckpoint, scratchParent string) Result {
 	request := checkpoint.Request
 	if err := validateRequest(request); err != nil {
@@ -34,6 +34,11 @@ func ContinueConflict(ctx context.Context, checkpoint ConflictCheckpoint, scratc
 	if err != nil {
 		return refused(err)
 	}
+	lock, err := scratch.lockOperation()
+	if err != nil {
+		return refused(err)
+	}
+	defer lock.Close()
 	executor, err := newExecutor()
 	if err != nil {
 		return refused(err)

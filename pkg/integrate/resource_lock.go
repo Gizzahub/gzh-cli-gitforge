@@ -10,6 +10,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"github.com/gizzahub/gzh-cli-gitforge/internal/filelock"
 )
 
 // ErrResourceBusy reports that another gz-git process holds a local resource
@@ -42,7 +44,7 @@ func tryAcquireResourceLock(path, what string) (*resourceLock, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open %s lock: %w", what, err)
 	}
-	locked, err := tryLockFile(f)
+	locked, err := filelock.Try(f)
 	if err != nil {
 		_ = f.Close()
 		return nil, fmt.Errorf("lock %s: %w", what, err)

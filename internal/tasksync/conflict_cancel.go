@@ -18,7 +18,7 @@ import (
 const cancelArtifactPrefix = "gzh-task-sync-cancel-"
 
 // CancelConflict preserves the scratch edits and rebase state before aborting.
-// The caller must hold the owner fence and approve durable scratch storage.
+// It serializes recovery on the scratch checkout and requires approved storage.
 func CancelConflict(ctx context.Context, checkpoint ConflictCheckpoint, scratchParent string) Result {
 	request := checkpoint.Request
 	if err := validateRequest(request); err != nil {
@@ -33,6 +33,11 @@ func CancelConflict(ctx context.Context, checkpoint ConflictCheckpoint, scratchP
 	if err != nil {
 		return refused(err)
 	}
+	lock, err := scratch.lockOperation()
+	if err != nil {
+		return refused(err)
+	}
+	defer lock.Close()
 	executor, err := newExecutor()
 	if err != nil {
 		return refused(err)

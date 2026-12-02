@@ -39,8 +39,8 @@ type RecoveryArtifact struct {
 }
 
 // HandleRecoveryFrame accepts one bounded JSON payload without its line
-// terminator. The caller supplies the deadline and must serialize access to
-// the detached checkpoint. It can use the result without any task ledger.
+// terminator. The caller supplies the deadline. Continue and cancel take an
+// exclusive operation lock on the detached checkpoint.
 func HandleRecoveryFrame(ctx context.Context, frame []byte) (RecoveryResponse, error) {
 	request, err := decodeRecoveryRequest(frame)
 	if err != nil {
@@ -92,6 +92,9 @@ func (response *RecoveryResponse) collect(result Result) {
 	switch result.Outcome {
 	case OutcomeRefused:
 		response.ReasonCode = "provider_refused"
+		if result.Reason == errCheckpointBusy.Error() {
+			response.ReasonCode = "checkpoint_busy"
+		}
 	case OutcomeUncertain:
 		response.ReasonCode = "provider_uncertain"
 	case OutcomePrepared, OutcomeConflict, OutcomeCanceled:

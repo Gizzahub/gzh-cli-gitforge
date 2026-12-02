@@ -7,6 +7,8 @@ import (
 	"fmt"
 
 	"github.com/spf13/cobra"
+
+	"github.com/gizzahub/gzh-cli-gitforge/internal/tasksync"
 )
 
 const (
@@ -15,6 +17,7 @@ const (
 	contextReferenceObserveV1Capability   = "context-reference-observe-v1"
 	integrateRunContextV1Capability       = "integrate-run-context-v1"
 	taskSyncApplyV1Capability             = "task-sync-apply-v1"
+	taskSyncRecoveryV1Capability          = tasksync.RecoveryProtocol
 )
 
 func newCapabilityCommand() *cobra.Command {
@@ -36,7 +39,7 @@ func newCapabilityCommand() *cobra.Command {
 
 func supportsCapability(name string) bool {
 	switch name {
-	case integrateQueueControllerV1Capability, integrateQueueBaseMissingV1Capability, contextReferenceObserveV1Capability, integrateRunContextV1Capability, taskSyncApplyV1Capability:
+	case integrateQueueControllerV1Capability, integrateQueueBaseMissingV1Capability, contextReferenceObserveV1Capability, integrateRunContextV1Capability, taskSyncApplyV1Capability, taskSyncRecoveryV1Capability:
 		return true
 	default:
 		return false

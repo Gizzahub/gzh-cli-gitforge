@@ -17,6 +17,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/gizzahub/gzh-cli-gitforge/internal/filelock"
 	"github.com/gizzahub/gzh-cli-gitforge/internal/gitcmd"
 	"github.com/gizzahub/gzh-cli-gitforge/internal/workidentity"
 )
@@ -438,7 +439,7 @@ func acquireReceiptWriteLock(ctx context.Context, common, executionID string) (*
 		return nil, fmt.Errorf("open integrate receipt write lock: %w", err)
 	}
 	for {
-		locked, err := tryLockFile(f)
+		locked, err := filelock.Try(f)
 		if err != nil {
 			_ = f.Close()
 			return nil, fmt.Errorf("lock integrate receipt %s: %w", executionID, err)

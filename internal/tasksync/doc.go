@@ -26,12 +26,12 @@ prepared candidate와 실제 task 동기화 완료를 구분한다.
 범위에 속하고 원본과 source가 그대로인 경우에만,
 scratch의 Git 디렉터리와 HEAD, 멈춘 커밋을 묶은 내부 checkpoint를 돌려준다.
 경로 범위가 다르거나 검증에 실패하면 scratch를 보존하고 결과를 `uncertain`으로 반환한다.
-기존 `PrepareClean`은 충돌 시 원복한다. 내부 `ContinueConflict`는 호출자가 checkpoint의
-소유권 잠금을 잡은 상태에서 실행한다. 고정된 Git 상태와 충돌 외 index를 대조하고,
+기존 `PrepareClean`은 충돌 시 원복한다. 내부 `ContinueConflict`는 같은 작업공간에서
+다른 복구가 실행 중이면 거절한다. 고정된 Git 상태와 충돌 외 index를 대조하고,
 staged 해결만 진행한다. 다음 충돌은 새 checkpoint를 돌려준다. 완료하면 후보를
 private ref에 고정하고 결과 기록 전까지 scratch를 보존한다.
 
-내부 `CancelConflict`는 같은 소유권 잠금에서 private tar의 쓰기·읽기·SHA-256 대조와
+내부 `CancelConflict`는 같은 작업공간 잠금에서 private tar의 쓰기·읽기·SHA-256 대조와
 원본/멈춘 커밋의 private ref 고정을 마친 뒤에만 `git rebase --abort`를 호출한다.
 tar는 작업 파일, raw index, rebase 상태, 변경된 index object와 manifest를 보존한다.
 파일을 보존할 수 없거나 해시가 달라지면 abort하지 않는다. 원복 후에도 추적되지 않은
@@ -66,12 +66,17 @@ lease는 기존 caller와 진행 중 작업까지 배제한 실제 권한·gener
 
 ## 실행 파일 연동 (co-process)
 
-분리된 작업공간의 준비·재개·취소는 내부 `HandleRecoveryFrame`에서
-`task-sync-recovery-v1` 요청을 처리한다. 한 요청은 줄 끝을 제외한 최대 1 MiB JSON
-하나다. 작업공간, 기준 Git 커밋과 필요한 충돌 체크포인트를 받는다. 중복 키·대소문자
-별칭·범위 밖 경로는 실행 전에 거절한다. 결과에는 Git 작업의 판정과 후보 또는 보존 자료의
-참조를 담는다. 호출자는 호출 기한과 같은 체크포인트에 대한 배타적 접근을 관리한다.
-실행 명령, 물리적인 I/O 기한, 교차 프로세스 배타 제어와 capability 게시는 후속 범위다.
+숨김 명령 `gz-git task-sync-recovery`는 분리된 작업공간의 준비·재개·취소를 처리한다.
+`gz-git capability task-sync-recovery-v1`으로 지원 여부를 확인할 수 있다. 입력은
+줄 끝을 제외하고 최대 1 MiB인 JSON 한 줄과 EOF다. 작업공간, 기준 Git 커밋과 필요한
+충돌 체크포인트를 받으며 중복 키·대소문자 별칭·범위 밖 경로는 실행 전 거절한다.
+같은 작업공간을 대상으로 이어가기와 취소를 동시에 실행하면 후속 호출은
+`checkpoint_busy` 응답을 즉시 받는다.
+
+`--timeout`은 입력과 Git 작업의 기한을 정하며 기본은 2분이다. 응답 쓰기의 별도
+기한은 5초다. 종료 0은 JSON 결과 전달을 뜻하며 Git 판정은 `outcome`으로 확인한다.
+종료 2는 입력 거절, 종료 3은 결과 전달 실패이며 Git 효과가 있을 수 있다. 성공·거절
+결과 모두 한 줄로 응답하며 작업 관리 기록은 호출자가 보관한다.
 
 RunCoprocess는 숨김 명령 `gz-git task-sync-apply`의 본체다. capability는 정확히
 `task-sync-apply-v1`이다. stdin·stdout은 줄 단위 JSON이고 메시지는 schema, type, plan_id,

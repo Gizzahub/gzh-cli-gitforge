@@ -21,7 +21,8 @@ const (
 	// RecoveryProtocol identifies the version of detached recovery payloads.
 	RecoveryProtocol = "task-sync-recovery-v1"
 	recoveryMaxDepth = 12
-	recoveryMaxFrame = 1 << 20
+	// RecoveryMaxFrame limits either JSON payload, excluding its terminator.
+	RecoveryMaxFrame = 1 << 20
 )
 
 // RecoveryRequest describes one local Git recovery operation.
@@ -57,7 +58,7 @@ type RecoveryCheckpoint struct {
 }
 
 func decodeRecoveryRequest(frame []byte) (RecoveryRequest, error) {
-	if len(frame) == 0 || len(frame) > recoveryMaxFrame || !utf8.Valid(frame) || bytes.ContainsAny(frame, "\r\n") {
+	if len(frame) == 0 || len(frame) > RecoveryMaxFrame || !utf8.Valid(frame) || bytes.ContainsAny(frame, "\r\n") {
 		return RecoveryRequest{}, fmt.Errorf("invalid recovery request frame")
 	}
 	check := json.NewDecoder(bytes.NewReader(frame))
