@@ -7,8 +7,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -21,9 +23,13 @@ import (
 // verdict travels in the result message; the exit code only reports whether
 // that message could exist (2: no valid begin, 3: not delivered).
 func newTaskSyncApplyCommand() *cobra.Command {
+	return newTaskSyncApplyWireCommand("task-sync-apply", "Serve one task-sync-apply-v1 exchange on stdio", tasksync.RunCoprocess)
+}
+
+func newTaskSyncApplyWireCommand(name, summary string, run func(context.Context, io.Reader, io.Writer, time.Duration) error) *cobra.Command {
 	return &cobra.Command{
-		Use:          "task-sync-apply",
-		Short:        "Serve one task-sync-apply-v1 exchange on stdio",
+		Use:          name,
+		Short:        summary,
 		Hidden:       true,
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
@@ -35,7 +41,7 @@ func newTaskSyncApplyCommand() *cobra.Command {
 			if ctx == nil {
 				ctx = context.Background()
 			}
-			return taskSyncExit(tasksync.RunCoprocess(ctx, cmd.InOrStdin(), cmd.OutOrStdout(), tasksync.DefaultCoprocessResponseTimeout))
+			return taskSyncExit(run(ctx, cmd.InOrStdin(), cmd.OutOrStdout(), tasksync.DefaultCoprocessResponseTimeout))
 		},
 	}
 }
@@ -55,4 +61,5 @@ func taskSyncExit(err error) error {
 
 func init() {
 	rootCmd.AddCommand(newTaskSyncApplyCommand())
+	rootCmd.AddCommand(newTaskSyncApplyWireCommand(tasksync.ApplyV2Protocol, "Serve one Git-only candidate apply exchange on stdio", tasksync.RunApplyV2))
 }

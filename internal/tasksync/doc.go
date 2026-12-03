@@ -91,7 +91,34 @@ step, sequence를 가진다. 수신은 strict decoder로 미지 필드·후속 �
 `begin` 실패는 종료 2(Git·lease 호출 없음), `result` 전달 실패는 종료 3이다. 그 외 판정은
 종료 코드가 아니라 `result`로만 전달한다. 요청과 다른 sequence의 응답은 앞당긴 값을 포함해 모두 상실로 처리한다.
 
-## CE 진행 단계와 증거
+## Git 후보 적용 v2
+
+숨김 명령 `gz-git task-sync-apply-v2`는 한 프로세스에서 하나의 로컬 적용을 수행한다.
+`gz-git capability task-sync-apply-v2`로 지원 여부를 확인한다. v1 명령과 메시지 계약도
+별도로 유지한다. v2는 caller의 plan ID, 세대 및 권한을 전달받지 않는다.
+
+입출력은 LF로 끝나는 최대 1 MiB의 UTF-8 JSON 프레임이다. 모든 프레임에 `schema: 2`,
+`type`, `sequence`, `step`이 필요하다. `begin`은 순번 0과 빈 단계에 `binding`,
+`candidate`, `allowed_paths`, 선택적인 `protected_paths`를 담는다. binding은
+`task-sync-recovery-v1`과 같은 Git 식별자를 쓰고, candidate는 로컬 private ref의
+handle과 원본·source·후보 OID 및 common dir를 결속한다. 경로는 중복 없는 저장소
+상대 경로다. 미지 필드, 중복 키, 대소문자 별칭, 잘못된 Git 식별자는 잠금 요청 전에 거절한다.
+
+제공자가 보내는 순번은 1부터 증가한다. `acquire`, `check`, `record`, `close`에 대한
+`ack` 또는 `deny`는 해당 단계와 순번을 그대로 돌려준다. `record`만 아래 순서대로
+단계를 전진시킨다. `record`와 `result`의 증거 지문은 각각 `task-sync-apply-v2/record`,
+`task-sync-apply-v2/result`로 도메인을 구분한 SHA-256이다. 해시 입력은 Go JSON
+`{"Kind": ..., "Value": {"Binding": ..., "Message": ...}}`이며 `Binding`은
+`task-sync-apply-v2/binding` 도메인으로 begin 본문을 해시한 값이다. `Message`의
+`evidence_digest`를 빈 문자열로 두고 계산한다.
+
+잠금 요청 전의 입력 거절은 종료 2다. 잠금 획득 실패는 `refused` 결과이며, 획득 후
+잠금이 끊기면 `uncertain`으로 종료해 확인된 Git 효과와 체크포인트를 보존한다.
+출력이 한 번 깨지면 도중 프레임이나 최종 결과를 다시 쓰지 않고 종료 3으로 알린다.
+종료 0은 단일 `result` 전달을 뜻한다. 적용은 로컬 작업 브랜치에 한정되며 원격 갱신은
+호출자의 별도 절차다.
+
+## 적용 진행 단계와 증거
 
 ApplyRecord.Step은 CE `syncStages`와 같은 문자열·같은 순서로 대응한다. 변환표를 두지 않는다.
 

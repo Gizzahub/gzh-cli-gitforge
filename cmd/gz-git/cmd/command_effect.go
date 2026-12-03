@@ -82,6 +82,7 @@ var commandEffects = map[string][]string{
 	"help":                  nil,
 	"gen-docs":              {mutatesFilesystem},
 	"task-sync-apply":       {mutatesWorktree, mutatesRefs},
+	"task-sync-apply-v2":    {mutatesWorktree, mutatesRefs},
 	"task-sync-recovery":    {mutatesWorktree, mutatesRefs, mutatesFilesystem},
 	"version":               nil,
 	"capability":            nil,

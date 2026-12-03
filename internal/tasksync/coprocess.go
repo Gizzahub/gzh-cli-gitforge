@@ -74,11 +74,16 @@ func runCoprocess(ctx context.Context, in io.Reader, out io.Writer, timeout time
 
 // readCoprocessLines stops at the first read failure; stdin EOF is a failure.
 func readCoprocessLines(in io.Reader, done <-chan struct{}) <-chan coprocessLine {
+	return scanCoprocessLines(in, done, bufio.ScanLines, coprocessMaxLine)
+}
+
+func scanCoprocessLines(in io.Reader, done <-chan struct{}, split bufio.SplitFunc, maxToken int) <-chan coprocessLine {
 	lines := make(chan coprocessLine)
 	go func() {
 		defer close(lines)
 		scanner := bufio.NewScanner(in)
-		scanner.Buffer(make([]byte, 0, 64*1024), coprocessMaxLine)
+		scanner.Buffer(make([]byte, 0, 64*1024), maxToken)
+		scanner.Split(split)
 		for scanner.Scan() {
 			select {
 			case lines <- coprocessLine{raw: append([]byte{}, scanner.Bytes()...)}:
@@ -99,21 +104,26 @@ func readCoprocessLines(in io.Reader, done <-chan struct{}) <-chan coprocessLine
 }
 
 func (s *coprocessSession) receive(ctx context.Context) (coprocessMessage, error) {
-	timer := time.NewTimer(s.timeout)
+	raw, err := awaitCoprocessLine(ctx, s.lines, s.timeout)
+	if err != nil {
+		return coprocessMessage{}, err
+	}
+	return decodeCoprocessInbound(raw)
+}
+
+func awaitCoprocessLine(ctx context.Context, lines <-chan coprocessLine, timeout time.Duration) ([]byte, error) {
+	timer := time.NewTimer(timeout)
 	defer timer.Stop()
 	select {
-	case line, open := <-s.lines:
+	case line, open := <-lines:
 		if !open {
-			return coprocessMessage{}, io.EOF
+			return nil, io.EOF
 		}
-		if line.err != nil {
-			return coprocessMessage{}, line.err
-		}
-		return decodeCoprocessInbound(line.raw)
+		return line.raw, line.err
 	case <-timer.C:
-		return coprocessMessage{}, errors.New("owner response timed out")
+		return nil, errors.New("owner response timed out")
 	case <-ctx.Done():
-		return coprocessMessage{}, ctx.Err()
+		return nil, ctx.Err()
 	}
 }
 
@@ -121,16 +131,30 @@ func (s *coprocessSession) receive(ctx context.Context) (coprocessMessage, error
 // line, so a failed send must end all sending: exchange marks the lease lost,
 // which also keeps Git untouched, and a failed result ends the process.
 func (s *coprocessSession) send(ctx context.Context, message coprocessMessage) error {
+	return sendCoprocessJSON(ctx, s.out, s.timeout, message, 0)
+}
+
+func sendCoprocessJSON(ctx context.Context, out io.Writer, timeout time.Duration, message any, limit int) error {
 	raw, err := json.Marshal(message)
 	if err != nil {
 		return fmt.Errorf("encode coprocess message: %w", err)
 	}
+	if limit > 0 && len(raw) > limit {
+		return errors.New("coprocess output exceeds frame limit")
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	raw = append(raw, '\n')
 	written := make(chan error, 1)
 	go func() {
-		_, writeErr := s.out.Write(append(raw, '\n'))
+		n, writeErr := out.Write(raw)
+		if writeErr == nil && n != len(raw) {
+			writeErr = io.ErrShortWrite
+		}
 		written <- writeErr
 	}()
-	timer := time.NewTimer(s.timeout)
+	timer := time.NewTimer(timeout)
 	defer timer.Stop()
 	select {
 	case err := <-written:

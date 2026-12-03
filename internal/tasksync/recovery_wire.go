@@ -19,8 +19,8 @@ import (
 
 const (
 	// RecoveryProtocol identifies the version of detached recovery payloads.
-	RecoveryProtocol = "task-sync-recovery-v1"
-	recoveryMaxDepth = 12
+	RecoveryProtocol  = "task-sync-recovery-v1"
+	exactJSONMaxDepth = 12
 	// RecoveryMaxFrame limits either JSON payload, excluding its terminator.
 	RecoveryMaxFrame = 1 << 20
 )
@@ -63,7 +63,7 @@ func decodeRecoveryRequest(frame []byte) (RecoveryRequest, error) {
 	}
 	check := json.NewDecoder(bytes.NewReader(frame))
 	check.UseNumber()
-	if err := checkRecoveryJSON(check, reflect.TypeFor[RecoveryRequest](), 0); err != nil {
+	if err := checkExactJSON(check, reflect.TypeFor[RecoveryRequest](), 0); err != nil {
 		return RecoveryRequest{}, err
 	}
 	if _, err := check.Token(); !errors.Is(err, io.EOF) {
@@ -78,13 +78,13 @@ func decodeRecoveryRequest(frame []byte) (RecoveryRequest, error) {
 
 // encoding/json accepts case aliases and repeated keys. Validate the exact
 // structured field names and uniqueness before decoding the typed payload.
-func checkRecoveryJSON(decoder *json.Decoder, shape reflect.Type, depth int) error {
-	if depth > recoveryMaxDepth {
-		return fmt.Errorf("recovery request nesting exceeds the limit")
+func checkExactJSON(decoder *json.Decoder, shape reflect.Type, depth int) error {
+	if depth > exactJSONMaxDepth {
+		return fmt.Errorf("JSON nesting exceeds the limit")
 	}
 	token, err := decoder.Token()
 	if err != nil || token == nil {
-		return fmt.Errorf("invalid recovery JSON value")
+		return fmt.Errorf("invalid JSON value")
 	}
 	if shape.Kind() == reflect.Pointer {
 		shape = shape.Elem()
@@ -92,15 +92,15 @@ func checkRecoveryJSON(decoder *json.Decoder, shape reflect.Type, depth int) err
 	switch token {
 	case json.Delim('{'):
 		if shape.Kind() != reflect.Struct {
-			return fmt.Errorf("unexpected object in recovery request")
+			return fmt.Errorf("unexpected JSON object")
 		}
-		return checkRecoveryObject(decoder, shape, depth)
+		return checkExactJSONObject(decoder, shape, depth)
 	case json.Delim('['):
 		if shape.Kind() != reflect.Slice {
-			return fmt.Errorf("unexpected array in recovery request")
+			return fmt.Errorf("unexpected JSON array")
 		}
 		for decoder.More() {
-			if err := checkRecoveryJSON(decoder, shape.Elem(), depth+1); err != nil {
+			if err := checkExactJSON(decoder, shape.Elem(), depth+1); err != nil {
 				return err
 			}
 		}
@@ -108,13 +108,13 @@ func checkRecoveryJSON(decoder *json.Decoder, shape reflect.Type, depth int) err
 		return err
 	default:
 		if shape.Kind() == reflect.Struct || shape.Kind() == reflect.Slice {
-			return fmt.Errorf("expected structured recovery JSON")
+			return fmt.Errorf("expected structured JSON")
 		}
 		return nil
 	}
 }
 
-func checkRecoveryObject(decoder *json.Decoder, shape reflect.Type, depth int) error {
+func checkExactJSONObject(decoder *json.Decoder, shape reflect.Type, depth int) error {
 	keys := make(map[string]reflect.Type, shape.NumField())
 	for i := range shape.NumField() {
 		field := shape.Field(i)
@@ -126,10 +126,10 @@ func checkRecoveryObject(decoder *json.Decoder, shape reflect.Type, depth int) e
 		name, ok := key.(string)
 		field := keys[name]
 		if err != nil || !ok || field == nil {
-			return fmt.Errorf("unknown or duplicate recovery JSON field")
+			return fmt.Errorf("unknown or duplicate JSON field")
 		}
 		delete(keys, name)
-		if err := checkRecoveryJSON(decoder, field, depth+1); err != nil {
+		if err := checkExactJSON(decoder, field, depth+1); err != nil {
 			return err
 		}
 	}

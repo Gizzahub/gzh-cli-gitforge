@@ -39,7 +39,7 @@ func newCapabilityCommand() *cobra.Command {
 
 func supportsCapability(name string) bool {
 	switch name {
-	case integrateQueueControllerV1Capability, integrateQueueBaseMissingV1Capability, contextReferenceObserveV1Capability, integrateRunContextV1Capability, taskSyncApplyV1Capability, taskSyncRecoveryV1Capability:
+	case integrateQueueControllerV1Capability, integrateQueueBaseMissingV1Capability, contextReferenceObserveV1Capability, integrateRunContextV1Capability, taskSyncApplyV1Capability, tasksync.ApplyV2Protocol, taskSyncRecoveryV1Capability:
 		return true
 	default:
 		return false
