@@ -1,6 +1,6 @@
 name: Release
 
-# Two entry points publish the same way:
+# Both entry points require passing push CI for the current master commit:
 # - a pushed v*.*.* tag (manual release), and
 # - a CI run that passed on a master push. Its job tags the commit when
 #   VERSION names a release newer than every existing tag, then publishes in
@@ -17,6 +17,7 @@ on:
 
 permissions:
   contents: write
+  actions: read
 
 # Only runs that can publish share the release group. A group keeps one
 # pending run and cancels the older one, so a CI completion that publishes
@@ -48,6 +49,11 @@ jobs:
 
     - name: Fetch all tags
       run: git fetch --force --tags
+
+    - name: Verify exact master CI
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: bash scripts/release-ci-check.sh --publish origin/master
 
     - name: Tag a VERSION bump
       id: release

@@ -440,11 +440,11 @@ mdformat-install-test: install-mdformat ## verify the pinned formatter installer
 release-notes-test: ## verify Deprecated: trailers are collected into release notes
 	@/bin/bash scripts/test-release-deprecations.sh
 
-# The Release workflow publishes from master, so a release must build on a
-# master commit whose CI passed. Fetch first: the check reads the local ref.
+# The current release target must match origin and be an ancestor of HEAD.
+# The proposed release commit at HEAD must have passing push CI.
 RELEASE_CI_REF ?= origin/master
 
-release-ci-check: ## require a passing CI push run on the commit a release builds on
+release-ci-check: ## require passing push CI for the exact release candidate at HEAD
 	@/bin/bash scripts/release-ci-check.sh "$(RELEASE_CI_REF)"
 
 release-ci-check-test: ## verify the release CI check with a fake gh
