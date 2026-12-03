@@ -82,7 +82,8 @@ run 'gh missing' 2 '' 0 "$onlygit"
 run 'unknown ref' 2 "$candidate_sha|completed|success|https://ci/5" 0 "$fakebin:$PATH" origin/no-such-ref
 run 'empty ref' 2 "$candidate_sha|completed|success|https://ci/6" 0 "$fakebin:$PATH" ''
 run 'publication refuses unlanded candidate' 1 "$candidate_sha|completed|success|https://ci/7" 0 "$fakebin:$PATH" origin/master --publish
-git --git-dir="$origin" update-ref refs/heads/master "$candidate_sha"
+# Push by path so origin receives the object and the named tracking ref stays stale.
+g push -q "$origin" HEAD:refs/heads/master
 run 'stale target observation' 1 "$candidate_sha|completed|success|https://ci/8" 0
 g fetch -q origin
 run 'publication permits current target' 0 "$candidate_sha|completed|success|https://ci/9" 0 "$fakebin:$PATH" origin/master --publish
