@@ -453,21 +453,9 @@ func pushFastForwardWithExpectedTarget(ctx context.Context, g gitRepo, remote, r
 	targetRef := "refs/heads/" + targetName
 	refspec := sourceSHA + ":" + targetRef
 	lease := "--force-with-lease=" + targetRef + ":" + checkedTargetSHA
-	destination := remote
-	var args []string
-	if g.isolatedJudgment {
-		config, err := pinnedReleasePushConfig(ctx, g, remoteName, remote)
-		if err != nil {
-			return err
-		}
-		if config != nil {
-			args, destination = config, remoteName
-		}
-	}
-	args = append(args, "push")
-	if destination != remote {
-		// Use the same default receive command as a push to the literal URL.
-		args = append(args, "--receive-pack=git-receive-pack")
+	args, destination, err := pushTransport(ctx, g, remoteName, remote)
+	if err != nil {
+		return err
 	}
 	if expectTarget {
 		// An approved source/target pair may update only the leased branch.
@@ -484,9 +472,9 @@ func pushFastForwardWithExpectedTarget(ctx context.Context, g gitRepo, remote, r
 	}
 	if push.ExitCode != 0 {
 		detail := pushFailureDetail(push, expectTarget)
-		targetRef := targetName
+		displayTarget := targetName
 		if remoteName != "" {
-			targetRef = remoteName + "/" + targetName
+			displayTarget = remoteName + "/" + targetName
 		}
 		// The retryable classification is granted only by a complete,
 		// unambiguous porcelain record binding the exact leased source and
@@ -496,7 +484,7 @@ func pushFastForwardWithExpectedTarget(ctx context.Context, g gitRepo, remote, r
 			if isSolePorcelainStaleLeaseRejection(push, sourceSHA, targetRef) {
 				actual, moved, refreshErr := targetMovedAtPushEndpoint(ctx, g, remote, remoteName, targetName, checkedTargetSHA, sourceSHA)
 				if refreshErr == nil && moved {
-					return fmt.Errorf("%w: target %s is %s, expected %s; rebase onto %s and re-run check", ErrTargetMismatch, targetRef, actual, checkedTargetSHA, targetRef)
+					return fmt.Errorf("%w: target %s is %s, expected %s; rebase onto %s and re-run check", ErrTargetMismatch, displayTarget, actual, checkedTargetSHA, displayTarget)
 				}
 			}
 			return fmt.Errorf("git push %s %s failed: %s", remote, refspec, detail)
@@ -510,9 +498,9 @@ func pushFastForwardWithExpectedTarget(ctx context.Context, g gitRepo, remote, r
 			actual, moved, refreshErr := targetMovedAtPushEndpoint(ctx, g, remote, remoteName, targetName, checkedTargetSHA, sourceSHA)
 			switch {
 			case refreshErr == nil && moved:
-				return fmt.Errorf("target branch changed before the push: %s is %s, readiness checked %s; rebase onto %s and re-run check (git push: %s)", targetRef, actual, checkedTargetSHA, targetRef, detail)
+				return fmt.Errorf("target branch changed before the push: %s is %s, readiness checked %s; rebase onto %s and re-run check (git push: %s)", displayTarget, actual, checkedTargetSHA, displayTarget, detail)
 			case refreshErr != nil:
-				return fmt.Errorf("target branch changed before the push: %s current commit unknown (%w), readiness checked %s; rebase onto %s and re-run check (git push: %s)", targetRef, refreshErr, checkedTargetSHA, targetRef, detail)
+				return fmt.Errorf("target branch changed before the push: %s current commit unknown (%w), readiness checked %s; rebase onto %s and re-run check (git push: %s)", displayTarget, refreshErr, checkedTargetSHA, displayTarget, detail)
 			}
 		}
 		return fmt.Errorf("git push %s %s failed: %s", remote, refspec, detail)

@@ -41,6 +41,21 @@ func releaseCandidateAncestor(ctx context.Context, g gitRepo, ancestor, tip stri
 	}
 }
 
+func pushTransport(ctx context.Context, g gitRepo, remoteName, endpoint string) ([]string, string, error) {
+	if !g.isolatedJudgment {
+		return []string{"push"}, endpoint, nil
+	}
+	config, err := pinnedReleasePushConfig(ctx, g, remoteName, endpoint)
+	if err != nil {
+		return nil, "", err
+	}
+	if config == nil {
+		return []string{"push"}, endpoint, nil
+	}
+	// Use the same default receive command as a push to the literal URL.
+	return append(config, "push", "--receive-pack=git-receive-pack"), remoteName, nil
+}
+
 func pinnedReleasePushConfig(ctx context.Context, g gitRepo, remote, endpoint string) ([]string, error) {
 	if err := gitcmd.SanitizeRemoteName(remote); err != nil {
 		return nil, err
@@ -70,7 +85,8 @@ func pinnedReleasePushConfig(ctx context.Context, g gitRepo, remote, endpoint st
 	if err != nil {
 		return nil, err
 	}
-	if observed.ExitCode != 0 || strings.TrimSuffix(observed.Stdout, "\n") != endpoint {
+	url := strings.TrimSuffix(strings.TrimSuffix(observed.Stdout, "\n"), "\r")
+	if observed.ExitCode != 0 || url != endpoint {
 		return nil, fmt.Errorf("cannot bind named remote %s to the verified release push endpoint", remote)
 	}
 	return config, nil
