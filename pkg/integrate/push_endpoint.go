@@ -110,6 +110,23 @@ func configuredPushEndpoint(ctx context.Context, g gitRepo, remote string) (stri
 	return endpoint, nil
 }
 
+func pushCommand(ctx context.Context, g gitRepo, remote, remoteName string) (args []string, destination string, err error) {
+	if !g.isolatedJudgment || remote == remoteName {
+		return []string{"push"}, remote, nil
+	}
+	args, err = namedPinnedPush(ctx, g, remoteName, remote)
+	if err != nil {
+		return nil, "", err
+	}
+	if len(args) == 0 {
+		return []string{"push"}, remote, nil
+	}
+	// A literal URL uses the standard receive program. Keep that behavior
+	// when the name is passed so remote-specific configuration cannot change it.
+	args = append(args, "push", "--receive-pack=git-receive-pack")
+	return args, remoteName, nil
+}
+
 // namedPinnedPush keeps the verified endpoint while giving pre-push hooks the
 // configured remote name. The command-local reset never changes repository config.
 // Keep the literal transport for split endpoints or older Git: a named push

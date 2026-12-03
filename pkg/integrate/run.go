@@ -452,19 +452,9 @@ func pushFastForwardWithExpectedTarget(ctx context.Context, g gitRepo, remote, r
 	}
 	refspec := sourceSHA + ":refs/heads/" + targetName
 	lease := "--force-with-lease=refs/heads/" + targetName + ":" + checkedTargetSHA
-	args := []string{"push"}
-	destination := remote
-	if g.isolatedJudgment && remote != remoteName {
-		config, err := namedPinnedPush(ctx, g, remoteName, remote)
-		if err != nil {
-			return err
-		}
-		if len(config) != 0 {
-			// A literal URL uses the standard receive program. Keep that behavior
-			// when the name is passed so remote-specific configuration cannot change it.
-			args = append(config, "push", "--receive-pack=git-receive-pack")
-			destination = remoteName
-		}
+	args, destination, err := pushCommand(ctx, g, remote, remoteName)
+	if err != nil {
+		return err
 	}
 	if expectTarget {
 		// An approved source/target pair may update only the leased branch.
