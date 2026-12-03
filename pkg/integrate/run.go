@@ -450,9 +450,25 @@ func pushFastForwardWithExpectedTarget(ctx context.Context, g gitRepo, remote, r
 			return err
 		}
 	}
-	refspec := sourceSHA + ":refs/heads/" + targetName
-	lease := "--force-with-lease=refs/heads/" + targetName + ":" + checkedTargetSHA
-	args := []string{"push"}
+	targetRef := "refs/heads/" + targetName
+	refspec := sourceSHA + ":" + targetRef
+	lease := "--force-with-lease=" + targetRef + ":" + checkedTargetSHA
+	destination := remote
+	var args []string
+	if g.isolatedJudgment {
+		config, err := pinnedReleasePushConfig(ctx, g, remoteName, remote)
+		if err != nil {
+			return err
+		}
+		if config != nil {
+			args, destination = config, remoteName
+		}
+	}
+	args = append(args, "push")
+	if destination != remote {
+		// Use the same default receive command as a push to the literal URL.
+		args = append(args, "--receive-pack=git-receive-pack")
+	}
 	if expectTarget {
 		// An approved source/target pair may update only the leased branch.
 		// --porcelain keeps the rejection verdict machine-readable on stdout,
@@ -461,7 +477,7 @@ func pushFastForwardWithExpectedTarget(ctx context.Context, g gitRepo, remote, r
 		// target mismatch.
 		args = append(args, "--porcelain", "--no-follow-tags")
 	}
-	args = append(args, lease, remote, refspec)
+	args = append(args, lease, destination, refspec)
 	push, err := g.run(ctx, args...)
 	if err != nil {
 		return err
@@ -477,7 +493,7 @@ func pushFastForwardWithExpectedTarget(ctx context.Context, g gitRepo, remote, r
 		// ref, then re-reading the leased destination itself. Stderr prose,
 		// mixed or partial output, and any other rejection stay generic.
 		if expectTarget {
-			if isSolePorcelainStaleLeaseRejection(push, sourceSHA, "refs/heads/"+targetName) {
+			if isSolePorcelainStaleLeaseRejection(push, sourceSHA, targetRef) {
 				actual, moved, refreshErr := targetMovedAtPushEndpoint(ctx, g, remote, remoteName, targetName, checkedTargetSHA, sourceSHA)
 				if refreshErr == nil && moved {
 					return fmt.Errorf("%w: target %s is %s, expected %s; rebase onto %s and re-run check", ErrTargetMismatch, targetRef, actual, checkedTargetSHA, targetRef)

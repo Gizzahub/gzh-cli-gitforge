@@ -35,8 +35,12 @@ Use a Git version that supports `--no-lazy-fetch`, and make sure the commit
 objects and current remote-tracking refs are available locally. The provider
 rechecks source ancestry at the target's push endpoint immediately before
 performing a fast-forward push with an exact target lease. After the push it
-reads the target at the same endpoint. On a successful observation, the
-`--json` response carries the observed SHA as `release_target_head`. The
+reads the target at the same endpoint. When fetch and push use the same
+endpoint, hooks receive the configured remote name, and command-scoped Git
+configuration pins the verified URL. A release to a separate push endpoint
+uses its literal URL and leaves fetch tracking refs alone. On a successful
+observation, the `--json` response carries the observed SHA as
+`release_target_head`. The
 source read and target update are separate operations. The server must protect the
 integration branch against deletion and non-fast-forward updates throughout
 promotion. Release never reclaims either standing branch.

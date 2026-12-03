@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"os"
 	"strings"
+
+	"github.com/gizzahub/gzh-cli-gitforge/internal/gitcmd"
 )
 
 // releaseJudgmentEnv excludes grafts and environment-injected Git config from
@@ -37,4 +39,39 @@ func releaseCandidateAncestor(ctx context.Context, g gitRepo, ancestor, tip stri
 	default:
 		return false, fmt.Errorf("git merge-base exited %d: %s (release candidates require Git with --no-lazy-fetch)", result.ExitCode, strings.TrimSpace(result.Stderr))
 	}
+}
+
+func pinnedReleasePushConfig(ctx context.Context, g gitRepo, remote, endpoint string) ([]string, error) {
+	if err := gitcmd.SanitizeRemoteName(remote); err != nil {
+		return nil, err
+	}
+	fetchURL, err := g.output(ctx, "remote", "get-url", remote)
+	if err != nil {
+		return nil, err
+	}
+	fetchEndpoint, err := canonicalPushEndpoint(fetchURL)
+	if err != nil {
+		return nil, err
+	}
+	// A named push updates local tracking refs. Keep using the literal push
+	// endpoint when those refs describe a separate fetch endpoint.
+	if fetchEndpoint != endpoint {
+		return nil, nil
+	}
+	key := "remote." + remote + "."
+	// Git passes the remote name to pre-push hooks only for named remotes.
+	// Clear every inherited push URL before adding the single verified one.
+	config := []string{
+		"-c", key + "pushurl=",
+		"-c", key + "pushurl=" + endpoint,
+		"-c", key + "mirror=false",
+	}
+	observed, err := g.run(ctx, append(config, "remote", "get-url", "--push", "--all", remote)...)
+	if err != nil {
+		return nil, err
+	}
+	if observed.ExitCode != 0 || strings.TrimSuffix(observed.Stdout, "\n") != endpoint {
+		return nil, fmt.Errorf("cannot bind named remote %s to the verified release push endpoint", remote)
+	}
+	return config, nil
 }

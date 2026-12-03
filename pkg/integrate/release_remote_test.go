@@ -73,6 +73,12 @@ func TestRun_ReleaseCandidateReportsActualPushEndpointTarget(t *testing.T) {
 	if got := strings.TrimSpace(gitOutput(t, fx.Clone, "ls-remote", pushEndpoint, "refs/heads/main")); !strings.HasPrefix(got, opts.ExpectSource+"\t") {
 		t.Fatalf("push endpoint target = %q", got)
 	}
+	if got := strings.TrimSpace(gitOutput(t, fx.Clone, "rev-parse", fx.Remote+"/main")); got != opts.ExpectTarget {
+		t.Fatalf("fetch tracking ref = %s, want %s", got, opts.ExpectTarget)
+	}
+	if got := strings.TrimSpace(gitOutput(t, fx.Clone, "config", "--get-all", "remote."+fx.Remote+".pushurl")); got != pushEndpoint {
+		t.Fatalf("persistent push URL = %q, want %q", got, pushEndpoint)
+	}
 	encoded, err := json.Marshal(BuildRunProtocol(report, nil, RunExitOK))
 	if err != nil || !strings.Contains(string(encoded), `"release_target_head":"`+opts.ExpectSource+`"`) {
 		t.Fatalf("release protocol = %s, error %v", encoded, err)
@@ -139,6 +145,11 @@ func TestRun_ReleaseCandidateAllowsAdvancedIntegrationBranch(t *testing.T) {
 	runGit(t, fx.Worktree, "checkout", "--detach")
 	runGit(t, fx.Worktree, "branch", "-D", "develop")
 	runGit(t, fx.Clone, "fetch", fx.Remote)
+	hook := filepath.Join(fx.Clone, ".git", "hooks", "pre-push")
+	runGit(t, fx.Clone, "config", "core.hooksPath", filepath.Dir(hook))
+	if err := os.WriteFile(hook, []byte("#!/bin/sh\nprintf '%s\\n' \"$1\" \"$2\" >.git/release-hook-remote\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
 
 	opts := releaseRemoteOptions(fx)
 	opts.ReleaseCandidate, opts.NoFetch = true, true
@@ -153,7 +164,13 @@ func TestRun_ReleaseCandidateAllowsAdvancedIntegrationBranch(t *testing.T) {
 	if report.ReleaseTargetHead != candidate {
 		t.Fatalf("observed push endpoint target = %q, want %s", report.ReleaseTargetHead, candidate)
 	}
-	// A push to the explicit endpoint need not refresh the clone's tracking refs.
+	hookRemote, err := os.ReadFile(filepath.Join(fx.Clone, ".git", "release-hook-remote"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := fx.Remote + "\n" + fx.Origin + "\n"; string(hookRemote) != want {
+		t.Fatalf("hook received %q, want remote name and verified URL %q", hookRemote, want)
+	}
 	if got := gitOutput(t, fx.Origin, "rev-parse", "refs/heads/develop"); got != advanced {
 		t.Fatalf("remote integration ref = %s, want %s", got, advanced)
 	}
