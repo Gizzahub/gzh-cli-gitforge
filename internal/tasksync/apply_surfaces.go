@@ -12,7 +12,7 @@ import (
 
 // Original application writes a different set of fixed surfaces than scratch
 // preparation. Refuse unsafe parents/leaves before invoking Git on them.
-func safeApplySurfaces(p ApplyPlan) error {
+func safeApplySurfaces(p Request) error {
 	if err := safeCommonSurfaces(p.CommonDir, ""); err != nil {
 		return err
 	}

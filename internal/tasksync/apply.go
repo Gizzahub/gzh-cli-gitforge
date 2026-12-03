@@ -49,6 +49,12 @@ type ApplyRequest struct {
 	Fence     ApplyFenceProvider
 }
 
+// candidateApplyScope contains only the Git inputs used by the apply engine.
+type candidateApplyScope struct {
+	Request
+	AllowedPaths, ProtectedPaths []string
+}
+
 // ApplyResult reports observed branch state; Applied is never true on uncertainty.
 type ApplyResult struct {
 	Outcome                                         Outcome
@@ -85,13 +91,24 @@ func ApplyLocal(ctx context.Context, request ApplyRequest) (result ApplyResult) 
 	if err := validateApply(request); err != nil {
 		return applyRefused(err.Error())
 	}
+	plan := request.Plan
+	scope := candidateApplyScope{
+		Request:        plan.gitRequest(),
+		AllowedPaths:   plan.AllowedPaths,
+		ProtectedPaths: plan.ProtectedPaths,
+	}
+	return applyCandidate(ctx, scope, request.Candidate, boundApplyLease{ApplyLease: lease, planID: plan.PlanID})
+}
+
+func applyCandidate(ctx context.Context, scope candidateApplyScope, descriptor CandidateDescriptor, lease candidateApplyLease) (result ApplyResult) {
+	git := scope.Request
 	if err := lease.Check(ctx); err != nil {
 		return applyUncertain("apply fence check failed")
 	}
-	if err := safeApplySurfaces(request.Plan); err != nil {
+	if err := safeApplySurfaces(git); err != nil {
 		return applyRefused(err.Error())
 	}
-	candidate, err := Restore(ctx, request.Plan.CanonicalWorktree, request.Candidate)
+	candidate, err := Restore(ctx, git.CanonicalWorktree, descriptor)
 	if err != nil {
 		return applyRefused("prepared candidate no longer matches")
 	}
@@ -99,53 +116,53 @@ func ApplyLocal(ctx context.Context, request ApplyRequest) (result ApplyResult) 
 	if err != nil {
 		return applyRefused(err.Error())
 	}
-	state, err := inspect(ctx, exec, request.Plan.request(request.Plan.ExpectedTaskHEAD))
+	state, err := inspect(ctx, exec, git)
 	if !applyInitialStateMatches(state, candidate, err) {
 		return applyRefused("task or source binding changed")
 	}
-	if err := verifyApplyPaths(ctx, exec, request.Plan, candidate.CandidateOID); err != nil {
+	if err := verifyApplyPaths(ctx, exec, scope, candidate.CandidateOID); err != nil {
 		return applyRefused(err.Error())
 	}
-	lease = headObservingLease{ApplyLease: lease, exec: exec, worktree: request.Plan.TaskWorktree}
+	lease = headObservingLease{candidateApplyLease: lease, exec: exec, worktree: git.TaskWorktree}
 	handle, err := randomHandle()
 	if err != nil {
 		return applyUncertain("checkpoint handle unavailable")
 	}
 	checkpoint := checkpointPrefix + handle
-	if err := safeCheckpointSurface(request.Plan.CommonDir, handle); err != nil {
+	if err := safeCheckpointSurface(git.CommonDir, handle); err != nil {
 		return applyRefused(err.Error())
 	}
-	defer observeApplyResult(ctx, exec, request.Plan.TaskWorktree, checkpoint, candidate.OriginalHEAD, &result)
-	base := ApplyRecord{PlanID: request.Plan.PlanID, CheckpointRef: checkpoint, CandidateOID: candidate.CandidateOID, OriginalHEAD: candidate.OriginalHEAD}
-	if err := applyMutation(ctx, exec, request.Plan, lease, base, "checkpoint-intent", "update-ref", "--no-deref", checkpoint, candidate.OriginalHEAD, strings.Repeat("0", len(candidate.OriginalHEAD))); err != nil {
+	defer observeApplyResult(ctx, exec, git.TaskWorktree, checkpoint, candidate.OriginalHEAD, &result)
+	base := candidateApplyRecord{CheckpointRef: checkpoint, CandidateOID: candidate.CandidateOID, OriginalHEAD: candidate.OriginalHEAD}
+	if err := applyMutation(ctx, exec, git, lease, base, "checkpoint-intent", "update-ref", "--no-deref", checkpoint, candidate.OriginalHEAD, strings.Repeat("0", len(candidate.OriginalHEAD))); err != nil {
 		return applyUncertain("checkpoint creation outcome is uncertain")
 	}
 	if err := recordAndCheck(ctx, lease, base, "checkpoint-created"); err != nil {
 		return applyUncertain("checkpoint progress was not recorded")
 	}
-	if err := applyMutation(ctx, exec, request.Plan, lease, base, "checkout-intent", "checkout", "--detach", "--no-overwrite-ignore", candidate.CandidateOID); err != nil {
+	if err := applyMutation(ctx, exec, git, lease, base, "checkout-intent", "checkout", "--detach", "--no-overwrite-ignore", candidate.CandidateOID); err != nil {
 		return applyUncertain("checkout outcome is uncertain")
 	}
 	if err := recordAndCheck(ctx, lease, base, "checked-out"); err != nil {
 		return applyUncertain("checkout progress was not recorded")
 	}
-	if err := applyMutation(ctx, exec, request.Plan, lease, base, "branch-intent", "update-ref", "--no-deref", "refs/heads/"+request.Plan.TaskBranch, candidate.CandidateOID, candidate.OriginalHEAD); err != nil {
+	if err := applyMutation(ctx, exec, git, lease, base, "branch-intent", "update-ref", "--no-deref", "refs/heads/"+git.TaskBranch, candidate.CandidateOID, candidate.OriginalHEAD); err != nil {
 		return applyUncertain("branch update outcome is uncertain")
 	}
 	if err := recordAndCheck(ctx, lease, base, "branch-updated"); err != nil {
 		return applyUncertain("branch progress was not recorded")
 	}
-	if err := applyMutation(ctx, exec, request.Plan, lease, base, "attach-intent", "symbolic-ref", "HEAD", "refs/heads/"+request.Plan.TaskBranch); err != nil {
+	if err := applyMutation(ctx, exec, git, lease, base, "attach-intent", "symbolic-ref", "HEAD", "refs/heads/"+git.TaskBranch); err != nil {
 		return applyUncertain("branch attachment outcome is uncertain")
 	}
-	actual, actualErr := oid(ctx, exec, request.Plan.TaskWorktree, "HEAD")
+	actual, actualErr := oid(ctx, exec, git.TaskWorktree, "HEAD")
 	if actualErr != nil {
 		return applyUncertain("final task head cannot be observed")
 	}
-	if err := recordAndCheck(ctx, lease, ApplyRecord{PlanID: request.Plan.PlanID, Step: "attached", CheckpointRef: checkpoint, CandidateOID: candidate.CandidateOID, OriginalHEAD: candidate.OriginalHEAD, ActualHEAD: actual}, "attached"); err != nil {
+	if err := recordAndCheck(ctx, lease, base, "attached"); err != nil {
 		return applyUncertain("attachment progress was not recorded")
 	}
-	if verifyApplyCompletion(ctx, exec, request.Plan, base, actual) != nil {
+	if verifyApplyCompletion(ctx, exec, git, base, actual) != nil {
 		return applyUncertain("final task/source pair changed")
 	}
 	return ApplyResult{Outcome: OutcomeApplied, CheckpointRef: checkpoint, OriginalHEAD: candidate.OriginalHEAD, ActualHEAD: actual, Applied: actual == candidate.CandidateOID}
@@ -180,7 +197,7 @@ func observeApplyResult(ctx context.Context, exec *gitcmd.Executor, worktree, ch
 	}
 }
 
-func verifyApplyCompletion(ctx context.Context, exec *gitcmd.Executor, plan ApplyPlan, record ApplyRecord, actual string) error {
+func verifyApplyCompletion(ctx context.Context, exec *gitcmd.Executor, plan Request, record candidateApplyRecord, actual string) error {
 	if actual != record.CandidateOID {
 		return fmt.Errorf("final task HEAD differs")
 	}
@@ -194,7 +211,8 @@ func verifyApplyCompletion(ctx context.Context, exec *gitcmd.Executor, plan Appl
 	if err != nil || checkpoint != record.OriginalHEAD {
 		return fmt.Errorf("final checkpoint differs from original HEAD")
 	}
-	_, err = inspect(ctx, exec, plan.request(record.CandidateOID))
+	plan.ExpectedTaskHEAD = record.CandidateOID
+	_, err = inspect(ctx, exec, plan)
 	return err
 }
 
@@ -211,7 +229,7 @@ func acquireApplyLease(ctx context.Context, request ApplyRequest) (ApplyLease, *
 	return lease, nil
 }
 
-func recordAndCheck(ctx context.Context, lease ApplyLease, record ApplyRecord, step string) error {
+func recordAndCheck(ctx context.Context, lease candidateApplyLease, record candidateApplyRecord, step string) error {
 	record.Step = step
 	if err := lease.Check(ctx); err != nil {
 		return err
@@ -232,7 +250,7 @@ func applyUncertain(reason string) ApplyResult {
 
 func validateApply(r ApplyRequest) error {
 	p := r.Plan
-	if err := validateRequest(p.request(p.ExpectedTaskHEAD)); err != nil {
+	if err := validateRequest(p.gitRequest()); err != nil {
 		return err
 	}
 	if p.PlanID == "" || p.GenerationDigest == "" || p.AuthorityDigest == "" || p.SourceRef == "" || p.ProviderBindingDigest != BindingDigest(p, r.Candidate) {
@@ -244,23 +262,23 @@ func validateApply(r ApplyRequest) error {
 	return nil
 }
 
-func (p ApplyPlan) request(head string) Request {
-	return Request{CanonicalWorktree: p.CanonicalWorktree, TaskWorktree: p.TaskWorktree, CommonDir: p.CommonDir, TaskBranch: p.TaskBranch, ExpectedTaskHEAD: head, SourceRef: p.SourceRef, SourceOID: p.ExpectedSourceOID}
+func (p ApplyPlan) gitRequest() Request {
+	return Request{CanonicalWorktree: p.CanonicalWorktree, TaskWorktree: p.TaskWorktree, CommonDir: p.CommonDir, TaskBranch: p.TaskBranch, ExpectedTaskHEAD: p.ExpectedTaskHEAD, SourceRef: p.SourceRef, SourceOID: p.ExpectedSourceOID}
 }
 
-func verifyAppliedRefs(ctx context.Context, exec *gitcmd.Executor, plan ApplyPlan, candidate string) error {
+func verifyAppliedRefs(ctx context.Context, exec *gitcmd.Executor, plan Request, candidate string) error {
 	branch, err := oid(ctx, exec, plan.TaskWorktree, "refs/heads/"+plan.TaskBranch)
 	if err != nil || branch != candidate {
 		return fmt.Errorf("task branch differs from candidate")
 	}
 	source, err := oid(ctx, exec, plan.CanonicalWorktree, plan.SourceRef)
-	if err != nil || source != plan.ExpectedSourceOID {
+	if err != nil || source != plan.SourceOID {
 		return fmt.Errorf("source differs from plan")
 	}
 	return nil
 }
 
-func verifyApplyPaths(ctx context.Context, exec *gitcmd.Executor, plan ApplyPlan, candidate string) error {
+func verifyApplyPaths(ctx context.Context, exec *gitcmd.Executor, plan candidateApplyScope, candidate string) error {
 	raw, err := output(ctx, exec, plan.TaskWorktree, "diff", "--no-renames", "--no-ext-diff", "--no-textconv", "--raw", "-z", plan.ExpectedTaskHEAD, candidate)
 	if err != nil {
 		return err

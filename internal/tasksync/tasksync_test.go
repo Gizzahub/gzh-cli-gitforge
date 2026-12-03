@@ -149,6 +149,11 @@ func TestApplyLocalMovesPinnedBranchWithCheckpoint(t *testing.T) {
 	if len(lease.records) != 8 {
 		t.Fatalf("records = %d", len(lease.records))
 	}
+	for _, record := range lease.records {
+		if record.PlanID != plan.PlanID {
+			t.Errorf("record %s has plan ID %q, want %q", record.Step, record.PlanID, plan.PlanID)
+		}
+	}
 }
 
 func TestApplyLocalFenceDenialDoesNotMoveTask(t *testing.T) {
