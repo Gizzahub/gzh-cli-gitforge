@@ -178,6 +178,8 @@ var commandEffects = map[string][]string{
 	"integrate provision siblings release": {mutatesFilesystem},
 	"integrate run":                        {mutatesWorktree, mutatesRefs, mutatesTrackingRefs, mutatesRemote, mutatesFilesystem, mutatesConfig},
 	"integrate cleanup":                    {mutatesFilesystem, mutatesRefs, mutatesTrackingRefs, mutatesRemote, mutatesConfig},
+	"integrate push-ref":                   {mutatesTrackingRefs, mutatesRemote},
+	"integrate reclaim-ref":                {mutatesTrackingRefs, mutatesRemote},
 	"integrate receipt":                    nil,
 
 	"pr create": {mutatesForge},
