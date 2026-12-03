@@ -52,7 +52,6 @@ jobs:
 
     - name: Verify exact master CI
       env:
-        GH_REPO: ${{ github.repository }}
         GH_TOKEN: ${{ github.token }}
       run: bash scripts/release-ci-check.sh --publish origin/master
 

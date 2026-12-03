@@ -27,6 +27,20 @@ if [[ "$ref" != origin/* ]] || ! git check-ref-format "refs/heads/${ref#origin/}
 fi
 branch=${ref#origin/}
 remote_ref="refs/heads/$branch"
+if ! origin_url=$(git config --get-all remote.origin.url); then
+	echo "release CI check: cannot read origin URL" >&2
+	exit 2
+fi
+case "$origin_url" in
+	https://github.com/*|ssh://git@github.com/*) repository=${origin_url#*github.com/} ;;
+	git@github.com:*) repository=${origin_url#git@github.com:} ;;
+	*) repository='' ;;
+esac
+repository=${repository%.git}
+if [[ ! "$repository" =~ ^[a-zA-Z0-9-]+/[a-zA-Z0-9_.-]+$ ]]; then
+	echo "release CI check: origin must identify one GitHub repository" >&2
+	exit 2
+fi
 if ! target=$(git --no-replace-objects rev-parse --verify "refs/remotes/$ref^{commit}") ||
 	! candidate=$(git --no-replace-objects rev-parse --verify 'HEAD^{commit}'); then
 	echo "release CI check: could not resolve candidate and target commits" >&2
@@ -54,7 +68,7 @@ if "$publish"; then
 	args+=(--branch "$branch")
 fi
 
-if ! run=$(gh run list "${args[@]}" --json headSha,status,conclusion,url \
+if ! run=$(gh run list --repo "github.com/$repository" "${args[@]}" --json headSha,status,conclusion,url \
 	--jq '.[0] | select(.) | "\(.headSha)|\(.status)|\(.conclusion)|\(.url)"'); then
 	echo "release CI check: could not query $workflow runs for $candidate" >&2
 	exit 2

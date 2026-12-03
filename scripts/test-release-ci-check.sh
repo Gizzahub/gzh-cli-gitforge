@@ -12,6 +12,7 @@ trap 'rm -rf "$tmpdir"' EXIT
 failures=0
 repo="$tmpdir/repo"
 origin="$tmpdir/origin.git"
+origin_url=git@github.com:example/gz-git.git
 fakebin="$tmpdir/fakebin"
 onlygit="$tmpdir/onlygit"
 
@@ -24,7 +25,8 @@ git -C "$repo" init -q
 git init -q --bare "$origin"
 g commit -q --allow-empty -m 'source tip'
 source_sha=$(g rev-parse HEAD)
-g remote add origin "$origin"
+g config "url.$origin.insteadOf" "$origin_url"
+g remote add origin "$origin_url"
 g push -q origin HEAD:refs/heads/master
 g commit -q --allow-empty -m 'release bump'
 candidate_sha=$(g rev-parse HEAD)
@@ -46,7 +48,7 @@ run() {
 	got_rc=0
 	set -- "${@:7}" "$ref"
 	: >"$tmpdir/args"
-	(cd "$repo" && env -u BASH_ENV PATH="$path" FAKE_GH_ARGS="$tmpdir/args" \
+	(cd "$repo" && env -u BASH_ENV PATH="$path" GH_REPO=fork/gz-git FAKE_GH_ARGS="$tmpdir/args" \
 		FAKE_GH_OUT="$gh_out" FAKE_GH_RC="$gh_rc" /bin/bash "$check_script" "$@") \
 		>"$tmpdir/out" 2>&1 || got_rc=$?
 	if [ "$got_rc" = "$want_rc" ]; then
@@ -58,10 +60,10 @@ run() {
 }
 
 run 'passed candidate run' 0 "$candidate_sha|completed|success|https://ci/1" 0
-if grep -q -- "--commit $candidate_sha --workflow CI --event push --limit 1 " "$tmpdir/args"; then
-	echo "ok   [queries the exact candidate]"
+if grep -q -- "--repo github.com/example/gz-git --commit $candidate_sha --workflow CI --event push --limit 1 " "$tmpdir/args"; then
+	echo "ok   [queries the exact candidate on origin despite GH_REPO]"
 else
-	echo "FAIL [queries the exact candidate] args: $(cat "$tmpdir/args")"
+	echo "FAIL [queries the exact candidate on origin despite GH_REPO] args: $(cat "$tmpdir/args")"
 	failures=$((failures + 1))
 fi
 run 'run in progress' 1 "$candidate_sha|in_progress||https://ci/2" 0
@@ -92,6 +94,8 @@ else
 fi
 g checkout -q --detach "$source_sha"
 run 'candidate behind target' 1 "$source_sha|completed|success|https://ci/10" 0
+g config --add remote.origin.url https://github.com/fork/gz-git.git
+run 'ambiguous origin repository' 2 "$source_sha|completed|success|https://ci/11" 0
 if (cd "$repo" && /bin/bash "$check_script") >/dev/null 2>&1; then
 	echo "FAIL [no arguments] want rc=2 got rc=0"
 	failures=$((failures + 1))
