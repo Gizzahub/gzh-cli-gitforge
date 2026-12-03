@@ -110,6 +110,39 @@ func configuredPushEndpoint(ctx context.Context, g gitRepo, remote string) (stri
 	return endpoint, nil
 }
 
+// namedPinnedPush keeps the verified endpoint while giving pre-push hooks the
+// configured remote name. The command-local reset never changes repository config.
+// Keep the literal transport for split endpoints or older Git: a named push
+// updates tracking refs, which must continue to describe the fetch endpoint.
+func namedPinnedPush(ctx context.Context, g gitRepo, remoteName, endpoint string) ([]string, error) {
+	fetch, err := g.output(ctx, "remote", "get-url", remoteName)
+	if err != nil {
+		return nil, err
+	}
+	if fetch != endpoint {
+		return nil, nil
+	}
+	key := "remote." + remoteName + ".pushurl="
+	config := []string{"-c", key, "-c", key + endpoint, "-c", "remote." + remoteName + ".mirror=false"}
+	probe, err := g.run(ctx, append(config, "remote", "get-url", "--push", "--all", remoteName)...)
+	if err != nil {
+		return nil, err
+	}
+	if probe.ExitCode != 0 {
+		return nil, fmt.Errorf("cannot verify the pinned push endpoint for remote %s: exit %d", remoteName, probe.ExitCode)
+	}
+	urls := strings.Split(strings.TrimSuffix(strings.ReplaceAll(probe.Stdout, "\r\n", "\n"), "\n"), "\n")
+	if len(urls) == 1 && urls[0] == endpoint {
+		return config, nil
+	}
+	for _, url := range urls {
+		if url == "" {
+			return nil, nil
+		}
+	}
+	return nil, fmt.Errorf("remote %s does not resolve to the single verified push endpoint", remoteName)
+}
+
 func refusePushEndpointRewrites(ctx context.Context, g gitRepo, endpoint string) error {
 	rewrites, err := g.run(ctx, "config", "--get-regexp", `^url\.`)
 	if err != nil {

@@ -453,6 +453,19 @@ func pushFastForwardWithExpectedTarget(ctx context.Context, g gitRepo, remote, r
 	refspec := sourceSHA + ":refs/heads/" + targetName
 	lease := "--force-with-lease=refs/heads/" + targetName + ":" + checkedTargetSHA
 	args := []string{"push"}
+	destination := remote
+	if g.isolatedJudgment && remote != remoteName {
+		config, err := namedPinnedPush(ctx, g, remoteName, remote)
+		if err != nil {
+			return err
+		}
+		if len(config) != 0 {
+			// A literal URL uses the standard receive program. Keep that behavior
+			// when the name is passed so remote-specific configuration cannot change it.
+			args = append(config, "push", "--receive-pack=git-receive-pack")
+			destination = remoteName
+		}
+	}
 	if expectTarget {
 		// An approved source/target pair may update only the leased branch.
 		// --porcelain keeps the rejection verdict machine-readable on stdout,
@@ -461,7 +474,7 @@ func pushFastForwardWithExpectedTarget(ctx context.Context, g gitRepo, remote, r
 		// target mismatch.
 		args = append(args, "--porcelain", "--no-follow-tags")
 	}
-	args = append(args, lease, remote, refspec)
+	args = append(args, lease, destination, refspec)
 	push, err := g.run(ctx, args...)
 	if err != nil {
 		return err

@@ -79,6 +79,35 @@ func TestRun_ReleaseCandidateReportsActualPushEndpointTarget(t *testing.T) {
 	}
 }
 
+func TestRun_ReleaseCandidatePassesNamedRemoteToPrePushHook(t *testing.T) {
+	t.Parallel()
+	fx := releaseRemoteFixture(t)
+	executor := gitcmd.NewExecutor()
+	key := "remote." + fx.Remote + ".pushurl="
+	probe, err := executor.Run(t.Context(), fx.Clone,
+		"-c", key, "-c", key+fx.Origin, "remote", "get-url", "--push", "--all", fx.Remote)
+	if err != nil || probe.ExitCode != 0 {
+		t.Fatalf("probe pushurl reset: %v, %v", probe, err)
+	}
+	if strings.TrimSuffix(probe.Stdout, "\n") != fx.Origin {
+		t.Skip("Git does not support resetting remote push URLs")
+	}
+	hooks := t.TempDir()
+	runGit(t, fx.Clone, "config", "core.hooksPath", hooks)
+	hook := []byte("#!/bin/sh\n[ \"$1\" = '" + fx.Remote + "' ]\n")
+	if err := os.WriteFile(filepath.Join(hooks, "pre-push"), hook, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	opts := releaseRemoteOptions(fx)
+	opts.ReleaseCandidate, opts.NoFetch = true, true
+	opts.ExpectSource = gitOutput(t, fx.Clone, "rev-parse", fx.Remote+"/develop")
+	opts.ExpectTarget = gitOutput(t, fx.Clone, "rev-parse", fx.Remote+"/main")
+	report, err := Run(t.Context(), executor, RunOptions{CheckOptions: opts})
+	if err != nil || report.ReleaseTargetHead != opts.ExpectSource {
+		t.Fatalf("release through pre-push hook: %v\n%s", err, FormatRun(report))
+	}
+}
+
 func TestRun_ReleaseCandidateDoesNotFastForwardAfterTargetChangesPostPush(t *testing.T) {
 	t.Parallel()
 	fx := releaseRemoteFixture(t)
