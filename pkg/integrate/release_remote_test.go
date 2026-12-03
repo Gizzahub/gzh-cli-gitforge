@@ -50,7 +50,7 @@ func releaseRemoteOptions(fx *testutil.WorktreeOrigin) CheckOptions {
 	}
 }
 
-func TestRun_ReleaseCandidateReportsActualPushEndpointTarget(t *testing.T) {
+func TestRun_ReleaseCandidateRefusesSplitRemote(t *testing.T) {
 	t.Parallel()
 	fx := releaseRemoteFixture(t)
 	pushEndpoint := filepath.Join(t.TempDir(), "push.git")
@@ -61,21 +61,29 @@ func TestRun_ReleaseCandidateReportsActualPushEndpointTarget(t *testing.T) {
 	opts.ExpectSource = strings.TrimSpace(gitOutput(t, fx.Clone, "rev-parse", fx.Remote+"/develop"))
 	opts.ExpectTarget = strings.TrimSpace(gitOutput(t, fx.Clone, "rev-parse", fx.Remote+"/main"))
 	report, err := Run(context.Background(), gitcmd.NewExecutor(), RunOptions{CheckOptions: opts})
-	if err != nil {
-		t.Fatalf("Run: %v\n%s", err, FormatRun(report))
-	}
-	if report.ReleaseTargetHead != opts.ExpectSource {
-		t.Fatalf("observed target = %q, want %q", report.ReleaseTargetHead, opts.ExpectSource)
+	if err == nil || !strings.Contains(err.Error(), "one fetch URL and one push URL") {
+		t.Fatalf("Run = %v, want split remote refusal\n%s", err, FormatRun(report))
 	}
 	if got := strings.TrimSpace(gitOutput(t, fx.Clone, "ls-remote", fx.Origin, "refs/heads/main")); !strings.HasPrefix(got, opts.ExpectTarget+"\t") {
 		t.Fatalf("fetch endpoint unexpectedly changed: %q", got)
 	}
-	if got := strings.TrimSpace(gitOutput(t, fx.Clone, "ls-remote", pushEndpoint, "refs/heads/main")); !strings.HasPrefix(got, opts.ExpectSource+"\t") {
-		t.Fatalf("push endpoint target = %q", got)
+	if got := strings.TrimSpace(gitOutput(t, fx.Clone, "ls-remote", pushEndpoint, "refs/heads/main")); !strings.HasPrefix(got, opts.ExpectTarget+"\t") {
+		t.Fatalf("push endpoint unexpectedly changed: %q", got)
 	}
-	encoded, err := json.Marshal(BuildRunProtocol(report, nil, RunExitOK))
-	if err != nil || !strings.Contains(string(encoded), `"release_target_head":"`+opts.ExpectSource+`"`) {
-		t.Fatalf("release protocol = %s, error %v", encoded, err)
+}
+
+func TestCheck_ReleaseCandidateRefusesMultipleFetchURLs(t *testing.T) {
+	t.Parallel()
+	fx := releaseRemoteFixture(t)
+	runGit(t, fx.Clone, "remote", "set-url", "--push", fx.Remote, fx.Origin)
+	runGit(t, fx.Clone, "remote", "set-url", "--add", fx.Remote, fx.Origin+"-other")
+	opts := releaseRemoteOptions(fx)
+	opts.ReleaseCandidate, opts.NoFetch = true, true
+	opts.ExpectSource = gitOutput(t, fx.Clone, "rev-parse", fx.Remote+"/develop")
+	opts.ExpectTarget = gitOutput(t, fx.Clone, "rev-parse", fx.Remote+"/main")
+	_, checkErr := Check(t.Context(), gitcmd.NewExecutor(), opts)
+	if checkErr == nil || !strings.Contains(checkErr.Error(), "one fetch URL and one push URL") {
+		t.Fatalf("Check error = %v, want ambiguous fetch URL refusal", checkErr)
 	}
 }
 
@@ -83,18 +91,13 @@ func TestRun_ReleaseCandidatePassesNamedRemoteToPrePushHook(t *testing.T) {
 	t.Parallel()
 	fx := releaseRemoteFixture(t)
 	executor := gitcmd.NewExecutor()
-	key := "remote." + fx.Remote + ".pushurl="
-	probe, err := executor.Run(t.Context(), fx.Clone,
-		"-c", key, "-c", key+fx.Origin, "remote", "get-url", "--push", "--all", fx.Remote)
-	if err != nil || probe.ExitCode != 0 {
-		t.Fatalf("probe pushurl reset: %v, %v", probe, err)
-	}
-	if strings.TrimSuffix(probe.Stdout, "\n") != fx.Origin {
-		t.Skip("Git does not support resetting remote push URLs")
-	}
+	upstream := filepath.Join(t.TempDir(), "upstream.git")
+	runGit(t, fx.Clone, "clone", "--bare", fx.Origin, upstream)
+	runGit(t, fx.Clone, "remote", "add", "upstream", upstream)
+	runGit(t, fx.Clone, "fetch", "upstream")
 	hooks := t.TempDir()
 	runGit(t, fx.Clone, "config", "core.hooksPath", hooks)
-	hook := []byte("#!/bin/sh\n[ \"$1\" = '" + fx.Remote + "' ]\n")
+	hook := []byte("#!/bin/sh\nprintf '%s\\n' \"$1\" \"$2\" >.git/release-hook-remote\n")
 	if err := os.WriteFile(filepath.Join(hooks, "pre-push"), hook, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -105,6 +108,20 @@ func TestRun_ReleaseCandidatePassesNamedRemoteToPrePushHook(t *testing.T) {
 	report, err := Run(t.Context(), executor, RunOptions{CheckOptions: opts})
 	if err != nil || report.ReleaseTargetHead != opts.ExpectSource {
 		t.Fatalf("release through pre-push hook: %v\n%s", err, FormatRun(report))
+	}
+	record, err := os.ReadFile(filepath.Join(fx.Clone, ".git", "release-hook-remote"))
+	if want := fx.Remote + "\n" + fx.Origin + "\n"; err != nil || string(record) != want {
+		t.Fatalf("hook observed %q, %v; want %q", record, err, want)
+	}
+	if got := gitOutput(t, fx.Clone, "rev-parse", "upstream/main"); got != opts.ExpectTarget {
+		t.Fatalf("upstream tracking ref = %s, want %s", got, opts.ExpectTarget)
+	}
+	if got := gitOutput(t, upstream, "rev-parse", "refs/heads/main"); got != opts.ExpectTarget {
+		t.Fatalf("upstream target = %s, want %s", got, opts.ExpectTarget)
+	}
+	encoded, err := json.Marshal(BuildRunProtocol(report, nil, RunExitOK))
+	if err != nil || !strings.Contains(string(encoded), `"release_target_head":"`+opts.ExpectSource+`"`) {
+		t.Fatalf("release protocol = %s, error %v", encoded, err)
 	}
 }
 

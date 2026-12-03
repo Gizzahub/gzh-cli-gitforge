@@ -31,8 +31,15 @@ declaration. New commits on that integration branch can land while the
 candidate is verified. The candidate must remain in its history, and the
 default branch must still be at the expected target.
 
-Use a Git version that supports `--no-lazy-fetch`, and make sure the commit
-objects and current remote-tracking refs are available locally. The provider
+Use Git with `--no-lazy-fetch` and support for clearing remote URL lists with
+an empty configuration value. Make sure the commit objects and current
+remote-tracking refs are available locally. For a pinned release, `origin`
+must have one effective fetch URL and one effective push URL that resolve
+to the same endpoint. If upstream and publication use distinct repositories,
+use separate remotes and run the release from a checkout whose `origin` is
+the publishing repository. Keep upstream as a separate remote in that checkout.
+
+The provider gives pre-push hooks the configured remote name and
 rechecks source ancestry at the target's push endpoint immediately before
 performing a fast-forward push with an exact target lease. After the push it
 reads the target at the same endpoint. On a successful observation, the

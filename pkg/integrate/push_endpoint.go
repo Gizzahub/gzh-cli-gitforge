@@ -31,6 +31,10 @@ func pushEndpoint(ctx context.Context, g gitRepo, remote string) (string, error)
 	if err != nil {
 		return "", err
 	}
+	return resolveRemoteEndpoint(ctx, g, endpoint)
+}
+
+func resolveRemoteEndpoint(ctx context.Context, g gitRepo, endpoint string) (string, error) {
 	if gitcmd.IsSCPRemoteEndpoint(endpoint) {
 		return validateBoundPushEndpoint(ctx, g, endpoint)
 	}
@@ -111,15 +115,12 @@ func configuredPushEndpoint(ctx context.Context, g gitRepo, remote string) (stri
 }
 
 func pushCommand(ctx context.Context, g gitRepo, remote, remoteName string) (args []string, destination string, err error) {
-	if !g.isolatedJudgment || remote == remoteName {
+	if !g.isolatedJudgment {
 		return []string{"push"}, remote, nil
 	}
 	args, err = namedPinnedPush(ctx, g, remoteName, remote)
 	if err != nil {
 		return nil, "", err
-	}
-	if len(args) == 0 {
-		return []string{"push"}, remote, nil
 	}
 	// A literal URL uses the standard receive program. Keep that behavior
 	// when the name is passed so remote-specific configuration cannot change it.
@@ -127,37 +128,48 @@ func pushCommand(ctx context.Context, g gitRepo, remote, remoteName string) (arg
 	return args, remoteName, nil
 }
 
-// namedPinnedPush keeps the verified endpoint while giving pre-push hooks the
-// configured remote name. The command-local reset never changes repository config.
-// Keep the literal transport for split endpoints or older Git: a named push
-// updates tracking refs, which must continue to describe the fetch endpoint.
+func requireReleaseFetchEndpoint(ctx context.Context, g gitRepo, remoteName, endpoint string) error {
+	fetch, err := g.output(ctx, "remote", "get-url", "--all", remoteName)
+	if err != nil {
+		return err
+	}
+	fetch, err = resolveRemoteEndpoint(ctx, g, fetch)
+	if err != nil || fetch != endpoint {
+		return fmt.Errorf("pinned release requires remote %s to have one fetch URL and one push URL that resolve to the same endpoint; use a release checkout whose origin is the publishing repository", remoteName)
+	}
+	return nil
+}
+
+// Pin the effective URLs for the push and its hook without changing repository config.
 func namedPinnedPush(ctx context.Context, g gitRepo, remoteName, endpoint string) ([]string, error) {
-	fetch, err := g.output(ctx, "remote", "get-url", remoteName)
-	if err != nil {
+	if err := requireReleaseFetchEndpoint(ctx, g, remoteName, endpoint); err != nil {
 		return nil, err
 	}
-	if fetch != endpoint {
-		return nil, nil
+	key := "remote." + remoteName + "."
+	config := []string{
+		"-c", key + "url=", "-c", key + "url=" + endpoint,
+		"-c", key + "pushurl=", "-c", key + "pushurl=" + endpoint,
+		"-c", key + "mirror=false",
 	}
-	key := "remote." + remoteName + ".pushurl="
-	config := []string{"-c", key, "-c", key + endpoint, "-c", "remote." + remoteName + ".mirror=false"}
-	probe, err := g.run(ctx, append(config, "remote", "get-url", "--push", "--all", remoteName)...)
-	if err != nil {
+	if err := verifyReleaseRemoteURL(ctx, g, endpoint, append(config, "remote", "get-url", "--all", remoteName)); err != nil {
 		return nil, err
 	}
-	if probe.ExitCode != 0 {
-		return nil, fmt.Errorf("cannot verify the pinned push endpoint for remote %s: exit %d", remoteName, probe.ExitCode)
+	if err := verifyReleaseRemoteURL(ctx, g, endpoint, append(config, "remote", "get-url", "--push", "--all", remoteName)); err != nil {
+		return nil, err
 	}
-	urls := strings.Split(strings.TrimSuffix(strings.ReplaceAll(probe.Stdout, "\r\n", "\n"), "\n"), "\n")
-	if len(urls) == 1 && urls[0] == endpoint {
-		return config, nil
+	return config, nil
+}
+
+func verifyReleaseRemoteURL(ctx context.Context, g gitRepo, endpoint string, args []string) error {
+	probe, err := g.run(ctx, args...)
+	if err != nil {
+		return err
 	}
-	for _, url := range urls {
-		if url == "" {
-			return nil, nil
-		}
+	observed := strings.TrimSuffix(strings.TrimSuffix(probe.Stdout, "\n"), "\r")
+	if probe.ExitCode != 0 || observed != endpoint {
+		return fmt.Errorf("cannot pin the named release remote to one verified endpoint; Git must support clearing remote URL lists")
 	}
-	return nil, fmt.Errorf("remote %s does not resolve to the single verified push endpoint", remoteName)
+	return nil
 }
 
 func refusePushEndpointRewrites(ctx context.Context, g gitRepo, endpoint string) error {

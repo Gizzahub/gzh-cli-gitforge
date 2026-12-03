@@ -27,6 +27,15 @@ func validateOwnedCheckPlan(ctx context.Context, g gitRepo, root string, before 
 	if err := revalidateController(ctx, g, &CheckReport{Plan: plan, Controller: controller}); err != nil {
 		return decl, err
 	}
+	if plan.ReleaseCandidate {
+		endpoint, err := pushEndpoint(ctx, g, plan.Remote)
+		if err != nil {
+			return decl, err
+		}
+		if _, pinErr := namedPinnedPush(ctx, g, plan.Remote, endpoint); pinErr != nil {
+			return decl, pinErr
+		}
+	}
 	if plan.Release {
 		return plan.sourceDeclaration, nil
 	}
