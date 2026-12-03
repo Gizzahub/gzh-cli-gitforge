@@ -453,7 +453,7 @@ func pushFastForwardWithExpectedTarget(ctx context.Context, g gitRepo, remote, r
 	targetRef := "refs/heads/" + targetName
 	refspec := sourceSHA + ":" + targetRef
 	lease := "--force-with-lease=" + targetRef + ":" + checkedTargetSHA
-	args, destination, err := pushTransport(ctx, g, remoteName, remote)
+	args, destination, err := pushTransport(ctx, g, remoteName, remote, targetRef)
 	if err != nil {
 		return err
 	}

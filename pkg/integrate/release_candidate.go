@@ -41,22 +41,19 @@ func releaseCandidateAncestor(ctx context.Context, g gitRepo, ancestor, tip stri
 	}
 }
 
-func pushTransport(ctx context.Context, g gitRepo, remoteName, endpoint string) (args []string, destination string, err error) {
+func pushTransport(ctx context.Context, g gitRepo, remoteName, endpoint, targetRef string) (args []string, destination string, err error) {
 	if !g.isolatedJudgment {
 		return []string{"push"}, endpoint, nil
 	}
-	config, err := pinnedReleasePushConfig(ctx, g, remoteName, endpoint)
+	config, err := pinnedReleasePushConfig(ctx, g, remoteName, endpoint, targetRef)
 	if err != nil {
 		return nil, "", err
-	}
-	if config == nil {
-		return []string{"push"}, endpoint, nil
 	}
 	// Use the same default receive command as a push to the literal URL.
 	return append(config, "push", "--receive-pack=git-receive-pack"), remoteName, nil
 }
 
-func pinnedReleasePushConfig(ctx context.Context, g gitRepo, remote, endpoint string) ([]string, error) {
+func pinnedReleasePushConfig(ctx context.Context, g gitRepo, remote, endpoint, targetRef string) ([]string, error) {
 	if err := gitcmd.SanitizeRemoteName(remote); err != nil {
 		return nil, err
 	}
@@ -68,11 +65,6 @@ func pinnedReleasePushConfig(ctx context.Context, g gitRepo, remote, endpoint st
 	if err != nil {
 		return nil, err
 	}
-	// A named push updates local tracking refs. Keep using the literal push
-	// endpoint when those refs describe a separate fetch endpoint.
-	if fetchEndpoint != endpoint {
-		return nil, nil
-	}
 	key := "remote." + remote + "."
 	// Git passes the remote name to pre-push hooks only for named remotes.
 	// Clear every inherited push URL before adding the single verified one.
@@ -80,6 +72,11 @@ func pinnedReleasePushConfig(ctx context.Context, g gitRepo, remote, endpoint st
 		"-c", key + "pushurl=",
 		"-c", key + "pushurl=" + endpoint,
 		"-c", key + "mirror=false",
+	}
+	if fetchEndpoint != endpoint {
+		// The fetch endpoint did not receive this push. Exclude its tracking
+		// ref for the leased target from this command's fetch refspecs.
+		config = append(config, "-c", key+"fetch=^"+targetRef)
 	}
 	observed, err := g.run(ctx, append(config, "remote", "get-url", "--push", "--all", remote)...)
 	if err != nil {
