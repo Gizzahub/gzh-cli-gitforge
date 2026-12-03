@@ -1,10 +1,8 @@
 #!/bin/bash
-# test-release-ci-check.sh: release-ci-check.sh 가 소스 커밋의 CI 결과로만 통과시키는지 검증한다
-# 용도: 가짜 gh 로 성공·진행 중·실패·실행 없음·조회 실패·gh 없음을 재고,
-#       조회 대상이 HEAD 가 아니라 소스 ref 와의 merge-base 인지 확인한다.
-# 사용법: test-release-ci-check.sh
+# Exercise release admission and publication checks against a bare origin
+# and a fake gh that records the requested commit and branch.
 
-set -u
+set -eu
 
 here=$(cd "$(dirname "$0")" && pwd -P)
 check_script="$here/release-ci-check.sh"
@@ -13,6 +11,7 @@ trap 'rm -rf "$tmpdir"' EXIT
 
 failures=0
 repo="$tmpdir/repo"
+origin="$tmpdir/origin.git"
 fakebin="$tmpdir/fakebin"
 onlygit="$tmpdir/onlygit"
 
@@ -22,10 +21,13 @@ g() {
 
 mkdir -p "$repo" "$fakebin" "$onlygit"
 git -C "$repo" init -q
+git init -q --bare "$origin"
 g commit -q --allow-empty -m 'source tip'
-g branch -q source
 source_sha=$(g rev-parse HEAD)
+g remote add origin "$origin"
+g push -q origin HEAD:refs/heads/master
 g commit -q --allow-empty -m 'release bump'
+candidate_sha=$(g rev-parse HEAD)
 
 # The fake gh records its arguments and prints FAKE_GH_OUT with FAKE_GH_RC.
 cat >"$fakebin/gh" <<'EOF'
@@ -37,15 +39,16 @@ EOF
 chmod +x "$fakebin/gh"
 ln -s "$(command -v git)" "$onlygit/git"
 
-# run <name> <want_rc> <gh_out> <gh_rc> [<path>] [<ref>]
+# run <name> <want_rc> <gh_out> <gh_rc> [<path>] [<ref>] [script flags...]
 # BASH_ENV is dropped because a host BASH_ENV can restore PATH.
 run() {
-	name=$1 want_rc=$2 gh_out=$3 gh_rc=$4 path=${5:-$fakebin:$PATH} ref=${6-source}
+	name=$1 want_rc=$2 gh_out=$3 gh_rc=$4 path=${5:-$fakebin:$PATH} ref=${6-origin/master}
+	got_rc=0
+	set -- "${@:7}" "$ref"
 	: >"$tmpdir/args"
 	(cd "$repo" && env -u BASH_ENV PATH="$path" FAKE_GH_ARGS="$tmpdir/args" \
-		FAKE_GH_OUT="$gh_out" FAKE_GH_RC="$gh_rc" /bin/bash "$check_script" "$ref") \
-		>"$tmpdir/out" 2>&1
-	got_rc=$?
+		FAKE_GH_OUT="$gh_out" FAKE_GH_RC="$gh_rc" /bin/bash "$check_script" "$@") \
+		>"$tmpdir/out" 2>&1 || got_rc=$?
 	if [ "$got_rc" = "$want_rc" ]; then
 		echo "ok   [$name]"
 	else
@@ -54,27 +57,41 @@ run() {
 	fi
 }
 
-run 'passed run' 0 'completed|success|https://ci/1' 0
-if grep -q -- "--commit $source_sha --workflow CI --event push --limit 1 " "$tmpdir/args"; then
-	echo "ok   [queries the merge base, not HEAD]"
+run 'passed candidate run' 0 "$candidate_sha|completed|success|https://ci/1" 0
+if grep -q -- "--commit $candidate_sha --workflow CI --event push --limit 1 " "$tmpdir/args"; then
+	echo "ok   [queries the exact candidate]"
 else
-	echo "FAIL [queries the merge base, not HEAD] args: $(cat "$tmpdir/args")"
+	echo "FAIL [queries the exact candidate] args: $(cat "$tmpdir/args")"
 	failures=$((failures + 1))
 fi
-run 'run in progress' 1 'in_progress||https://ci/2' 0
+run 'run in progress' 1 "$candidate_sha|in_progress||https://ci/2" 0
 if grep -q 'is in_progress: https://ci/2' "$tmpdir/out"; then
 	echo "ok   [in-progress message keeps the url]"
 else
 	echo "FAIL [in-progress message keeps the url] out: $(cat "$tmpdir/out")"
 	failures=$((failures + 1))
 fi
-run 'failed run' 1 'completed|failure|https://ci/3' 0
-run 'cancelled run' 1 'completed|cancelled|https://ci/4' 0
+run 'failed run' 1 "$candidate_sha|completed|failure|https://ci/3" 0
+run 'cancelled run' 1 "$candidate_sha|completed|cancelled|https://ci/4" 0
+run 'baseline CI is not candidate evidence' 2 "$source_sha|completed|success|https://ci/5" 0
 run 'no run' 1 '' 0
 run 'query fails' 2 '' 1
 run 'gh missing' 2 '' 0 "$onlygit"
-run 'unknown ref' 2 'completed|success|https://ci/5' 0 "$fakebin:$PATH" no-such-ref
-run 'empty ref' 2 'completed|success|https://ci/6' 0 "$fakebin:$PATH" ''
+run 'unknown ref' 2 "$candidate_sha|completed|success|https://ci/5" 0 "$fakebin:$PATH" origin/no-such-ref
+run 'empty ref' 2 "$candidate_sha|completed|success|https://ci/6" 0 "$fakebin:$PATH" ''
+run 'publication refuses unlanded candidate' 1 "$candidate_sha|completed|success|https://ci/7" 0 "$fakebin:$PATH" origin/master --publish
+git --git-dir="$origin" update-ref refs/heads/master "$candidate_sha"
+run 'stale target observation' 1 "$candidate_sha|completed|success|https://ci/8" 0
+g fetch -q origin
+run 'publication permits current target' 0 "$candidate_sha|completed|success|https://ci/9" 0 "$fakebin:$PATH" origin/master --publish
+if grep -q -- "--branch master" "$tmpdir/args"; then
+	echo "ok   [publication requires master CI]"
+else
+	echo "FAIL [publication requires master CI] args: $(cat "$tmpdir/args")"
+	failures=$((failures + 1))
+fi
+g checkout -q --detach "$source_sha"
+run 'candidate behind target' 1 "$source_sha|completed|success|https://ci/10" 0
 if (cd "$repo" && /bin/bash "$check_script") >/dev/null 2>&1; then
 	echo "FAIL [no arguments] want rc=2 got rc=0"
 	failures=$((failures + 1))
