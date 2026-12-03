@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/gizzahub/gzh-cli-gitforge/pkg/config"
 )
@@ -24,19 +23,28 @@ func flatCfg(parent, repoName string) string {
 	return s + fmt.Sprintf("repositories:\n  - url: https://github.com/o/%s.git\n    name: %s\n", repoName, repoName)
 }
 
-// captureStderr runs fn and returns what it wrote to os.Stderr.
+// captureStderr runs fn with file-backed stderr so a long warning cannot block
+// on an unread pipe. Callers must run serially because os.Stderr is global.
 func captureStderr(t *testing.T, fn func()) string {
 	t.Helper()
-	old := os.Stderr
-	r, w, err := os.Pipe()
+	file, err := os.CreateTemp(t.TempDir(), "stderr-*")
 	if err != nil {
 		t.Fatal(err)
 	}
-	os.Stderr = w
+	old := os.Stderr
+	os.Stderr = file
+	defer func() {
+		os.Stderr = old
+		_ = file.Close()
+	}()
 	fn()
-	_ = w.Close()
-	os.Stderr = old
-	out, _ := io.ReadAll(r)
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		t.Fatal(err)
+	}
+	out, err := io.ReadAll(file)
+	if err != nil {
+		t.Fatal(err)
+	}
 	return string(out)
 }
 
@@ -115,7 +123,7 @@ func TestFlatParentDeepChain(t *testing.T) {
 
 // TestFlatParentDepthCap pins the depth cap: a chain of exactly
 // config.MaxConfigDepth parent hops resolves, one more hop is refused with the
-// depth warning. The load runs under a timeout so a regression fails fast.
+// depth warning. Both fixtures are finite even if the cap is removed.
 func TestFlatParentDepthCap(t *testing.T) {
 	cases := []struct {
 		name      string
@@ -140,29 +148,16 @@ func TestFlatParentDepthCap(t *testing.T) {
 				}
 				writeFileAt(t, filepath.Join(dir, fmt.Sprintf("c%d.yaml", i)), body)
 			}
-			type result struct {
-				data ConfigData
-				err  error
+			var data ConfigData
+			var err error
+			stderr := captureStderr(t, func() {
+				data, err = FileSpecLoader{}.Load(context.Background(), filepath.Join(dir, "c0.yaml"))
+			})
+			if err != nil {
+				t.Fatalf("Load err = %v", err)
 			}
-			done := make(chan result, 1)
-			var stderr string
-			go func() {
-				var r result
-				stderr = captureStderr(t, func() {
-					r.data, r.err = FileSpecLoader{}.Load(context.Background(), filepath.Join(dir, "c0.yaml"))
-				})
-				done <- r
-			}()
-			select {
-			case r := <-done:
-				if r.err != nil {
-					t.Fatalf("Load err = %v", r.err)
-				}
-				if got := len(r.data.Plan.Input.Repos); got != 1 {
-					t.Fatalf("repositories = %d, want 1", got)
-				}
-			case <-time.After(10 * time.Second):
-				t.Fatal("Load did not return within 10s: depth cap regressed")
+			if got := len(data.Plan.Input.Repos); got != 1 {
+				t.Fatalf("repositories = %d, want 1", got)
 			}
 			if got := strings.Contains(stderr, "depth exceeded"); got != tc.wantDepth {
 				t.Fatalf("depth warning = %v, want %v; stderr: %q", got, tc.wantDepth, stderr)
