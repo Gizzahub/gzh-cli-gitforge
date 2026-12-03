@@ -41,7 +41,7 @@ func releaseCandidateAncestor(ctx context.Context, g gitRepo, ancestor, tip stri
 	}
 }
 
-func pushTransport(ctx context.Context, g gitRepo, remoteName, endpoint string) ([]string, string, error) {
+func pushTransport(ctx context.Context, g gitRepo, remoteName, endpoint string) (args []string, destination string, err error) {
 	if !g.isolatedJudgment {
 		return []string{"push"}, endpoint, nil
 	}
