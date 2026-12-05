@@ -11,15 +11,10 @@ import (
 )
 
 // The no-fetch finish contract is declared through the --no-fetch flag on
-// integrate run. CE's real capability detector (declaresFlag) does not call
-// Lookup on the live *pflag.FlagSet — it parses the rendered --help output,
-// first confirming the Usage: section names "gz-git integrate <operation>"
-// and only then trusting the Flags: section for a line whose first field is
-// the literal "--no-fetch" token. A flag registered with Hidden: true still
-// passes Lookup() != nil but never appears in that rendered section, so this
-// test reproduces the render-based check CE actually performs, not just
-// registration. See TASK-221, TASK-228 (the Usage: precondition folds in
-// TASK-221's F3 finding).
+// integrate run. A flag registered with Hidden: true still passes Lookup()
+// != nil but appears neither in the rendered --help Flags section nor in
+// `integrate capabilities`, so this test checks the rendered section, not
+// just registration. See TASK-221, TASK-228.
 func TestIntegrateNoFetchFlagDeclaredOnRun(t *testing.T) {
 	cmd := findCommand(t, rootCmd, "integrate", "run")
 

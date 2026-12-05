@@ -20,7 +20,7 @@ another gz-git process holding the same task or execution refuses at once with
 `integration resource is busy`, names the holder, and exits 2 (see
 [integration resource scope](integrate-resources.md)).
 
-Verification belongs to the task runtime (CE `ce task gate` and the
+Verification belongs to the task runtime (its gate and the
 repository's own checks), which must pass before gz-git is called.
 
 ## Removed keys
@@ -41,7 +41,7 @@ that names the key and the file to delete it from:
 | `branch.lockWait`               | readiness host measurement slot  |
 
 ```text
-branch.readiness was removed: gz-git no longer builds, runs, or lints repository code; verification belongs to the task runtime (CE `ce task gate` and the repository's own checks), which must pass before gz-git is called; delete it from /repo/.gz-git.yaml
+branch.readiness was removed: gz-git no longer builds, runs, or lints repository code; verification belongs to the task runtime (its gate and the repository's own checks), which must pass before gz-git is called; delete it from /repo/.gz-git.yaml
 ```
 
 Every loader rejects them: the repository-root declaration, workspace and

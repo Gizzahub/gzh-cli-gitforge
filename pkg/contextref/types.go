@@ -9,7 +9,7 @@ import (
 
 // Capability and schema identifiers allocated by TASK-168 / D6 W7.
 const (
-	CapabilityID       = "context-reference-observe-v1"
+	CapabilityID       = "context-reference-observe-v2"
 	ObservationSchema  = "gz-git.context-observation/v2"
 	ManifestSchema     = "gz-git.context-reference/v1"
 	ManifestFile       = ".gz-git-context.yaml"

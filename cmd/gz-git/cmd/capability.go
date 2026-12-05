@@ -14,7 +14,7 @@ import (
 const (
 	integrateQueueControllerV1Capability  = "integrate-queue-controller-v1"
 	integrateQueueBaseMissingV1Capability = "integrate-queue-base-missing-v1"
-	contextReferenceObserveV1Capability   = "context-reference-observe-v1"
+	contextReferenceObserveV2Capability   = "context-reference-observe-v2"
 	integrateRunContextV1Capability       = "integrate-run-context-v1"
 	taskSyncApplyV1Capability             = "task-sync-apply-v1"
 	taskSyncRecoveryV1Capability          = tasksync.RecoveryProtocol
@@ -39,7 +39,7 @@ func newCapabilityCommand() *cobra.Command {
 
 func supportsCapability(name string) bool {
 	switch name {
-	case integrateQueueControllerV1Capability, integrateQueueBaseMissingV1Capability, contextReferenceObserveV1Capability, integrateRunContextV1Capability, taskSyncApplyV1Capability, tasksync.ApplyV2Protocol, taskSyncRecoveryV1Capability:
+	case integrateQueueControllerV1Capability, integrateQueueBaseMissingV1Capability, contextReferenceObserveV2Capability, integrateRunContextV1Capability, taskSyncApplyV1Capability, tasksync.ApplyV2Protocol, taskSyncRecoveryV1Capability:
 		return true
 	default:
 		return false
