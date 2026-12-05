@@ -17,7 +17,7 @@ func TestCapabilityCommandReportsSupportedCapability(t *testing.T) {
 	for _, capability := range []string{
 		integrateQueueControllerV1Capability,
 		integrateQueueBaseMissingV1Capability,
-		contextReferenceObserveV1Capability,
+		contextReferenceObserveV2Capability,
 		integrateRunContextV1Capability,
 		taskSyncApplyV1Capability,
 		taskSyncRecoveryV1Capability,

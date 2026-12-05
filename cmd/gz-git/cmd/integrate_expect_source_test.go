@@ -8,8 +8,8 @@ import (
 	"testing"
 )
 
-// CE detects immutable request capabilities by parsing the rendered --help
-// Flags section, rather than guessing from a binary version.
+// The request flags must be visible (not hidden): `integrate capabilities`
+// lists only visible flags, and so does the rendered --help Flags section.
 func TestIntegrateSourceApprovalFlagsDeclaredOnRun(t *testing.T) {
 	cmd := findCommand(t, rootCmd, "integrate", "run")
 	var buf bytes.Buffer

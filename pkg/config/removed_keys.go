@@ -17,7 +17,7 @@ import (
 // noRepositoryCode is the reason shared by every key that configured the
 // verification gz-git used to run itself.
 const noRepositoryCode = "gz-git no longer builds, runs, or lints repository code; " +
-	"verification belongs to the task runtime (CE `ce task gate` and the repository's own checks), " +
+	"verification belongs to the task runtime (its gate and the repository's own checks), " +
 	"which must pass before gz-git is called"
 
 const noGateHostSlot = "it bounded only the removed gate host slot; " +

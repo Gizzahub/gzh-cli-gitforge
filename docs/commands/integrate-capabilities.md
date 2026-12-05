@@ -20,3 +20,5 @@ $ gz-git integrate capabilities
 값은 cobra 명령 정의에서 생성하므로 바이너리가 실제로 받는 것과 항상 같다.
 연산·flag 추가는 v1 안에서 이뤄지고, 제거나 의미 변경은 breaking change다.
 소비자는 `schema`가 다르면 추측하지 말고 오류로 멈춘다.
+
+`operations`의 `run`은 하위 명령 `run`이다. 최상위 `run` 그룹은 ADR-0083으로 삭제됐다.

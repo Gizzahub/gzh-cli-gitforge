@@ -328,8 +328,8 @@ gz-git capability integrate-readiness-v1
 
 now exits 1 like any unknown capability, and a hook that required it must stop
 requiring it rather than fall back. gz-git runs no repository code, so the
-verification a readiness runner performed belongs to the task runtime (CE
-`ce task gate` and the repository's own checks), which must pass before
+verification a readiness runner performed belongs to the task runtime (its
+gate and the repository's own checks), which must pass before
 gz-git is called. See
 [`integrate run` passes without running tests or lint](#integrate-run-passes-without-running-tests-or-lint).
 
@@ -360,7 +360,7 @@ INFO readiness provenance — mode=none source=... target=...
 and READY means only that the git checks passed: freshness, merge-tree,
 cross-merge, a clean working tree, a pushed source, and the post-gate
 revalidation. Run the repository's own checks (for example `make check`, or
-CE `ce task gate`) yourself before integrating.
+the task runtime's gate) yourself before integrating.
 
 The legacy make gate, `--allow-skipped-checks`, the readiness contract, and
 their declarations were removed without a fallback. Every gz-git loader of a
@@ -377,7 +377,7 @@ keys wherever a `branch` or `integration` mapping holds them:
 A config that still declares one fails to load:
 
 ```text
-branch.readiness was removed: gz-git no longer builds, runs, or lints repository code; verification belongs to the task runtime (CE `ce task gate` and the repository's own checks), which must pass before gz-git is called; delete it from /repo/.gz-git.yaml
+branch.readiness was removed: gz-git no longer builds, runs, or lints repository code; verification belongs to the task runtime (its gate and the repository's own checks), which must pass before gz-git is called; delete it from /repo/.gz-git.yaml
 ```
 
 Delete the named key from that file. gz-git never waits for a lock: a command

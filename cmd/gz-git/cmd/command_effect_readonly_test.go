@@ -31,7 +31,7 @@ var readOnlyRuns = map[string][]string{
 	"":                      {},
 	"help":                  {"help", "stash"},
 	"version":               {"version"},
-	"capability":            {"capability", contextReferenceObserveV1Capability},
+	"capability":            {"capability", contextReferenceObserveV2Capability},
 	"schema":                {"schema"},
 	"completion bash":       {"completion", "bash"},
 	"completion fish":       {"completion", "fish"},
@@ -200,12 +200,10 @@ func sandboxRepo(t *testing.T, base, home, work string) {
 	// instead of stopping at "not found".
 	t.Setenv("GIT_WORK_HOST", "sandbox")
 	branchDecl := "branch:\n  integrationBranch:\n    - main\n  taskPattern:\n    - dev/*/*/*\n"
-	taskDecl := "schema-version: 1\nrepository-id: sandbox\nworktree-roots:\n  sandbox: " + filepath.Join(base, "wt", "sandbox") + "\nintegration-provider: gz-git\n"
 	for path, body := range map[string]string{
 		filepath.Join(work, ".gz-git.yaml"):            branchDecl,
 		filepath.Join(home, ".gz-git.yaml"):            branchDecl,
-		filepath.Join(work, ".gz-git-task.yaml"):       taskDecl,
-		filepath.Join(work, ".git", "info", "exclude"): ".gz-git.yaml\n.gz-git-task.yaml\n",
+		filepath.Join(work, ".git", "info", "exclude"): ".gz-git.yaml\n",
 	} {
 		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 			t.Fatal(err)
