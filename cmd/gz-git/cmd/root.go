@@ -12,8 +12,6 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
-	gzhcligitforge "github.com/gizzahub/gzh-cli-gitforge"
-	"github.com/gizzahub/gzh-cli-gitforge/internal/runtask"
 	"github.com/gizzahub/gzh-cli-gitforge/pkg/cliutil"
 )
 
@@ -158,12 +156,6 @@ func printCommandRecursive(cmd *cobra.Command, level int) {
 func Execute(version string) {
 	appVersion = version
 	rootCmd.Version = version
-	// The run lifecycle stamps provider reports and receipts with the same
-	// identity `gz-git --version` prints, so evidence names the binary that
-	// performed the integration.
-	runtask.SetRuntimeVersion(version)
-	runtask.SetRuntimeRevision(gzhcligitforge.GitCommit)
-
 	setCommandGroups(rootCmd)
 	applyUsageTemplateRecursive(rootCmd, buildUsageTemplate())
 
@@ -210,7 +202,7 @@ func setCommandGroups(cmd *cobra.Command) {
 
 		switch c.Name() {
 		case "clone", "status", "fetch", "pull", "push", "switch", "commit", "update", "diff", "sync", "clean",
-			"branch", "stash", "tag", "worktree", "run":
+			"branch", "stash", "tag", "worktree":
 			c.GroupID = coreGroup.ID
 		case "workspace", "config", "forge", "schema", "cleanup", "doctor":
 			c.GroupID = mgmtGroup.ID

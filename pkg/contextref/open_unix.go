@@ -188,22 +188,6 @@ func identFromStat(st unix.Stat_t) fileIdent {
 	}
 }
 
-func lstatNoFollow(path string) (os.FileInfo, error) {
-	return os.Lstat(path)
-}
-
-func openExecNoFollow(path string) (*os.File, error) {
-	return os.OpenFile(path, os.O_RDONLY|unix.O_NOFOLLOW, 0) // #nosec G304 -- path is a trusted CE descriptor
-}
-
-func identFromInfo(info os.FileInfo) fileIdent {
-	id := fileIdent{size: info.Size(), mtime: info.ModTime().UnixNano()}
-	if st, ok := info.Sys().(*unix.Stat_t); ok {
-		return identFromStat(*st)
-	}
-	return id
-}
-
 func identFromFile(f *os.File) (fileIdent, error) {
 	var st unix.Stat_t
 	if err := unix.Fstat(int(f.Fd()), &st); err != nil {

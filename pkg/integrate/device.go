@@ -81,8 +81,7 @@ func (d DeviceIdentity) Declared() bool {
 // resolveDeclaredDevice follows the caller-owner device chain (GIT_WORK_HOST,
 // then global Git ce.workHost) with no hostname fallback. Within pkg/integrate
 // it is the single resolution behind both the run provenance line and the
-// host-lock label, so those two cannot disagree. Other packages (for example
-// internal/runtask, which normalizes case) may still resolve differently.
+// host-lock label, so those two cannot disagree.
 func resolveDeclaredDevice(ctx context.Context, g gitRepo) DeviceIdentity {
 	host := strings.TrimSpace(os.Getenv(callerHostEnv))
 	if host == "" {

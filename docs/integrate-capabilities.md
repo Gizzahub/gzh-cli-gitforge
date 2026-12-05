@@ -1,0 +1,22 @@
+# `gz-git integrate capabilities` 계약
+
+작업 런타임(task-manager, ce 등)은 gz-git의 도움말 문구를 파싱하지 않고 이 문서로
+지원 기능을 확인한다. gz-git은 소비자를 알지 않는다.
+
+```console
+$ gz-git integrate capabilities
+{"schema":"gz-git.integrate-capabilities/v1","version":"0.16.1",
+ "operations":["cleanup","provision",...,"run"],
+ "flags":{"run":["--controller-config","--json","--no-fetch",...,"--target"],...}}
+```
+
+| 필드 | 뜻 |
+| --- | --- |
+| `schema` | 항상 `gz-git.integrate-capabilities/v1`. 문서 모양이 호환되지 않게 바뀔 때만 올린다. |
+| `version` | 이 바이너리의 gz-git 버전. |
+| `operations` | `gz-git integrate` 아래 사용할 수 있는 하위 명령, 정렬. `capabilities` 자신은 제외. |
+| `flags` | 하위 명령별 보이는 local flag(`--이름`), 정렬. `--help`·숨은 flag는 제외. |
+
+값은 cobra 명령 정의에서 생성하므로 바이너리가 실제로 받는 것과 항상 같다.
+연산·flag 추가는 v1 안에서 이뤄지고, 제거나 의미 변경은 breaking change다.
+소비자는 `schema`가 다르면 추측하지 말고 오류로 멈춘다.

@@ -2,17 +2,11 @@ package contextref
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
-	"sync"
 	"testing"
-	"time"
 
 	"github.com/gizzahub/gzh-cli-gitforge/internal/testutil/builders"
 	"github.com/gizzahub/gzh-cli-gitforge/pkg/cliutil"
@@ -98,11 +92,8 @@ func TestObserveFourStateMatrix(t *testing.T) {
 			if obs.ExitCode != cliutil.ExitOK {
 				t.Fatalf("exit = %d, want 0", obs.ExitCode)
 			}
-			if obs.ReleasedCETag != ReleasedCETag || obs.ReleasedCECommit != ReleasedCECommit {
-				t.Fatalf("release citation = %s %s", obs.ReleasedCETag, obs.ReleasedCECommit)
-			}
-			if obs.CE.ComponentOutcome != OutcomeAbsent {
-				t.Fatalf("ce outcome = %s, want absent", obs.CE.ComponentOutcome)
+			if obs.Schema != ObservationSchema {
+				t.Fatalf("schema = %s, want %s", obs.Schema, ObservationSchema)
 			}
 		})
 	}
@@ -235,143 +226,6 @@ func TestObserveRejectsWorktreeSymlinkWithoutFollow(t *testing.T) {
 	if byPath["docs/SOUL.md"].Reason != ReasonSymlink || byPath["docs/SOUL.md"].WorktreeDigest != "" {
 		t.Fatalf("docs/SOUL.md = %+v", byPath["docs/SOUL.md"])
 	}
-}
-
-func TestObserveCitesReleasedCEContract(t *testing.T) {
-	t.Parallel()
-	if ReleasedCETag != "v0.8.3" {
-		t.Fatalf("ReleasedCETag = %s, want v0.8.3", ReleasedCETag)
-	}
-	if ReleasedCECommit != "ac7445978423df45cb77ffaea0e34f7725e744b2" {
-		t.Fatalf("ReleasedCECommit = %s", ReleasedCECommit)
-	}
-	if strings.Contains(ReleasedCECommit, "de0d8a8b") || strings.Contains(ReleasedCECommit, "c4913da6") {
-		t.Fatal("must not cite de0d8a8b or TASK-083")
-	}
-}
-
-func TestObserveCEPassFindingFaultAndDisagree(t *testing.T) {
-	t.Parallel()
-	dir := builders.NewGitRepoBuilder(t).WithFile("README.md", "hi\n").Build()
-	tests := []struct {
-		scenario string
-		outcome  string
-		domain   string
-		status   string
-		exit     int
-	}{
-		{scenario: "pass", outcome: OutcomeObserved, status: "adopted", exit: 0},
-		{scenario: "finding", outcome: OutcomeObserved, status: "not-adopted", exit: 0},
-		{scenario: "fault", outcome: OutcomeFault, domain: DomainCEInvocation, exit: 1},
-		{scenario: "disagree-0", outcome: OutcomeFault, domain: DomainTransport, exit: 1},
-		{scenario: "disagree-1", outcome: OutcomeFault, domain: DomainTransport, exit: 1},
-		{scenario: "extra-json", outcome: OutcomeFault, domain: DomainTransport, exit: 1},
-		{scenario: "overflow", outcome: OutcomeFault, domain: DomainTransport, exit: 1},
-	}
-	for _, tt := range tests {
-		t.Run(tt.scenario, func(t *testing.T) {
-			bin, digest := fakeCEWithScenario(t, tt.scenario)
-			obs, err := Observe(context.Background(), Options{
-				Dir: dir,
-				CE:  &CEDescriptor{Path: bin, Digest: digest},
-			})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if obs.CE.ComponentOutcome != tt.outcome {
-				t.Fatalf("outcome = %s, want %s (%s)", obs.CE.ComponentOutcome, tt.outcome, obs.CE.Reason)
-			}
-			if tt.domain != "" && obs.CE.FaultDomain != tt.domain {
-				t.Fatalf("domain = %s, want %s", obs.CE.FaultDomain, tt.domain)
-			}
-			if tt.status != "" && obs.CE.ProviderStatus != tt.status {
-				t.Fatalf("status = %s, want %s", obs.CE.ProviderStatus, tt.status)
-			}
-			if obs.ExitCode != tt.exit {
-				t.Fatalf("exit = %d, want %d", obs.ExitCode, tt.exit)
-			}
-			if obs.ExitCode == cliutil.ExitPartialFailed || obs.ExitCode == cliutil.ExitReclaimIncomplete {
-				t.Fatal("forbidden gz-git exit 2/3")
-			}
-		})
-	}
-}
-
-func TestObserveCETimeout(t *testing.T) {
-	t.Parallel()
-	dir := builders.NewGitRepoBuilder(t).WithFile("README.md", "hi\n").Build()
-	bin, digest := fakeCEWithScenario(t, "hang")
-	obs, err := Observe(context.Background(), Options{
-		Dir:     dir,
-		Timeout: 500 * time.Millisecond,
-		CE:      &CEDescriptor{Path: bin, Digest: digest},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if obs.CE.ComponentOutcome != OutcomeFault || obs.ExitCode != cliutil.ExitToolError {
-		t.Fatalf("timeout outcome=%s exit=%d reason=%s", obs.CE.ComponentOutcome, obs.ExitCode, obs.CE.Reason)
-	}
-}
-
-var (
-	fakeCEOnce   sync.Once
-	fakeCEBin    string
-	fakeCEDigest string
-	errFakeCE    error
-)
-
-func fakeCE(t *testing.T) (bin, digest string) {
-	t.Helper()
-	fakeCEOnce.Do(func() {
-		dir, err := os.MkdirTemp("", "gzgit-fakece-")
-		if err != nil {
-			errFakeCE = err
-			return
-		}
-		_, thisFile, _, ok := runtime.Caller(0)
-		if !ok {
-			errFakeCE = errNotGit
-			return
-		}
-		src := filepath.Join(filepath.Dir(thisFile), "testdata", "fakece")
-		built := filepath.Join(dir, "ce")
-		cmd := exec.CommandContext(context.Background(), "go", "build", "-o", built, ".")
-		cmd.Dir = src
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			errFakeCE = fmt.Errorf("go build fakece: %w\n%s", err, out)
-			return
-		}
-		sum, err := os.ReadFile(built)
-		if err != nil {
-			errFakeCE = err
-			return
-		}
-		d := sha256.Sum256(sum)
-		fakeCEBin = built
-		fakeCEDigest = "sha256:" + hex.EncodeToString(d[:])
-	})
-	if errFakeCE != nil {
-		t.Fatal(errFakeCE)
-	}
-	return fakeCEBin, fakeCEDigest
-}
-
-func fakeCEWithScenario(t *testing.T, scenario string) (bin, digest string) {
-	t.Helper()
-	src, digest := fakeCE(t)
-	dir := t.TempDir()
-	bin = filepath.Join(dir, "ce")
-	data, err := os.ReadFile(src)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(bin, data, 0o750); err != nil {
-		t.Fatal(err)
-	}
-	writeFile(t, filepath.Join(dir, "scenario"), scenario)
-	return bin, digest
 }
 
 func runGit(t *testing.T, dir string, args ...string) {

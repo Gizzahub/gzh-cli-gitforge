@@ -138,7 +138,7 @@ func TestGzGitConfigFileWritersDeclareConfig(t *testing.T) {
 // and clone and the sync commands run configured hooks.
 func TestProgramLaunchersDeclareArbitrary(t *testing.T) {
 	for _, key := range []string{
-		"exec", "observe", "commit", "clone", "sync", "workspace sync",
+		"exec", "commit", "clone", "sync", "workspace sync",
 	} {
 		if !slices.Contains(commandEffects[key], mutatesArbitrary) {
 			t.Errorf("%q launches a caller- or repository-chosen program but does not declare %q: %v", key, mutatesArbitrary, commandEffects[key])
@@ -150,22 +150,9 @@ func TestProgramLaunchersDeclareArbitrary(t *testing.T) {
 // runner, or preparation step. Declaring arbitrary here would tell a
 // policy consumer that integrating executes the repository.
 func TestIntegrateEngineLaunchesNoRepositoryProgram(t *testing.T) {
-	for _, key := range []string{"integrate run", "integrate cleanup", "run finish"} {
+	for _, key := range []string{"integrate run", "integrate cleanup"} {
 		if slices.Contains(commandEffects[key], mutatesArbitrary) {
 			t.Errorf("%q declares %q, but the integrate engine launches no repository program: %v", key, mutatesArbitrary, commandEffects[key])
 		}
-	}
-}
-
-// run finish integrates through the same engine as integrate run, in-process,
-// so whatever integrate run can change, run finish can change too.
-func TestRunFinishCoversIntegrateRun(t *testing.T) {
-	for _, target := range commandEffects["integrate run"] {
-		if !slices.Contains(commandEffects["run finish"], target) {
-			t.Errorf("run finish calls the integrate run engine but does not declare %q", target)
-		}
-	}
-	if !slices.Contains(commandEffects["run finish"], mutatesRunState) {
-		t.Errorf("run finish records the run outcome but does not declare %q", mutatesRunState)
 	}
 }

@@ -4,28 +4,20 @@
 package contextref
 
 import (
-	"encoding/json"
-	"time"
-
 	"github.com/gizzahub/gzh-cli-gitforge/internal/gitcmd"
 )
 
 // Capability and schema identifiers allocated by TASK-168 / D6 W7.
 const (
 	CapabilityID       = "context-reference-observe-v1"
-	ObservationSchema  = "gz-git.context-observation/v1"
+	ObservationSchema  = "gz-git.context-observation/v2"
 	ManifestSchema     = "gz-git.context-reference/v1"
 	ManifestFile       = ".gz-git-context.yaml"
-	CECapabilityID     = "ce.task.gate-doctor/v2"
-	CEDoctorSchema     = 2
-	ReleasedCETag      = "v0.8.3"
-	ReleasedCECommit   = "ac7445978423df45cb77ffaea0e34f7725e744b2"
 	OutcomeObserved    = "observed"
 	OutcomeAbsent      = "absent"
 	OutcomeUnsupported = "unsupported"
 	OutcomeFault       = "fault"
 	DomainTransport    = "gz-git-transport"
-	DomainCEInvocation = "ce-invocation"
 	ReasonNotDeclared  = "context.not-declared"
 	ReasonUntracked    = "context.manifest-untracked"
 	ReasonMissingFile  = "context.manifest-not-materialized"
@@ -48,49 +40,33 @@ const (
 	maxEntrypoints     = 32
 	maxEntrypointBytes = 1 * 1024 * 1024
 	maxAggregateBytes  = 4 * 1024 * 1024
-	maxCEStreamBytes   = 1 * 1024 * 1024
-	defaultCETimeout   = 10 * time.Second
-	maxCETimeout       = 30 * time.Second
 )
 
 // Options configure a single-repository observation.
 type Options struct {
-	Dir     string
-	Git     *gitcmd.Executor
-	CE      *CEDescriptor
-	Timeout time.Duration
+	Dir string
+	Git *gitcmd.Executor
 }
 
-// CEDescriptor is a trusted CE installation. Path must be absolute. Digest
-// is sha256:<64 lowercase hex> of the regular non-symlink executable.
-type CEDescriptor struct {
-	Path         string
-	Digest       string
-	CapabilityID string
-}
-
-// Observation is the gz-git.context-observation/v1 envelope.
+// Observation is the gz-git.context-observation/v2 envelope. v2 dropped the
+// v1 CE aggregation fields (released_ce_tag, released_ce_commit, ce): gz-git
+// observes the repository only and launches no other tool.
 type Observation struct {
-	Schema           string    `json:"schema"`
-	CapabilityID     string    `json:"capability_id"`
-	ReleasedCETag    string    `json:"released_ce_tag"`
-	ReleasedCECommit string    `json:"released_ce_commit"`
-	WorktreeRoot     string    `json:"worktree_root"`
-	Context          Component `json:"context"`
-	CE               Component `json:"ce"`
-	ExitCode         int       `json:"exit_code"`
+	Schema       string    `json:"schema"`
+	CapabilityID string    `json:"capability_id"`
+	WorktreeRoot string    `json:"worktree_root"`
+	Context      Component `json:"context"`
+	ExitCode     int       `json:"exit_code"`
 }
 
 // Component is one aggregation result. ComponentOutcome describes transport
 // only; repository state is carried by reason codes.
 type Component struct {
-	ComponentOutcome string          `json:"component_outcome"`
-	Reason           string          `json:"reason,omitempty"`
-	FaultDomain      string          `json:"fault_domain,omitempty"`
-	ProviderStatus   string          `json:"provider_status,omitempty"`
-	Manifest         *ManifestState  `json:"manifest,omitempty"`
-	Entrypoints      []Entrypoint    `json:"entrypoints,omitempty"`
-	Report           json.RawMessage `json:"report,omitempty"`
+	ComponentOutcome string         `json:"component_outcome"`
+	Reason           string         `json:"reason,omitempty"`
+	FaultDomain      string         `json:"fault_domain,omitempty"`
+	Manifest         *ManifestState `json:"manifest,omitempty"`
+	Entrypoints      []Entrypoint   `json:"entrypoints,omitempty"`
 }
 
 // ManifestState is the four-state matrix plus identities.

@@ -155,9 +155,9 @@ func (e *ExecutionContext) Validate() error {
 // GIT_WORK_HOST for the device), global Git config second (ce.workActor,
 // ce.workHost). There is no hostname fallback — a guessed host makes two
 // devices indistinguishable, so an unresolved host is an error.
-// internal/workidentity owns the names and the Git read, so the run lifecycle
-// and cleanup accept and refuse the same configuration. Each still normalizes
-// the value its own way: runtask lowercases it, cleanup only trims it.
+// internal/workidentity owns the names and the Git read, so integrate and
+// cleanup accept and refuse the same configuration. Cleanup only trims the
+// value.
 const (
 	callerActorEnvAgent = workidentity.ActorEnvAgent
 	callerActorEnvHuman = workidentity.ActorEnvHuman

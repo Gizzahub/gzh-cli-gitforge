@@ -23,7 +23,8 @@
 lint의 parity build tag도 정리했다. 과거 설계·채택·검증 기록은 Git 이력과
 기존 문서에 보존하며 현재 실행 명령으로 사용하지 않는다.
 
-제품의 run lifecycle·CE 데이터 호환성 기능은 유지한다. 현재 구현과 네이티브
-단위·통합·E2E 테스트가 동작을 검증한다. 기본 quality gate의 검사 명령과
+이후 2026-12-05에 ADR-0083에 따라 `gz-git run` lifecycle과 CE 상태 가져오기
+(`import-ce`), `observe`의 CE 집계도 제거했다. lifecycle은 task-manager가 소유하고
+gz-git은 통합 provider(`integrate`)만 맡는다. 기본 quality gate의 검사 명령과
 보안·커버리지 기준은 변경하지 않는다. 삭제와 Make 변경은 영향 선택기에 의해
 full 검증 대상으로 판정되므로 통합 전에 `make verify-full`을 실행한다.
