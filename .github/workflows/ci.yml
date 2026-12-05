@@ -10,8 +10,8 @@ on:
 permissions:
   contents: read
 
-# The quality-check target is the single source of truth for formatting, lint,
-# security, build, unit, and self-contained E2E checks.  The platform matrix
+# The full DVA profile delegates formatting, lint, security, build, unit,
+# and self-contained E2E checks to the canonical quality-check target. The platform matrix
 # below adds cross-platform build coverage and focused Windows process tests;
 # it intentionally does not run the quality gate again.
 jobs:
@@ -57,8 +57,24 @@ jobs:
     - name: Validate quality workflow
       run: make quality-check-validate
 
+    - name: Install pinned DVA
+      shell: bash
+      working-directory: ${{ runner.temp }}
+      run: |
+        dva_archive=dva_linux_amd64.tar.gz
+        dva_sha=d26fa2511edbfbd3a67c88f33e6180ab29fff5d8b8cf9e7e857d73d4f7d35f66
+        curl --fail --silent --show-error --location --retry 3 --output "$dva_archive" \
+          "https://github.com/ScriptonBasestar/dva/releases/download/v0.4.4/$dva_archive"
+        printf '%s  %s\n' "$dva_sha" "$dva_archive" | sha256sum -c
+        mkdir dva-bin
+        tar -xzf "$dva_archive" -C dva-bin dva
+        test -x dva-bin/dva
+        printf '%s\n' "$PWD/dva-bin" >> "$GITHUB_PATH"
+
     - name: Run canonical quality gate
-      run: make quality-check QUALITY_COVERAGE_OUT="${{ runner.temp }}/coverage-unit.out"
+      env:
+        QUALITY_COVERAGE_OUT: ${{ runner.temp }}/coverage-unit.out
+      run: dva ci full
 
     - name: Upload coverage
       uses: codecov/codecov-action@v7
@@ -77,8 +93,7 @@ jobs:
         # Was true, which made an unauthenticated upload fail the whole Quality
         # gate job. That never showed up because format-check died first and
         # this step was skipped; fixing format-check would have made it the new
-        # failure. Coverage reporting is not the merge gate here — `make
-        # quality-check`, which runs immediately above, is.
+        # failure. The merge gate is `dva ci full`, which runs immediately above.
         fail_ci_if_error: false
 
   build:
