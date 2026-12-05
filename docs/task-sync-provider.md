@@ -3,10 +3,10 @@
 The provider exposes two versioned capabilities. A caller probes each name
 and pins the executable it will invoke.
 
-| Capability | Command | Responsibility |
-| --- | --- | --- |
-| `task-sync-recovery-v1` | `task-sync-recovery` | Prepare a private candidate or manage a detached conflict |
-| `task-sync-apply-v2` | `task-sync-apply-v2` | Apply a prepared candidate while the caller holds the execution lease |
+| Capability              | Command              | Responsibility                                                        |
+| ----------------------- | -------------------- | --------------------------------------------------------------------- |
+| `task-sync-recovery-v1` | `task-sync-recovery` | Prepare a private candidate or manage a detached conflict             |
+| `task-sync-apply-v2`    | `task-sync-apply-v2` | Apply a prepared candidate while the caller holds the execution lease |
 
 ## Preparation and conflict recovery
 
