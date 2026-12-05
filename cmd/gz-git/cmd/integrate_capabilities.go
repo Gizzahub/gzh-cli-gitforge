@@ -51,8 +51,10 @@ func newIntegrateCapabilitiesCommand() *cobra.Command {
 	}
 }
 
-// buildIntegrateCapabilities lists every available subcommand of parent,
-// except itself, with its visible local flags as sorted "--name" strings.
+// buildIntegrateCapabilities lists every available command below parent,
+// except itself, keyed by its space-separated path under parent (for example
+// "run" or "provision siblings acquire"), with its visible local flags as
+// sorted "--name" strings. Group commands are listed like any other.
 func buildIntegrateCapabilities(parent *cobra.Command, version string) IntegrateCapabilities {
 	doc := IntegrateCapabilities{
 		Schema:     IntegrateCapabilitiesSchema,
@@ -60,10 +62,17 @@ func buildIntegrateCapabilities(parent *cobra.Command, version string) Integrate
 		Operations: []string{},
 		Flags:      map[string][]string{},
 	}
+	collectIntegrateOperations(&doc, parent, "")
+	sort.Strings(doc.Operations)
+	return doc
+}
+
+func collectIntegrateOperations(doc *IntegrateCapabilities, parent *cobra.Command, prefix string) {
 	for _, sub := range parent.Commands() {
-		if !sub.IsAvailableCommand() || sub.Name() == integrateCapabilitiesName {
+		if !sub.IsAvailableCommand() || (prefix == "" && sub.Name() == integrateCapabilitiesName) {
 			continue
 		}
+		path := prefix + sub.Name()
 		flags := []string{}
 		sub.LocalFlags().VisitAll(func(f *pflag.Flag) {
 			if !f.Hidden && f.Name != "help" {
@@ -71,11 +80,10 @@ func buildIntegrateCapabilities(parent *cobra.Command, version string) Integrate
 			}
 		})
 		sort.Strings(flags)
-		doc.Operations = append(doc.Operations, sub.Name())
-		doc.Flags[sub.Name()] = flags
+		doc.Operations = append(doc.Operations, path)
+		doc.Flags[path] = flags
+		collectIntegrateOperations(doc, sub, path+" ")
 	}
-	sort.Strings(doc.Operations)
-	return doc
 }
 
 func init() {

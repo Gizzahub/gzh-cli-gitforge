@@ -24,6 +24,9 @@ func TestIntegrateCapabilitiesReadsCommandDefinitions(t *testing.T) {
 			t.Fatalf("run flags = %v, want %s", doc.Flags["run"], flag)
 		}
 	}
+	if !slices.Contains(doc.Flags["provision siblings acquire"], "--source") {
+		t.Fatalf("nested operation missing: %v", doc.Operations)
+	}
 	for op, flags := range doc.Flags {
 		if !slices.IsSorted(flags) || slices.Contains(flags, "--help") {
 			t.Fatalf("%s flags = %v, want sorted without --help", op, flags)

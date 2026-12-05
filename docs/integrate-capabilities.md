@@ -14,7 +14,7 @@ $ gz-git integrate capabilities
 | --- | --- |
 | `schema` | 항상 `gz-git.integrate-capabilities/v1`. 문서 모양이 호환되지 않게 바뀔 때만 올린다. |
 | `version` | 이 바이너리의 gz-git 버전. |
-| `operations` | `gz-git integrate` 아래 사용할 수 있는 하위 명령, 정렬. `capabilities` 자신은 제외. |
+| `operations` | `gz-git integrate` 아래 모든 깊이의 사용 가능한 명령. 공백으로 이은 경로(`run`, `provision siblings acquire`)로 쓰고 정렬한다. `capabilities` 자신은 제외. |
 | `flags` | 하위 명령별 보이는 local flag(`--이름`), 정렬. `--help`·숨은 flag는 제외. |
 
 값은 cobra 명령 정의에서 생성하므로 바이너리가 실제로 받는 것과 항상 같다.

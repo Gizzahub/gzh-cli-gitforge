@@ -134,7 +134,7 @@ func TestGzGitConfigFileWritersDeclareConfig(t *testing.T) {
 }
 
 // These commands launch a program that gz-git does not fix: exec runs the
-// caller's argv, observe runs the described ce, commit --edit runs $EDITOR,
+// caller's argv, commit --edit runs $EDITOR,
 // and clone and the sync commands run configured hooks.
 func TestProgramLaunchersDeclareArbitrary(t *testing.T) {
 	for _, key := range []string{
