@@ -27,13 +27,17 @@ func newTaskSyncApplyCommand() *cobra.Command {
 }
 
 func newTaskSyncApplyWireCommand(name, summary string, run func(context.Context, io.Reader, io.Writer, time.Duration) error) *cobra.Command {
-	return &cobra.Command{
+	timeout := tasksync.DefaultCoprocessResponseTimeout
+	command := &cobra.Command{
 		Use:          name,
 		Short:        summary,
 		Hidden:       true,
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if timeout <= 0 {
+				return cliutil.NewExitError(2, fmt.Errorf("apply response timeout must be positive"))
+			}
 			// Without this, a write to a dead owner kills the process before the
 			// loss can be handled as a preserved, uncertain apply.
 			signal.Ignore(syscall.SIGPIPE)
@@ -41,9 +45,13 @@ func newTaskSyncApplyWireCommand(name, summary string, run func(context.Context,
 			if ctx == nil {
 				ctx = context.Background()
 			}
-			return taskSyncExit(run(ctx, cmd.InOrStdin(), cmd.OutOrStdout(), tasksync.DefaultCoprocessResponseTimeout))
+			return taskSyncExit(run(ctx, cmd.InOrStdin(), cmd.OutOrStdout(), timeout))
 		},
 	}
+	if name == tasksync.ApplyV2Protocol {
+		command.Flags().DurationVar(&timeout, "timeout", timeout, "Deadline for each protocol exchange")
+	}
+	return command
 }
 
 func taskSyncExit(err error) error {

@@ -34,7 +34,9 @@ and [operation dispatch](../internal/tasksync/recovery_provider.go).
   Exit 0 means a response was delivered. Its `outcome` determines the Git
   result.
 
-The original task is only updated by the separate apply exchange. The calling
+The separate v2 apply exchange accepts `--timeout` as the deadline for each
+protocol exchange. Zero and negative durations are refused before the provider
+reads stdin. The original task is updated only by apply. The calling
 task runtime owns execution authority, compatibility checks, reservations,
 receipts, verification and any later remote publication. The provider
 contract does not activate an operational task-runtime command.
