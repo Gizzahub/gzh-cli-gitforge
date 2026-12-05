@@ -34,7 +34,6 @@ var expectedGroupParents = map[string]bool{
 	"integrate provision":          true,
 	"integrate provision siblings": true,
 	"pr":                           true,
-	"run":                          true,
 	"stash":                        true,
 	"tag":                          true,
 	"worktree":                     true,
