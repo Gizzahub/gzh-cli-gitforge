@@ -19,6 +19,10 @@ error.
 explicit devbox-only policy path that binds branch and reclaim policy from a
 controller file.
 
+[Integrate capabilities](integrate-capabilities.md) documents the
+`gz-git.integrate-capabilities/v1` document a task runtime reads instead of
+parsing help text.
+
 [Integrate without fetching](integrate-no-fetch.md) documents the fail-closed
 `--no-fetch` finish step on `integrate run`.
 

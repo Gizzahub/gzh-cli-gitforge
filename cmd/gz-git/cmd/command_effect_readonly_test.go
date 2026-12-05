@@ -76,6 +76,7 @@ var readOnlyRuns = map[string][]string{
 	"history stats":                        {"history", "stats"},
 	"integrate":                            {"integrate"},
 	"integrate capabilities":               {"integrate", "capabilities"},
+	"observe":                              {"observe", "."},
 	"integrate provision siblings inspect": {"integrate", "provision", "siblings", "inspect", "--json"},
 	"integrate receipt":                    {"integrate", "receipt", "--record", "readonly-probe@g1", "--json"},
 	"info":                                 {"info", "."},
