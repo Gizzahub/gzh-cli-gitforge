@@ -56,14 +56,13 @@ const (
 	mutatesFilesystem   = "filesystem"    // directories or kept files created or removed (clones, git worktrees, diagnostics)
 	mutatesConfig       = "config"        // gz-git config, profiles, or git config
 	mutatesCredentials  = "credentials"   // OS keychain tokens
-	mutatesRunState     = "run-state"     // task run records
 	mutatesArbitrary    = "arbitrary"     // gz-git launches a caller- or repository-chosen program
 )
 
 var knownMutationTargets = map[string]bool{
 	mutatesWorktree: true, mutatesRefs: true, mutatesTrackingRefs: true, mutatesRemote: true,
 	mutatesForge: true, mutatesFilesystem: true, mutatesConfig: true, mutatesCredentials: true,
-	mutatesRunState: true, mutatesArbitrary: true,
+	mutatesArbitrary: true,
 }
 
 // commandEffects declares every runnable command, keyed by its path below
@@ -108,7 +107,6 @@ var commandEffects = map[string][]string{
 	"integrate provision":          nil,
 	"integrate provision siblings": nil,
 	"pr":                           nil,
-	"run":                          nil,
 	"stash":                        nil,
 	"tag":                          nil,
 	"worktree":                     nil,
@@ -124,7 +122,7 @@ var commandEffects = map[string][]string{
 	"exec":        {mutatesArbitrary},
 	"fetch":       {mutatesRefs, mutatesTrackingRefs},
 	"info":        nil,
-	"observe":     {mutatesArbitrary},
+	"observe":     nil,
 	"pull":        {mutatesWorktree, mutatesRefs, mutatesTrackingRefs},
 	"push":        {mutatesTrackingRefs, mutatesRemote, mutatesConfig},
 	"status":      {mutatesTrackingRefs},
@@ -172,6 +170,7 @@ var commandEffects = map[string][]string{
 	// footprint. run also fast-forwards a checked-out target and reclaims the task worktree and
 	// branch.
 	"integrate":                            nil,
+	"integrate capabilities":               nil,
 	"integrate queue":                      {mutatesTrackingRefs},
 	"integrate provision siblings acquire": {mutatesFilesystem},
 	"integrate provision siblings inspect": nil,
@@ -184,17 +183,6 @@ var commandEffects = map[string][]string{
 
 	"pr create": {mutatesForge},
 
-	// Commands that list worktrees run `wt list`, and Worktrunk caches the
-	// default branch in .git/config (worktrunk.default-branch).
-	"run doctor":      {mutatesConfig},
-	"run list":        {mutatesConfig, mutatesRunState},
-	"run status":      {mutatesConfig, mutatesRunState},
-	"run recover":     {mutatesRunState},
-	"run import-ce":   {mutatesRunState},
-	"run abort":       {mutatesRunState},
-	"run start":       {mutatesFilesystem, mutatesRefs, mutatesConfig, mutatesRunState},
-	"run discard":     {mutatesFilesystem, mutatesRefs, mutatesConfig, mutatesRunState},
-	"run finish":      {mutatesWorktree, mutatesFilesystem, mutatesRefs, mutatesTrackingRefs, mutatesRemote, mutatesConfig, mutatesRunState},
 	"stash list":      nil,
 	"stash apply":     {mutatesWorktree},
 	"stash pop":       {mutatesWorktree, mutatesRefs},

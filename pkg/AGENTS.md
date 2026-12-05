@@ -69,7 +69,7 @@ ______________________________________________________________________
 ### Utilities
 
 - **cliutil/** - CLI utilities, formatters, helpers
-- **contextref/** - Read-only context-reference manifest observation and CE v2 gate-doctor aggregation
+- **contextref/** - Read-only context-reference manifest observation (launches no other tool)
 - **ratelimit/** - Rate limiting (token bucket) for API calls
 
 ______________________________________________________________________

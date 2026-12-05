@@ -22,7 +22,6 @@ var configDecodeMarker = regexp.MustCompile(`yaml\.(Unmarshal|NewDecoder)\(|Pars
 var unguardedConfigReaders = map[string]string{
 	"cmd/gz-git/cmd/commit_messages.go": "decodes per-repository commit messages, not a configuration",
 	"internal/config/config.go":         "loads the forge.yaml client configuration, which has no branch or integration section",
-	"internal/runtask/service.go":       "also reads .gz-git-task.yaml, whose own schema has no branch or integration section; its .gz-git.yaml read is guarded",
 }
 
 // TestEveryConfigLoaderUsesTheRemovedKeyGuard enumerates the module's

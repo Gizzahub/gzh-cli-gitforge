@@ -26,8 +26,13 @@ func TestObserveCommandJSONAndExit(t *testing.T) {
 	if obs.CapabilityID != contextref.CapabilityID {
 		t.Fatalf("capability = %s", obs.CapabilityID)
 	}
-	if obs.ReleasedCETag != "v0.8.3" {
-		t.Fatalf("tag = %s", obs.ReleasedCETag)
+	if obs.Schema != "gz-git.context-observation/v2" {
+		t.Fatalf("schema = %s", obs.Schema)
+	}
+	for _, key := range []string{`"ce"`, "released_ce_tag", "released_ce_commit"} {
+		if strings.Contains(stdout.String(), key) {
+			t.Fatalf("v2 observation must not carry %s", key)
+		}
 	}
 	if obs.Context.Reason != contextref.ReasonNotDeclared {
 		t.Fatalf("reason = %s", obs.Context.Reason)

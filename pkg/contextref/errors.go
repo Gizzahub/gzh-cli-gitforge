@@ -15,7 +15,4 @@ var (
 	errUnsupportedOpen = errors.New("secure open is unavailable on this platform")
 	errChanged         = errors.New("file identity changed during read")
 	errNotGit          = errors.New("not a git repository")
-	errRelativeCE      = errors.New("ce path must be absolute")
-	errCEDigest        = errors.New("ce digest must be sha256 lowercase hex")
-	errTimeoutRange    = errors.New("ce timeout must be between 1ns and 30s")
 )

@@ -19,14 +19,6 @@ func readRelativeBounded(*wtRoot, string, int) ([]byte, error) {
 	return nil, errUnsupportedOpen
 }
 
-func lstatNoFollow(path string) (os.FileInfo, error) {
-	return os.Lstat(path)
-}
-
-func openExecNoFollow(string) (*os.File, error) {
-	return nil, errUnsupportedOpen
-}
-
 func identFromInfo(info os.FileInfo) fileIdent {
 	return fileIdent{size: info.Size(), mtime: info.ModTime().UnixNano()}
 }

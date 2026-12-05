@@ -14,8 +14,7 @@ import (
 	"github.com/gizzahub/gzh-cli-gitforge/pkg/cliutil"
 )
 
-// Observe reports the D6 four-state context-reference matrix and, when a
-// CE descriptor is supplied, aggregates CE v2 gate-doctor output.
+// Observe reports the D6 four-state context-reference matrix.
 func Observe(ctx context.Context, opts Options) (Observation, error) {
 	obs := baseObservation()
 	if err := validateOptions(&opts); err != nil {
@@ -32,29 +31,21 @@ func Observe(ctx context.Context, opts Options) (Observation, error) {
 	if err != nil {
 		obs.Context = unsupportedOrFault(err)
 		obs.ExitCode = exitFor(obs)
-		obs.CE = observeCE(ctx, opts, root)
-		if obs.CE.ComponentOutcome == OutcomeFault {
-			obs.ExitCode = cliutil.ExitToolError
-		}
 		return obs, nil
 	}
 	defer func() { _ = fsRoot.Close() }()
 
 	obs.Context = observeManifest(ctx, opts.Git, fsRoot, root)
-	obs.CE = observeCE(ctx, opts, root)
 	obs.ExitCode = exitFor(obs)
 	return obs, nil
 }
 
 func baseObservation() Observation {
 	return Observation{
-		Schema:           ObservationSchema,
-		CapabilityID:     CapabilityID,
-		ReleasedCETag:    ReleasedCETag,
-		ReleasedCECommit: ReleasedCECommit,
-		Context:          Component{ComponentOutcome: OutcomeAbsent, Reason: ReasonNotDeclared},
-		CE:               Component{ComponentOutcome: OutcomeAbsent},
-		ExitCode:         cliutil.ExitOK,
+		Schema:       ObservationSchema,
+		CapabilityID: CapabilityID,
+		Context:      Component{ComponentOutcome: OutcomeAbsent, Reason: ReasonNotDeclared},
+		ExitCode:     cliutil.ExitOK,
 	}
 }
 
@@ -73,24 +64,6 @@ func validateOptions(opts *Options) error {
 	opts.Dir = abs
 	if opts.Git == nil {
 		opts.Git = gitcmd.NewExecutor()
-	}
-	if opts.Timeout == 0 {
-		opts.Timeout = defaultCETimeout
-	}
-	if opts.Timeout < 0 || opts.Timeout > maxCETimeout {
-		return errTimeoutRange
-	}
-	if opts.CE == nil {
-		return nil
-	}
-	if !filepath.IsAbs(opts.CE.Path) {
-		return errRelativeCE
-	}
-	if opts.CE.CapabilityID == "" {
-		opts.CE.CapabilityID = CECapabilityID
-	}
-	if !validSHA256Digest(opts.CE.Digest) {
-		return errCEDigest
 	}
 	return nil
 }
@@ -268,7 +241,7 @@ func faultComponent(detail string) Component {
 }
 
 func exitFor(obs Observation) int {
-	if obs.Context.ComponentOutcome == OutcomeFault || obs.CE.ComponentOutcome == OutcomeFault {
+	if obs.Context.ComponentOutcome == OutcomeFault {
 		return cliutil.ExitToolError
 	}
 	return cliutil.ExitOK
