@@ -110,8 +110,9 @@ Clone(ctx, url, path,
 
 > **Partly superseded (2026-12-05, ADR-0083):** the CE observation half is withdrawn.
 > `gz-git observe` launches no other program and emits `gz-git.context-observation/v2`
-> without the CE descriptor, CE transport, `ce-invocation` fault domain or
-> `provider_status`. The read-only context-reference half below still applies.
+> without the CE descriptor, CE transport, `ce-invocation` fault domain,
+> `provider_status`, `released_ce_tag`, `released_ce_commit`, `ce` or `report` fields.
+> The read-only context-reference half below still applies.
 
 **Status**: Conditionally accepted. In this document that means the decision's boundary is
 settled and binding, but no code may be derived from it until the named prerequisites hold:

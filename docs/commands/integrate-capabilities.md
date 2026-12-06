@@ -4,7 +4,7 @@ gz-git을 통합 provider로 쓰는 작업 런타임은 도움말 문구를 파�
 지원 기능을 확인한다. gz-git은 어떤 소비자도 알지 않는다.
 
 ```console
-$ gz-git integrate capabilities
+$ gz-git integrate capabilities --json
 {"schema":"gz-git.integrate-capabilities/v1","version":"0.16.1",
  "operations":["cleanup",...,"provision siblings acquire",...,"run"],
  "flags":{"run":["--controller-config",...,"--target"],...}}

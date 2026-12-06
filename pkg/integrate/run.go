@@ -253,7 +253,7 @@ func runChecked(ctx context.Context, exec *gitcmd.Executor, opts RunOptions, che
 	}
 	// The intent boundary. Before it a canceled context stops the run; past
 	// it the receipt, the push, the local fast-forward and reclaim finish
-	// regardless, because CE relies on gz-git completing them once intent is
+	// regardless, because a caller relies on gz-git completing them once intent is
 	// durable. The CLI handles only the first signal, so a second one still
 	// terminates the process.
 	if canceledByCaller(ctx) {

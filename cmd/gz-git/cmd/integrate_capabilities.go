@@ -30,11 +30,11 @@ type IntegrateCapabilities struct {
 }
 
 func newIntegrateCapabilitiesCommand() *cobra.Command {
-	return &cobra.Command{
+	cmd := &cobra.Command{
 		Use:   integrateCapabilitiesName,
 		Short: "Print the integrate operations and flags as JSON",
 		Long: cliutil.QuickStartHelp(`  # Read the machine contract
-  gz-git integrate capabilities`) + `
+  gz-git integrate capabilities --json`) + `
 
  Prints one ` + IntegrateCapabilitiesSchema + ` document on stdout.
  The operations and flags are read from the command definitions, so the
@@ -49,6 +49,10 @@ func newIntegrateCapabilitiesCommand() *cobra.Command {
 			return nil
 		},
 	}
+	// JSON is the only output; --json is accepted like the other integrate
+	// machine commands (integrate provision), so a caller can always pass it.
+	cmd.Flags().Bool("json", true, "print JSON response")
+	return cmd
 }
 
 // buildIntegrateCapabilities lists every available command below parent,
