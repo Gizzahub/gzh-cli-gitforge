@@ -7,9 +7,10 @@
   the task worktree, `run-status`, then `run-finish` from the primary checkout.
   This replaces the 2026-11-06 plain-Git rule. The schema 2
   `.ce/task-runtime.yaml` is tracked again since 2026-12-06 (an ADR-0235
-  restore delivery); its `worktree-roots` resolve through the global defaults'
-  base transition. Moving it to a rootless schema 5 declaration is pending
-  (gzh-cli-devbox TASK-396) until the runs that use the current layout end.
+  restore delivery). On mst its `worktree-roots` resolve through the global
+  defaults' base transition; on mbp they are used as declared. Moving it to a
+  rootless schema 5 declaration is pending (gzh-cli-devbox TASK-396) until the
+  runs that card names settle.
 - This repository keeps no task board. Its cards live only in the
   gzh-cli-devbox board; name the run after that card's ID. `tasks/` is ignored
   here; do not create cards or receipts in this repository.
