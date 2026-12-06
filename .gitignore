@@ -95,10 +95,12 @@ task-root.yaml
 # ??
 .claude/
 .ce-metrics/
-# CE runtime state stays ignored; the task runtime declaration is tracked.
+# CE runtime state stays ignored; the task runtime declaration and its
+# retirement tombstone (ce ADR-0235) are tracked.
 !/.ce/
 /.ce/*
 !/.ce/task-runtime.yaml
+!/.ce/task-runtime.retired.yaml
 
 # DVA runtime state; authored module declarations remain trackable.
 .sb/dva/*
