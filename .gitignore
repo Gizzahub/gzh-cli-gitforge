@@ -95,8 +95,10 @@ task-root.yaml
 # ??
 .claude/
 .ce-metrics/
-# Retired machine-local workflow state.
-.ce/
+# CE runtime state stays ignored; the task runtime declaration is tracked.
+!/.ce/
+/.ce/*
+!/.ce/task-runtime.yaml
 
 # DVA runtime state; authored module declarations remain trackable.
 .sb/dva/*
