@@ -105,7 +105,7 @@ Before committing, run the impact-aware profile against the declared upstream:
 # Changed Go packages plus their reverse test dependencies, formatting, lint,
 # and security checks. Shared, deleted, moved, unknown, or non-Go inputs widen
 # safely to the full profile. There is no zero-test success path.
-VERIFY_BASE=origin/master make verify-commit
+VERIFY_BASE=origin/develop make verify-commit
 
 # Native integration runs the full gate exactly once. It includes the full
 # build, integration/E2E, and critical coverage checks.
@@ -118,12 +118,12 @@ make test       # Run all tests
 make test-coverage  # Check coverage
 ```
 
-`dva ci commit` records the selected profile, step status, and elapsed duration
+`DVA_BASE=origin/develop dva ci commit` records the selected profile, step status, and elapsed duration
 in its existing local run receipt; `dva ci full` records the final gate the
 same way. Centralized metric collection, a shared event schema, and aggregation
 are intentionally deferred until enough profile data exists to design them.
-`dva` owns only the commit and full profiles; use the direct Make entrypoints
-`verify-affected` and `verify-release` for development and release checks.
+`DVA_BASE=origin/develop dva ci dev` runs static feedback. Use the direct Make
+entrypoints `verify-affected` and `verify-release` for affected tests and release checks.
 `verify-release` first requires a passing CI push run on the `origin/master`
 commit the release builds on, read with `gh`; fetch before running it. If
 the development or commit selector widens, it exits nonzero and names

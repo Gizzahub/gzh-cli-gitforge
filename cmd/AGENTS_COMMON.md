@@ -205,7 +205,7 @@ ______________________________________________________________________
 ### Before Commit
 
 ```bash
-VERIFY_BASE=origin/master make verify-commit
+VERIFY_BASE=origin/develop make verify-commit
 ```
 
 Follow the root verification profile contract. A widened result requires the full

@@ -24,13 +24,13 @@ provision:
 ci:
   profiles:
     dev:
-      description: Build, vet, and test affected packages for edit feedback; widened inputs require full verification.
+      description: Build and vet affected packages for static edit feedback; widened inputs require full verification.
       timeout: 5m
       max_parallel: 1
       tool_jobs: 2
       steps:
         - name: affected-dev
-          run: 'VERIFY_BASE="${DVA_BASE:?DVA_BASE must name the configured source ref}" make verify-dev'
+          run: 'VERIFY_BASE="${DVA_BASE:?DVA_BASE must name the configured source ref}" make verify-static'
           timeout: 5m
     commit:
       description: Run the 8-minute impact-aware commit profile within DVA's 10-minute hard ceiling.
@@ -39,7 +39,7 @@ ci:
       max_parallel: 1
       steps:
         - name: affected-commit-gate
-          run: VERIFY_BASE=origin/master make verify-commit
+          run: 'VERIFY_BASE="${DVA_BASE:?DVA_BASE must name the configured source ref}" make verify-commit'
           timeout: 10m
     full:
       description: Run the canonical 60-minute full profile with cleanup and TERM headroom.

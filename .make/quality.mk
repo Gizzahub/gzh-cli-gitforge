@@ -327,12 +327,12 @@ pre-commit-update: ## update pre-commit hooks to latest versions
 # ==============================================================================
 
 .PHONY: quality quality-strict quality-fix quality-build quality-workspace-check quality-check-validate lint-all
-.PHONY: verify-dev verify-dev-affected verify-affected verify-commit verify-commit-affected verify-full verify-release verify-release-steps verification-selector-test release-notes-test release-ci-check release-ci-check-test
+.PHONY: verify-static verify-static-affected verify-dev verify-dev-affected verify-affected verify-commit verify-commit-affected verify-full verify-release verify-release-steps verification-selector-test release-notes-test release-ci-check release-ci-check-test
 .NOTPARALLEL: quality-check verify-commit-affected
 
 # The base is a declared remote-tracking integration ref, not a guessed local
 # branch. Callers may override it only with another explicit commit/ref.
-VERIFY_BASE ?= origin/master
+VERIFY_BASE ?= origin/develop
 VERIFY_TIMEOUT ?= timeout
 VERIFY_NARROW_TIMEOUT ?= 5m
 VERIFY_COMMIT_TIMEOUT ?= 8m
@@ -380,6 +380,19 @@ quality-check: quality-workspace-check format-check lint-check security-code sec
 quality: quality-check ## compatibility alias for the canonical quality gate
 
 quality-strict: quality-check ## compatibility alias for the canonical quality gate
+
+# Static feedback uses the same impact selection and preserves its widened result.
+verify-static: ## build and vet affected packages (5m); unknown inputs require verify-full
+	@set -eu; \
+		command -v "$(VERIFY_TIMEOUT)" >/dev/null 2>&1 || { echo "verification timeout command not found: $(VERIFY_TIMEOUT)" >&2; exit 2; }; \
+		if "$(VERIFY_TIMEOUT)" --kill-after="$(VERIFY_TIMEOUT_KILL_AFTER)" "$(VERIFY_NARROW_TIMEOUT)" scripts/verification-profile.sh run --base "$(VERIFY_BASE)" -- $(MAKE) --no-print-directory verify-static-affected; then :; \
+		else rc=$$?; [ "$$rc" -eq 3 ] || exit "$$rc"; echo "static profile widened; run 'make verify-full' before integration" >&2; exit 3; fi
+
+verify-static-affected:
+	@set -eu; \
+		[ -n "$(VERIFY_SELECTED_PACKAGES)" ] || { echo "VERIFY_SELECTED_PACKAGES is required" >&2; exit 2; }; \
+		GOWORK=off go build -o /dev/null ./cmd/gz-git; \
+		GOWORK=off go vet $(VERIFY_SELECTED_PACKAGES)
 
 # Development and commit profiles select changed Go packages plus their reverse
 # test dependencies. Shared/unknown inputs deliberately widen to verify-full;
