@@ -6,6 +6,7 @@ package cmd
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 )
@@ -23,6 +24,7 @@ type integrateRunArgs struct {
 	OwnerActor   string
 	OwnerHost    string
 	OwnerKind    string
+	PushDeadline time.Time
 }
 
 // integrateRunArgsFromFlags resolves the run flags into the engine fields.
@@ -58,6 +60,13 @@ func integrateRunArgsFromFlags(cmd *cobra.Command) (integrateRunArgs, error) {
 			return integrateRunArgs{}, fmt.Errorf("--owner must be <actor>/<host>/<kind>, got %q", integrateRunOwner)
 		}
 		args.OwnerActor, args.OwnerHost, args.OwnerKind = parts[0], parts[1], parts[2]
+	}
+	if cmd.Flags().Changed("push-deadline") {
+		deadline, err := time.Parse(time.RFC3339Nano, integrateRunPushDeadline)
+		if err != nil || deadline.IsZero() {
+			return integrateRunArgs{}, fmt.Errorf("--push-deadline must be a nonzero RFC3339 timestamp")
+		}
+		args.PushDeadline = deadline
 	}
 	return args, nil
 }

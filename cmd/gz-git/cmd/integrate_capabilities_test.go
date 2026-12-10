@@ -19,7 +19,7 @@ func TestIntegrateCapabilitiesReadsCommandDefinitions(t *testing.T) {
 	if !slices.Contains(doc.Operations, "run") {
 		t.Fatalf("operations = %v, want run", doc.Operations)
 	}
-	for _, flag := range []string{"--target", "--no-fetch"} {
+	for _, flag := range []string{"--target", "--no-fetch", "--push-deadline"} {
 		if !slices.Contains(doc.Flags["run"], flag) {
 			t.Fatalf("run flags = %v, want %s", doc.Flags["run"], flag)
 		}

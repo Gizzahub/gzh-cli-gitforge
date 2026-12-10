@@ -22,6 +22,9 @@ type RunOptions struct {
 	// keeps the legacy run behavior; present, it must be complete and valid,
 	// and the run records a receipt before it pushes.
 	Execution *ExecutionContext
+	// PushDeadline bounds a pinned integration up to its remote write.
+	// Recovery and local reclaim may continue after this deadline.
+	PushDeadline time.Time
 }
 
 // RunReport is the result of integrate run.
@@ -67,6 +70,17 @@ func interruptedBeforePush(ctx context.Context, err error) error {
 // Run fast-forwards the target and reclaims the task branch.
 // Reclaim only matches declared taskPattern. No pattern → reclaim nothing.
 func Run(ctx context.Context, exec *gitcmd.Executor, opts RunOptions) (*RunReport, error) {
+	if !opts.PushDeadline.IsZero() {
+		if opts.Execution == nil || opts.ExpectTarget == "" || opts.Release || opts.ReleaseCandidate || opts.Hotfix || opts.DirectToDefault {
+			return nil, fmt.Errorf("push deadline requires a pinned integration with a durable execution record")
+		}
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithDeadline(ctx, opts.PushDeadline)
+		defer cancel()
+		if err := ctx.Err(); err != nil {
+			return nil, fmt.Errorf("before the target push: %w", err)
+		}
+	}
 	report, err := run(ctx, exec, opts)
 	// A cancellation that stopped any step before the intent boundary is an
 	// interrupt; past the boundary the context no longer applies.
@@ -267,14 +281,20 @@ func runChecked(ctx context.Context, exec *gitcmd.Executor, opts RunOptions, che
 	// Intent is durable before the push: a crash past this point leaves
 	// evidence cleanup can reconcile against the remote, never folklore.
 	if opts.Execution != nil {
-		receipt, err := beginRunEvidence(ctx, exec, g, common, opts, check, sourceSHA, targetName)
+		intentCtx := ctx
+		if !opts.PushDeadline.IsZero() {
+			var cancelIntent context.CancelFunc
+			intentCtx, cancelIntent = context.WithDeadline(ctx, opts.PushDeadline)
+			defer cancelIntent()
+		}
+		receipt, err := beginRunEvidence(intentCtx, exec, g, common, opts, check, sourceSHA, targetName)
 		if err != nil {
 			return report, err
 		}
 		report.Receipt = receipt
 		pushRemote = receipt.PushRemote
 	}
-	if err := pushCheckedRun(ctx, g, opts, report, pushRemote, sourceSHA, targetName); err != nil {
+	if err := finishRemoteWrite(ctx, g, opts, report, pushRemote, sourceSHA, targetName); err != nil {
 		return report, err
 	}
 	if report.Receipt != nil {
@@ -293,6 +313,38 @@ func runChecked(ctx context.Context, exec *gitcmd.Executor, opts RunOptions, che
 		return report, err
 	}
 	return finishRunReclaim(ctx, exec, g, root, common, targetName, report, opts.NoFetch)
+}
+
+func finishRemoteWrite(ctx context.Context, g gitRepo, opts RunOptions, report *RunReport, pushRemote, sourceSHA, targetName string) error {
+	if opts.PushDeadline.IsZero() {
+		return pushCheckedRun(ctx, g, opts, report, pushRemote, sourceSHA, targetName)
+	}
+	writeCtx, cancel := context.WithDeadline(ctx, opts.PushDeadline)
+	defer cancel()
+	if err := writeCtx.Err(); err != nil {
+		return fmt.Errorf("before the target push: %w", err)
+	}
+	err := pushCheckedRun(writeCtx, g, opts, report, pushRemote, sourceSHA, targetName)
+	if err == nil || !errors.Is(writeCtx.Err(), context.DeadlineExceeded) {
+		return err
+	}
+
+	return confirmTimedOutPush(ctx, g, pushRemote, sourceSHA, targetName, err)
+}
+
+// Git may have sent the update before its deadline. Keep the durable intent
+// and only report success when the actual endpoint proves it.
+func confirmTimedOutPush(ctx context.Context, g gitRepo, endpoint, sourceSHA, targetName string, pushErr error) error {
+	observeCtx, stop := context.WithTimeout(ctx, 5*time.Second)
+	defer stop()
+	observed, observeErr := exactRemoteSHA(observeCtx, g, endpoint, "refs/heads/"+targetName)
+	if observeErr == nil && observed == sourceSHA {
+		return nil
+	}
+	if observeErr != nil {
+		return fmt.Errorf("target push outcome unconfirmed after deadline: %w", errors.Join(pushErr, observeErr))
+	}
+	return fmt.Errorf("target push outcome unconfirmed after deadline (remote observed %s): %w", observed, pushErr)
 }
 
 func revalidateRunPair(ctx context.Context, g gitRepo, opts RunOptions, check *CheckReport) (sourceSHA, targetSHA, targetName string, err error) {

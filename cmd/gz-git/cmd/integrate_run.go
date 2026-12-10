@@ -26,6 +26,7 @@ var (
 	integrateRunSource           string
 	integrateRunRecord           string
 	integrateRunOwner            string
+	integrateRunPushDeadline     string
 	integrateRunJSON             bool
 )
 
@@ -99,6 +100,12 @@ before the target push". Past that boundary a signal is ignored and the push,
 local fast-forward and reclaim finish; only the first signal is handled, so a
 second one terminates gz-git at once.
 
+For a pinned integration with a durable execution record, --push-deadline
+bounds preparation and the remote push. If a push times out, the recorded
+intent remains available for recovery. The endpoint must confirm the candidate
+SHA before a timed-out push can be reported successful. Recovery and local
+reclaim may take additional time.
+
 Engine: gz-git-integrate (Go)
 
 Exit Codes:
@@ -123,6 +130,7 @@ func init() {
 	integrateRunCmd.Flags().StringVar(&integrateRunSource, "source", "", "full commit SHA of the source to land; supplied together with --record and --owner, or not at all")
 	integrateRunCmd.Flags().StringVar(&integrateRunRecord, "record", "", "durable-evidence record: <id>@<generation>")
 	integrateRunCmd.Flags().StringVar(&integrateRunOwner, "owner", "", "execution owner: <actor>/<host>/<kind>")
+	integrateRunCmd.Flags().StringVar(&integrateRunPushDeadline, "push-deadline", "", "RFC3339 deadline for the pinned integration write; requires --source, --record, --owner and a pinned --target")
 	integrateRunCmd.Flags().BoolVar(&integrateRunJSON, "json", false, "print the machine JSON protocol document instead of the human report")
 }
 
@@ -190,7 +198,8 @@ func runIntegrateRun(cmd *cobra.Command, args []string) error {
 			ExpectSource:     runArgs.ExpectSource,
 			ExpectTarget:     runArgs.ExpectTarget,
 		},
-		Execution: executionContext,
+		Execution:    executionContext,
+		PushDeadline: runArgs.PushDeadline,
 	})
 	exit := integrate.RunExitCode(report, err)
 	if err == nil && report != nil && report.Integrated && report.Reclaim.Incomplete() {
