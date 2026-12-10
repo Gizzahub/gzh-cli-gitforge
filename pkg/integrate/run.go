@@ -214,6 +214,13 @@ func unconfirmedIntegrationTargetError(name string) error {
 // It deliberately revalidates the checked source and target before
 // any push or reclaim action.
 func runChecked(ctx context.Context, exec *gitcmd.Executor, opts RunOptions, check *CheckReport) (*RunReport, error) {
+	return runCheckedWithPush(ctx, exec, opts, check, pushCheckedRun)
+}
+
+// checkedPush sends the conditional write after the run has stored its intent.
+type checkedPush func(context.Context, gitRepo, RunOptions, *RunReport, string, string, string) error
+
+func runCheckedWithPush(ctx context.Context, exec *gitcmd.Executor, opts RunOptions, check *CheckReport, push checkedPush) (*RunReport, error) {
 	if exec == nil {
 		return nil, fmt.Errorf("git executor is nil")
 	}
@@ -294,7 +301,10 @@ func runChecked(ctx context.Context, exec *gitcmd.Executor, opts RunOptions, che
 		report.Receipt = receipt
 		pushRemote = receipt.PushRemote
 	}
-	if err := finishRemoteWrite(ctx, g, opts, report, pushRemote, sourceSHA, targetName); err != nil {
+	send := func(writeCtx context.Context) error {
+		return push(writeCtx, g, opts, report, pushRemote, sourceSHA, targetName)
+	}
+	if err := finishRemoteWrite(ctx, g, opts.PushDeadline, pushRemote, sourceSHA, targetName, send); err != nil {
 		return report, err
 	}
 	if report.Receipt != nil {
@@ -315,17 +325,18 @@ func runChecked(ctx context.Context, exec *gitcmd.Executor, opts RunOptions, che
 	return finishRunReclaim(ctx, exec, g, root, common, targetName, report, opts.NoFetch)
 }
 
-func finishRemoteWrite(ctx context.Context, g gitRepo, opts RunOptions, report *RunReport, pushRemote, sourceSHA, targetName string) error {
-	if opts.PushDeadline.IsZero() {
-		return pushCheckedRun(ctx, g, opts, report, pushRemote, sourceSHA, targetName)
+func finishRemoteWrite(ctx context.Context, g gitRepo, deadline time.Time, pushRemote, sourceSHA, targetName string, send func(context.Context) error) error {
+	if deadline.IsZero() {
+		return send(ctx)
 	}
-	writeCtx, cancel := context.WithDeadline(ctx, opts.PushDeadline)
+	writeCtx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
 	if err := writeCtx.Err(); err != nil {
 		return fmt.Errorf("before the target push: %w", err)
 	}
-	err := pushCheckedRun(writeCtx, g, opts, report, pushRemote, sourceSHA, targetName)
-	if err == nil || !errors.Is(writeCtx.Err(), context.DeadlineExceeded) {
+	err := send(writeCtx)
+	timedOut := errors.Is(err, context.DeadlineExceeded) || errors.Is(writeCtx.Err(), context.DeadlineExceeded)
+	if err == nil || !timedOut {
 		return err
 	}
 
