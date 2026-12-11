@@ -59,6 +59,7 @@ func beginRunEvidence(ctx context.Context, exec *gitcmd.Executor, g gitRepo, com
 		TargetBeforeSHA:     check.Plan.TargetSHA,
 		Remote:              check.Plan.Remote,
 		PushRemote:          pushRemote,
+		DeferRemoteReclaim:  opts.DeferRemoteReclaim,
 		Phase:               evidencePhaseIntent,
 		Provenance:          runProvenance(ctx, g, check),
 	}

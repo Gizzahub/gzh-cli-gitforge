@@ -22,10 +22,11 @@ type ReclaimResult struct {
 	Failed  []string
 	// Structured removal facts mirrored from Done, consumed by the durable
 	// receipt so cleanup retry never parses prose.
-	RemovedWorktree     bool
-	RemovedLocalBranch  bool
-	RemovedRemoteBranch bool
-	GitProof            *GitReclaimProof
+	RemovedWorktree      bool
+	RemovedLocalBranch   bool
+	RemovedRemoteBranch  bool
+	RemoteBranchRetained bool
+	GitProof             *GitReclaimProof
 }
 
 // Incomplete reports a successful integrate whose reclaim did not finish.
@@ -107,6 +108,9 @@ func reclaimAfter(ctx context.Context, exec *gitcmd.Executor, g gitRepo, opts re
 		return out
 	}
 
+	if opts.Receipt != nil && opts.Receipt.DeferRemoteReclaim {
+		return out
+	}
 	if !reclaimRemoteBranch(ctx, sg, opts, &out) {
 		return out
 	}

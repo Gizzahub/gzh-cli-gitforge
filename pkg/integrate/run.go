@@ -25,6 +25,8 @@ type RunOptions struct {
 	// PushDeadline bounds a pinned integration up to its remote write.
 	// Recovery and local reclaim may continue after this deadline.
 	PushDeadline time.Time
+	// DeferRemoteReclaim keeps the published task ref for consumers of this SHA.
+	DeferRemoteReclaim bool
 }
 
 // RunReport is the result of integrate run.
@@ -70,6 +72,9 @@ func interruptedBeforePush(ctx context.Context, err error) error {
 // Run fast-forwards the target and reclaims the task branch.
 // Reclaim only matches declared taskPattern. No pattern → reclaim nothing.
 func Run(ctx context.Context, exec *gitcmd.Executor, opts RunOptions) (*RunReport, error) {
+	if opts.DeferRemoteReclaim && (opts.Execution == nil || opts.ExpectTarget == "" || opts.NoFetch || opts.Release || opts.ReleaseCandidate || opts.Hotfix || opts.DirectToDefault) {
+		return nil, fmt.Errorf("deferred remote reclaim requires a pinned integration target, live remote verification, and a durable execution record")
+	}
 	if !opts.PushDeadline.IsZero() {
 		if opts.Execution == nil || opts.ExpectTarget == "" || opts.Release || opts.ReleaseCandidate || opts.Hotfix || opts.DirectToDefault {
 			return nil, fmt.Errorf("push deadline requires a pinned integration with a durable execution record")
@@ -699,6 +704,10 @@ func finishRunReclaim(ctx context.Context, exec *gitcmd.Executor, g gitRepo, roo
 		if err := recordEvidenceReclaim(ctx, common, report.Receipt, report.Reclaim); err != nil {
 			return report, err
 		}
+	}
+	if report.Reclaim.RemoteBranchRetained && !report.Reclaim.Incomplete() {
+		report.Printed = append(report.Printed, "RECLAIM deferred: remote task branch retained at the integrated commit")
+		return report, ErrRemoteReclaimDeferred
 	}
 	return report, nil
 }

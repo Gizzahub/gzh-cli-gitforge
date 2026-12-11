@@ -25,21 +25,22 @@ type RunProtocol struct {
 	// target at the push endpoint after the push.
 	ReleaseTargetHead string `json:"release_target_head,omitempty"`
 	// Landing is "hotfix" for a --hotfix landing and omitted for any other.
-	Landing             string           `json:"landing,omitempty"`
-	ExecutionID         string           `json:"execution_id"`
-	Generation          string           `json:"generation"`
-	Owner               *OwnerIdentity   `json:"owner,omitempty"`
-	TaskSHA             string           `json:"task_sha"`
-	TargetRef           string           `json:"target_ref"`
-	SourcePushed        bool             `json:"source_pushed"`
-	ReceiptPhase        string           `json:"receipt_phase"`
-	WorktreeRemoved     bool             `json:"worktree_removed"`
-	LocalBranchRemoved  bool             `json:"local_branch_removed"`
-	RemoteBranchRemoved bool             `json:"remote_branch_removed"`
-	ReclaimSkipped      string           `json:"reclaim_skipped"`
-	ReclaimDone         []string         `json:"reclaim_done"`
-	ReclaimFailed       []string         `json:"reclaim_failed"`
-	GitReclaim          *GitReclaimProof `json:"git_reclaim,omitempty"`
+	Landing              string           `json:"landing,omitempty"`
+	ExecutionID          string           `json:"execution_id"`
+	Generation           string           `json:"generation"`
+	Owner                *OwnerIdentity   `json:"owner,omitempty"`
+	TaskSHA              string           `json:"task_sha"`
+	TargetRef            string           `json:"target_ref"`
+	SourcePushed         bool             `json:"source_pushed"`
+	ReceiptPhase         string           `json:"receipt_phase"`
+	WorktreeRemoved      bool             `json:"worktree_removed"`
+	LocalBranchRemoved   bool             `json:"local_branch_removed"`
+	RemoteBranchRemoved  bool             `json:"remote_branch_removed"`
+	RemoteBranchRetained bool             `json:"remote_branch_retained,omitempty"`
+	ReclaimSkipped       string           `json:"reclaim_skipped"`
+	ReclaimDone          []string         `json:"reclaim_done"`
+	ReclaimFailed        []string         `json:"reclaim_failed"`
+	GitReclaim           *GitReclaimProof `json:"git_reclaim,omitempty"`
 	// ResourceWaitDurationMS, ValidationDurationMS, PlanDurationMS and
 	// PreparationDurationMS are retained in schema_version 1 and always 0:
 	// gz-git no longer waits for a host slot or runs a readiness runner,
@@ -70,6 +71,7 @@ func BuildRunProtocol(report *RunReport, err error, exitCode int) *RunProtocol {
 		p.ReclaimDone = report.Reclaim.Done
 		p.ReclaimFailed = report.Reclaim.Failed
 		p.GitReclaim = report.Reclaim.GitProof
+		p.RemoteBranchRetained = report.Reclaim.RemoteBranchRetained
 		p.IntegrationDurationMS = int(report.IntegrationDuration.Milliseconds())
 		if report.Check != nil {
 			p.TargetRef = "refs/heads/" + targetBranchName(report.Check.Plan.Target, report.Check.Plan.Remote)

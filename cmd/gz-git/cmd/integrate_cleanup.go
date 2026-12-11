@@ -16,8 +16,9 @@ import (
 )
 
 var (
-	integrateCleanupRecord string
-	integrateCleanupJSON   bool
+	integrateCleanupRecord                string
+	integrateCleanupJSON                  bool
+	integrateCleanupReclaimDeferredRemote bool
 )
 
 var integrateCleanupCmd = &cobra.Command{
@@ -43,6 +44,8 @@ Cleanup requires a schema v2 durable receipt with captured push endpoint and
 branch protections. Legacy v1 receipts are inspection-only and are not migrated.
 Completion requires fresh worktree/local/remote absence checks. Resources that
 reappear after a completed execution are preserved rather than deleted again.
+An execution that deferred remote reclamation requires --reclaim-deferred-remote
+before cleanup deletes its retained remote ref.
 
 Cleanup JSON (--json, schema_version 1, snake_case): execution_id,
 generation, owner{actor,host,kind}, task_sha, target_ref, source_pushed,
@@ -64,6 +67,7 @@ func init() {
 	integrateCmd.AddCommand(integrateCleanupCmd)
 	integrateCleanupCmd.Flags().StringVar(&integrateCleanupRecord, "record", "", "durable-evidence record of the run to finish reclaiming: <id>@<generation> (required)")
 	integrateCleanupCmd.Flags().BoolVar(&integrateCleanupJSON, "json", false, "print the machine JSON protocol document instead of the human report")
+	integrateCleanupCmd.Flags().BoolVar(&integrateCleanupReclaimDeferredRemote, "reclaim-deferred-remote", false, "allow the exact leased deletion of a remote ref retained by a deferred integration")
 }
 
 func runIntegrateCleanup(cmd *cobra.Command, args []string) error {
@@ -80,9 +84,10 @@ func runIntegrateCleanup(cmd *cobra.Command, args []string) error {
 		return cliutil.NewExitError(2, err)
 	}
 	report, err := integrate.CleanupRetry(ctx, gitcmd.NewExecutor(), integrate.CleanupOptions{
-		RepoPath:    dir,
-		ExecutionID: executionID,
-		Generation:  generation,
+		RepoPath:              dir,
+		ExecutionID:           executionID,
+		Generation:            generation,
+		ReclaimDeferredRemote: integrateCleanupReclaimDeferredRemote,
 	})
 	exit := integrate.CleanupExitCode(err)
 	if !quiet {

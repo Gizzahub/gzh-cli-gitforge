@@ -72,9 +72,10 @@ type reclaimAction struct {
 }
 
 type reclaimAfterInventory struct {
-	WorktreeAbsent     bool `json:"worktree_absent"`
-	LocalBranchAbsent  bool `json:"local_branch_absent"`
-	RemoteBranchAbsent bool `json:"remote_branch_absent"`
+	WorktreeAbsent       bool `json:"worktree_absent"`
+	LocalBranchAbsent    bool `json:"local_branch_absent"`
+	RemoteBranchAbsent   bool `json:"remote_branch_absent"`
+	RemoteBranchRetained bool `json:"remote_branch_retained,omitempty"`
 }
 
 func captureGitReclaimProof(ctx context.Context, g gitRepo, opts reclaimOpts, taskWT, mainWT string, trees []listedWorktree) (*GitReclaimProof, error) {
@@ -274,20 +275,24 @@ func refuseTaskSiblingLease(common, taskWT string) error {
 
 func finishGitReclaimProof(ctx context.Context, g gitRepo, opts reclaimOpts, out *ReclaimResult) {
 	p := out.GitProof
-	p.After, out.Failed = verifyReclaimAbsence(ctx, g, p.TaskWorktree, opts.Branch, p.ObservedTarget.PushEndpoint, out.Failed)
+	retainedSHA := ""
+	if opts.Receipt.DeferRemoteReclaim {
+		retainedSHA = opts.TaskSHA
+	}
+	p.After, out.Failed = verifyReclaimState(ctx, g, p.TaskWorktree, opts.Branch, p.ObservedTarget.PushEndpoint, retainedSHA, out.Failed)
 	out.RemovedWorktree = p.After.WorktreeAbsent
 	out.RemovedLocalBranch = p.After.LocalBranchAbsent
 	out.RemovedRemoteBranch = p.After.RemoteBranchAbsent
-	if out.Incomplete() {
+	out.RemoteBranchRetained = p.After.RemoteBranchRetained
+	if out.Incomplete() || out.RemoteBranchRetained {
 		p.Action.ExitCode = 3
 	}
 	p.Action.Done = append([]string(nil), out.Done...)
 	p.Action.Failed = append([]string(nil), out.Failed...)
 }
 
-// verifyReclaimAbsence is shared by normal reclaim and cleanup retry. A
-// successful removal command is never a substitute for these live queries.
-func verifyReclaimAbsence(ctx context.Context, g gitRepo, worktree, branch, endpoint string, failures []string) (after reclaimAfterInventory, updatedFailures []string) {
+// verifyReclaimState proves local removal and the expected remote ref state.
+func verifyReclaimState(ctx context.Context, g gitRepo, worktree, branch, endpoint, retainedSHA string, failures []string) (after reclaimAfterInventory, updatedFailures []string) {
 	trees, err := g.listWorktrees(ctx)
 	if err != nil {
 		failures = append(failures, "verify worktree absence: "+err.Error())
@@ -309,14 +314,27 @@ func verifyReclaimAbsence(ctx context.Context, g gitRepo, worktree, branch, endp
 	} else {
 		after.LocalBranchAbsent = !containsExactRef(refs, "refs/heads/"+branch)
 	}
-	_, present, err := lsRemoteHead(ctx, g, endpoint, branch)
+	remoteSHA, present, err := lsRemoteHead(ctx, g, endpoint, branch)
 	if err != nil {
-		failures = append(failures, "verify remote ref absence: "+err.Error())
+		if retainedSHA == "" {
+			failures = append(failures, "verify remote ref absence: "+err.Error())
+		} else {
+			failures = append(failures, "verify retained remote ref: "+err.Error())
+		}
 	} else {
 		after.RemoteBranchAbsent = !present
+		after.RemoteBranchRetained = retainedSHA != "" && present && remoteSHA == retainedSHA
 	}
-	if !after.WorktreeAbsent || !after.LocalBranchAbsent || !after.RemoteBranchAbsent {
-		failures = append(failures, "reclaim resources remain or absence is unproven")
+	remoteVerified := after.RemoteBranchAbsent
+	if retainedSHA != "" {
+		remoteVerified = after.RemoteBranchRetained
+	}
+	if !after.WorktreeAbsent || !after.LocalBranchAbsent || !remoteVerified {
+		if retainedSHA == "" {
+			failures = append(failures, "reclaim resources remain or absence is unproven")
+		} else {
+			failures = append(failures, "local reclaim or exact remote retention is unproven")
+		}
 	}
 	return after, failures
 }

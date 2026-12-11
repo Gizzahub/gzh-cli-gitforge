@@ -21,6 +21,9 @@ const (
 	RunExitSourceMismatch    = 4
 )
 
+// ErrRemoteReclaimDeferred reports a landed commit whose remote task ref is held.
+var ErrRemoteReclaimDeferred = errors.New("remote task branch reclaim deferred")
+
 // RunExitCode classifies one integrate run outcome into the exit code the
 // `gz-git integrate run` command would answer with. Every caller of the
 // engine -- the CLI command and the in-process engine adapter behind the run

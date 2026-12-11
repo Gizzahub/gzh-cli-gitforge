@@ -16,18 +16,19 @@ import (
 )
 
 var (
-	integrateRunTarget           string
-	integrateRunDirectToDefault  bool
-	integrateRunRelease          bool
-	integrateRunReleaseCandidate bool
-	integrateRunHotfix           bool
-	integrateRunControllerConfig string
-	integrateRunNoFetch          bool
-	integrateRunSource           string
-	integrateRunRecord           string
-	integrateRunOwner            string
-	integrateRunPushDeadline     string
-	integrateRunJSON             bool
+	integrateRunTarget             string
+	integrateRunDirectToDefault    bool
+	integrateRunRelease            bool
+	integrateRunReleaseCandidate   bool
+	integrateRunHotfix             bool
+	integrateRunControllerConfig   string
+	integrateRunNoFetch            bool
+	integrateRunSource             string
+	integrateRunRecord             string
+	integrateRunOwner              string
+	integrateRunPushDeadline       string
+	integrateRunDeferRemoteReclaim bool
+	integrateRunJSON               bool
 )
 
 var integrateRunCmd = &cobra.Command{
@@ -131,6 +132,7 @@ func init() {
 	integrateRunCmd.Flags().StringVar(&integrateRunRecord, "record", "", "durable-evidence record: <id>@<generation>")
 	integrateRunCmd.Flags().StringVar(&integrateRunOwner, "owner", "", "execution owner: <actor>/<host>/<kind>")
 	integrateRunCmd.Flags().StringVar(&integrateRunPushDeadline, "push-deadline", "", "RFC3339 deadline for the pinned integration write; requires --source, --record, --owner and a pinned --target")
+	integrateRunCmd.Flags().BoolVar(&integrateRunDeferRemoteReclaim, "defer-remote-reclaim", false, "retain the exact remote task ref after a pinned integration; requires a durable execution record")
 	integrateRunCmd.Flags().BoolVar(&integrateRunJSON, "json", false, "print the machine JSON protocol document instead of the human report")
 }
 
@@ -198,8 +200,9 @@ func runIntegrateRun(cmd *cobra.Command, args []string) error {
 			ExpectSource:     runArgs.ExpectSource,
 			ExpectTarget:     runArgs.ExpectTarget,
 		},
-		Execution:    executionContext,
-		PushDeadline: runArgs.PushDeadline,
+		Execution:          executionContext,
+		PushDeadline:       runArgs.PushDeadline,
+		DeferRemoteReclaim: integrateRunDeferRemoteReclaim,
 	})
 	exit := integrate.RunExitCode(report, err)
 	if err == nil && report != nil && report.Integrated && report.Reclaim.Incomplete() {

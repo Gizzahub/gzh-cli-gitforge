@@ -61,8 +61,9 @@ type CleanupOptions struct {
 	// RepoPath is any directory of the repository the receipt belongs to.
 	RepoPath string
 	// ExecutionID and Generation must match the receipt exactly.
-	ExecutionID string
-	Generation  string
+	ExecutionID           string
+	Generation            string
+	ReclaimDeferredRemote bool
 }
 
 // CleanupReport is the cleanup result. Complete is true only when every
@@ -117,6 +118,10 @@ func CleanupRetry(ctx context.Context, exec *gitcmd.Executor, opts CleanupOption
 	presence, err := run.validateResiduals(ctx)
 	if err != nil {
 		return nil, err
+	}
+	if presence.remoteBranch && run.report.Receipt.DeferRemoteReclaim && !opts.ReclaimDeferredRemote {
+		run.report.ResidualsPreserved = residualNames(run.report.Receipt, presence.worktree, presence.localBranch, presence.remoteBranch)
+		return run.report, ErrRemoteReclaimDeferred
 	}
 	if run.report.Receipt.Phase == evidencePhaseComplete && (presence.worktree || presence.localBranch || presence.remoteBranch) {
 		return run.report, fmt.Errorf("%w: completed execution resources reappeared; refusing to delete them", ErrCleanupGuard)
@@ -380,7 +385,7 @@ func (r *cleanupRun) removeResiduals(ctx context.Context, presence residualPrese
 // anything left is a durable partial naming the preserved residuals.
 func (r *cleanupRun) finish(ctx context.Context, presence residualPresence) (*CleanupReport, error) {
 	receipt := r.report.Receipt
-	after, failures := verifyReclaimAbsence(ctx, r.g, receipt.TaskWorktree, receipt.TaskBranch, r.endpoint, nil)
+	after, failures := verifyReclaimState(ctx, r.g, receipt.TaskWorktree, receipt.TaskBranch, r.endpoint, "", nil)
 	if len(failures) != 0 {
 		r.report.ResidualsPreserved = residualNames(receipt, !after.WorktreeAbsent, !after.LocalBranchAbsent, !after.RemoteBranchAbsent)
 		return r.report, fmt.Errorf("%w: %s", ErrCleanupPartial, strings.Join(failures, "; "))

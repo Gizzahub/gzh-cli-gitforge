@@ -283,6 +283,7 @@ type Receipt struct {
 	WorktreeRemoved     bool                `json:"worktree_removed"`
 	LocalBranchRemoved  bool                `json:"local_branch_removed"`
 	RemoteBranchRemoved bool                `json:"remote_branch_removed"`
+	DeferRemoteReclaim  bool                `json:"defer_remote_reclaim,omitempty"`
 	Phase               string              `json:"phase"`
 	Revision            int                 `json:"revision"`
 	Claim               evidenceClaim       `json:"claim"`
@@ -545,6 +546,9 @@ func (r *Receipt) identityConflicts(candidate *Receipt) []string {
 	}
 	if r.Remote != candidate.Remote {
 		conflicts = append(conflicts, "remote")
+	}
+	if r.DeferRemoteReclaim != candidate.DeferRemoteReclaim {
+		conflicts = append(conflicts, "defer_remote_reclaim")
 	}
 	if r.PushRemote != candidate.PushRemote {
 		conflicts = append(conflicts, "push_remote")
