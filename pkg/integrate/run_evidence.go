@@ -124,15 +124,14 @@ func markEvidencePushed(ctx context.Context, common string, receipt *Receipt) er
 	return writeReceipt(ctx, common, receipt)
 }
 
-// recordEvidenceReclaim writes the reclaim results. The receipt completes
-// only when all three removals are actually proven — removed now or already
-// gone; any skip stays explicitly incomplete at phase=pushed, leaving the
-// durable flags for cleanup retry to reconcile from absence probes.
+// recordEvidenceReclaim writes the reclaim results. Ordinary runs complete
+// after proving all three removals. Deferred runs leave final reconciliation
+// to cleanup, even if another writer already removed the remote ref.
 func recordEvidenceReclaim(ctx context.Context, common string, receipt *Receipt, res ReclaimResult) error {
 	receipt.WorktreeRemoved = res.RemovedWorktree
 	receipt.LocalBranchRemoved = res.RemovedLocalBranch
 	receipt.RemoteBranchRemoved = res.RemovedRemoteBranch
-	if res.RemovedWorktree && res.RemovedLocalBranch && res.RemovedRemoteBranch {
+	if !receipt.DeferRemoteReclaim && res.RemovedWorktree && res.RemovedLocalBranch && res.RemovedRemoteBranch {
 		receipt.Phase = evidencePhaseComplete
 	} else {
 		// The phase must track the actual flags in both directions: a

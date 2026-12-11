@@ -74,3 +74,23 @@ func TestDeferredRemoteReclaimIntentCannotChangeOnResume(t *testing.T) {
 	}
 	f.assertResidualsIntact(t, resolvePath(t, f.fx.Worktree))
 }
+
+func TestDeferredRunLeavesUnexpectedRemoteAbsenceForCleanup(t *testing.T) {
+	f := newCleanupRetryFX(t, "@true")
+	f.seedReceipt(t, evidencePhasePushed, resolvePath(t, f.fx.Worktree))
+	f.amendReceiptRaw(t, func(r *Receipt) { r.DeferRemoteReclaim = true })
+
+	receipt := f.receipt(t)
+	err := recordEvidenceReclaim(context.Background(), f.common, receipt, ReclaimResult{
+		Failed:              []string{"exact remote retention is unproven"},
+		RemovedWorktree:     true,
+		RemovedLocalBranch:  true,
+		RemovedRemoteBranch: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored := f.receipt(t); stored.Phase != evidencePhasePushed || !stored.RemoteBranchRemoved {
+		t.Fatalf("expected remote absence to be recorded with cleanup still pending: %+v", stored)
+	}
+}
