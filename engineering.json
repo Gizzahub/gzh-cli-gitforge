@@ -1,0 +1,43 @@
+{
+  "schema_version": 2,
+  "contract": {
+    "repository": "engineering-definer",
+    "revision": "32009c92d21074b50359f728402aab7d38b1b34f"
+  },
+  "modules": [
+    "applications",
+    "go"
+  ],
+  "components": [
+    {
+      "id": "gz-git",
+      "type": "cli",
+      "languages": [
+        "go"
+      ]
+    },
+    {
+      "id": "gzh-cli-gitforge",
+      "type": "library",
+      "languages": [
+        "go"
+      ]
+    }
+  ],
+  "verification": {
+    "go": {
+      "build": {
+        "command": "make build"
+      },
+      "static": {
+        "command": "make lint"
+      },
+      "structure": {
+        "command": "go list -deps ./..."
+      },
+      "test": {
+        "command": "make test"
+      }
+    }
+  }
+}
