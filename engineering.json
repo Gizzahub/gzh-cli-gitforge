@@ -2,7 +2,7 @@
   "schema_version": 2,
   "contract": {
     "repository": "engineering-definer",
-    "revision": "64a4da3660154552502cfc3eba020145253671bd"
+    "revision": "e550ae5d348db437682be8cad98f42c2ee9fcc89"
   },
   "modules": [
     "applications",
