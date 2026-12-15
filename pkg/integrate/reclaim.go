@@ -148,6 +148,14 @@ func reclaimPatternGuardReason(opts reclaimOpts) string {
 }
 
 func releaseAndRemoveTask(ctx context.Context, g gitRepo, stand, taskWT string, out *ReclaimResult) bool {
+	if taskWT != "" {
+		release, err := lockCIReclaim(taskWT)
+		if err != nil {
+			out.Failed = append(out.Failed, "lock CI worktree for reclaim: "+err.Error())
+			return false
+		}
+		defer release()
+	}
 	if taskWT != "" && out.GitProof == nil {
 		if err := ReleasePersistedSiblings(ctx, stand, taskWT); err != nil {
 			out.Failed = append(out.Failed, "release provisioned siblings: "+err.Error())
