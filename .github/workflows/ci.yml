@@ -61,15 +61,11 @@ jobs:
       shell: bash
       working-directory: ${{ runner.temp }}
       run: |
-        dva_archive=dva_linux_amd64.tar.gz
-        dva_sha=d26fa2511edbfbd3a67c88f33e6180ab29fff5d8b8cf9e7e857d73d4f7d35f66
-        curl --fail --silent --show-error --location --retry 3 --output "$dva_archive" \
-          "https://github.com/ScriptonBasestar/dva/releases/download/v0.4.4/$dva_archive"
-        printf '%s  %s\n' "$dva_sha" "$dva_archive" | sha256sum -c
-        mkdir dva-bin
-        tar -xzf "$dva_archive" -C dva-bin dva
-        test -x dva-bin/dva
-        printf '%s\n' "$PWD/dva-bin" >> "$GITHUB_PATH"
+        export GOBIN="$RUNNER_TEMP/dva-bin"
+        mkdir -p "$GOBIN"
+        go install github.com/ScriptonBasestar/dva/cmd/dva@71c37c57a7b975014670211fa059aa93e0b3aba5
+        test -x "$GOBIN/dva"
+        printf '%s\n' "$GOBIN" >> "$GITHUB_PATH"
 
     - name: Run canonical quality gate
       env:
