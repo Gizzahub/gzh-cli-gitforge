@@ -55,6 +55,7 @@ ci:
     steps:
       - uses: integrate-gate
   full:
+    admission: {mode: when-policy-configured, class: heavy, priority: background, wait_timeout: 5m}
     description: Run the canonical 60-minute full profile with cleanup and TERM headroom.
     timeout: 65m
     max_parallel: 1
