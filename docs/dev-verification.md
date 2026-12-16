@@ -1,7 +1,17 @@
-# 반복 개발 검사
+# DVA CI 진입점
 
-`DVA_BASE=origin/develop dva ci dev`는 기존 영향 선택기로 변경 패키지와 역방향 테스트
-의존성을 고른 뒤 CLI build와 선택 패키지 vet을 실행한다. 기준 ref는 명시해야 한다.
+이 저장소는 DVA의 표준 CI 계약을 사용한다. 네 개 필수 진입점의 의미와
+기계 판독 증거는 [DVA 표준 CI 계약](https://github.com/ScriptonBasestar/dva/blob/71c37c57a7b975014670211fa059aa93e0b3aba5/docs/ci-standard.md)을
+따르고, 이 문서는 저장소별 검사 선택만 설명한다. 이 저장소의 `dva.yml`은 표준 계약을 해석하는 데 필요한 DVA 0.5.3 이상을 선언한다.
+
+- `DVA_BASE=origin/develop dva ci dev`는 기존 영향 선택기로 변경 패키지를 골라 build와 vet을
+  실행한다. 테스트는 실행하지 않으며 기준 ref를 명시해야 한다.
+- `DVA_BASE=origin/develop dva ci commit`은 기존 영향 선택기로 포맷, lint, security와 선택된
+  테스트를 실행한다.
+- `dva ci integrate`는 품질 workflow 위임 검사를 먼저 수행한 뒤 기존 전체 통합 gate인
+  정식 전체 품질 검사를 실행한다.
+- `dva ci full`은 정식 전체 품질 검사를 실행한다.
+
 시간 예산은 초기 정책값이며 측정한 성능 보장은 아니다.
 
 선택기는 커밋된 변경, staged, unstaged, untracked 입력을 포함한다. 삭제·이름 변경,
@@ -13,9 +23,16 @@
 영향 테스트를 실행하고 `make verify-affected`는 테스트만 실행한다.
 개발 검사는 소스를 포맷하거나 도구를 설치하지 않는다. 필요한 도구·의존성은 검사 전에 준비한다.
 
-`dev` 성공은 `commit`이나 `full` 성공을 대신하지 않는다. 기존 커밋 전 보안·린트 검사와
-통합 전 `make verify-full` 계약은 그대로 적용한다. CI 실행 ID·시간·선택 범위를 근거로
-남기며, 비교 측정 전에는 속도 개선 수치를 주장하지 않는다.
+`dev` 성공은 `commit`, `integrate` 또는 `full` 성공을 대신하지 않는다. `integrate`와 `full`은
+각각 위에 설명한 전체 gate를 실행하며, CI 실행 ID·시간·선택 범위를 근거로 남긴다.
+
+`dva ci context`는 선택형 로컬 프로필이다. `dva manifest --json` 결과를
+`ce validate context --dva-manifest - --strict --json`에 전달해 DVA 설정과 CE context의
+일치 여부를 검사한다. 이 프로필은 DVA와 CE가 모두 설치된 호스트에서만 실행하며, 어느
+도구라도 없거나 엄격한 검증이 실패하면 nonzero로 끝난다. 원격 GitHub workflow에는
+포함하지 않아 CE 설치를 요구하지 않는다.
+
+비교 측정 전에는 속도 개선 수치를 주장하지 않는다.
 
 ## CE parity 테스트 퇴역 — 2026-11-06
 

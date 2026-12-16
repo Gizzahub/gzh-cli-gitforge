@@ -1,4 +1,4 @@
-version: "0.1.44"
+version: "0.5.3"
 
 interaction:
   quality-check:
@@ -22,30 +22,48 @@ provision:
       run: make install-gofumpt install-goimports install-mdformat install-golangci-lint install-security-tools install-vuln-tools
 
 ci:
+  contract: standard
+  checks:
+    affected-static-dev:
+      run: 'VERIFY_BASE="${DVA_BASE:?DVA_BASE must name the configured source ref}" make verify-static'
+    affected-commit:
+      run: 'VERIFY_BASE="${DVA_BASE:?DVA_BASE must name the configured source ref}" make verify-commit'
+    canonical-full:
+      run: make verify-full
+    integrate-gate:
+      run: make quality-check-validate && make verify-full
+    validate-ce-context:
+      run: bash scripts/verify-dva-context.sh
+  dev:
+    description: Build and vet affected packages for static edit feedback; widened inputs require full verification.
+    timeout: 5m
+    max_parallel: 1
+    tool_jobs: 2
+    steps:
+      - uses: affected-static-dev
+  commit:
+    description: Run the 8-minute impact-aware commit profile within DVA's 10-minute hard ceiling.
+    timeout: 10m
+    warn_after: 5m
+    max_parallel: 1
+    steps:
+      - uses: affected-commit
+  integrate:
+    description: Validate quality workflow delegation and run the canonical full integration gate.
+    timeout: 65m
+    max_parallel: 1
+    steps:
+      - uses: integrate-gate
+  full:
+    description: Run the canonical 60-minute full profile with cleanup and TERM headroom.
+    timeout: 65m
+    max_parallel: 1
+    steps:
+      - uses: canonical-full
   profiles:
-    dev:
-      description: Build and vet affected packages for static edit feedback; widened inputs require full verification.
-      timeout: 5m
-      max_parallel: 1
-      tool_jobs: 2
-      steps:
-        - name: affected-dev
-          run: 'VERIFY_BASE="${DVA_BASE:?DVA_BASE must name the configured source ref}" make verify-static'
-          timeout: 5m
-    commit:
-      description: Run the 8-minute impact-aware commit profile within DVA's 10-minute hard ceiling.
-      timeout: 10m
-      warn_after: 5m
+    context:
+      description: Strictly verify the DVA manifest against CE context on an equipped local host.
+      timeout: 2m
       max_parallel: 1
       steps:
-        - name: affected-commit-gate
-          run: 'VERIFY_BASE="${DVA_BASE:?DVA_BASE must name the configured source ref}" make verify-commit'
-          timeout: 10m
-    full:
-      description: Run the canonical 60-minute full profile with cleanup and TERM headroom.
-      timeout: 65m
-      max_parallel: 1
-      steps:
-        - name: final-full-gate
-          run: make verify-full
-          timeout: 65m
+        - uses: validate-ce-context

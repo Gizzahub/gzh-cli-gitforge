@@ -118,12 +118,16 @@ make test       # Run all tests
 make test-coverage  # Check coverage
 ```
 
-`DVA_BASE=origin/develop dva ci commit` records the selected profile, step status, and elapsed duration
-in its existing local run receipt; `dva ci full` records the final gate the
-same way. Centralized metric collection, a shared event schema, and aggregation
-are intentionally deferred until enough profile data exists to design them.
-`DVA_BASE=origin/develop dva ci dev` runs static feedback. Use the direct Make
-entrypoints `verify-affected` and `verify-release` for affected tests and release checks.
+The required DVA standard entrypoints are `dev`, `commit`, `integrate`, and
+`full`; each records its effective checks and result in the existing local run
+receipt. The local-only optional `context` profile verifies the manifest with CE.
+Repository-specific meanings and commands are in
+[`docs/dev-verification.md`](docs/dev-verification.md); the portable contract is
+defined by [DVA's standard CI reference](https://github.com/ScriptonBasestar/dva/blob/71c37c57a7b975014670211fa059aa93e0b3aba5/docs/ci-standard.md).
+Use the direct Make entrypoints `verify-affected` and `verify-release` for
+affected tests and release checks.
+Centralized metric collection, a shared event schema, and aggregation are
+intentionally deferred until enough profile data exists to design them.
 `verify-release` first requires a passing CI push run on the `origin/master`
 commit the release builds on, read with `gh`; fetch before running it. If
 the development or commit selector widens, it exits nonzero and names
