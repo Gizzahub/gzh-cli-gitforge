@@ -106,12 +106,12 @@ for slots in 1 2 4; do
 	check "make produces merged coverage ($slots)" 1 "$([ -s "$tmpdir/budget-$slots.cov" ] && echo 1 || echo 0)"
 	check "make runs all partitions ($slots)" 3 "$(grep -c -- ' -run ' "$tmpdir/budget-args")"
 	case "$slots" in 1|2) main_workers=1 ;; 4) main_workers=2 ;; esac
-	check "make bounds main package workers ($slots)" 1 "$(grep -c -- "^test -short --cover .* -p=$main_workers " "$tmpdir/budget-args")"
+	check "make bounds main package workers ($slots)" 1 "$(awk -v workers="$main_workers" '/^test -short --cover / && !/ -run / && index($0, " -p=" workers " ") { count++ } END { print count+0 }' "$tmpdir/budget-args")"
 	check "make bounds shard package workers ($slots)" 3 "$(grep -- ' -run ' "$tmpdir/budget-args" | grep -c -- ' -p=1 ')"
 	case "$slots" in 1|2) expected_batches='1 1 1' ;; 4) expected_batches='2 1' ;; esac
 	check "make bounds shard batches ($slots)" "$expected_batches" "$(printf '%s\n' "$out" | sed -n 's/^go-test-shards: waiting for batch of //p' | xargs)"
 	if [ "$slots" -eq 1 ]; then
-		check "one slot runs main before shard discovery" 1 "$(awk '/^test -short --cover / { main=NR } /^test -list / { list=NR } END { print (main > 0 && list > main) ? 1 : 0 }' "$tmpdir/budget-args")"
+		check "one slot main count, discovery count, and main-before-discovery" '1 1 1' "$(awk '/^test -short --cover / && !/ -run / { main_count++; main_line=NR } /^test -list / { list_count++; list_line=NR } END { print main_count+0, list_count+0, (main_count == 1 && list_count == 1 && main_line < list_line) ? 1 : 0 }' "$tmpdir/budget-args")"
 	fi
 done
 
