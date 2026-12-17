@@ -10,6 +10,7 @@
 #       최상위 --- PASS/FAIL/SKIP 줄이 목록과 정확히 한 번씩 일치하는지까지 확인한다.
 # INT/TERM: 기록한 샤드 PID 의 프로세스 그룹을 종료하고 130/143 으로 끝낸다.
 # 샤드 인자: 목록 인자는 go test 에 그대로 전달한다(-short, -timeout, -parallel 등). -coverprofile 은 스크립트가 붙인다.
+# GO_TEST_SHARDS_CONCURRENCY limits simultaneous shards; unset runs all partitions concurrently.
 
 set -u
 
@@ -67,6 +68,8 @@ run() {
 	local n=$1 merged=$2 pkg=$3
 	shift 3
 	case "$n" in '' | *[!0-9]* | 0) die "shards must be a positive integer: $n" ;; esac
+	local limit=${GO_TEST_SHARDS_CONCURRENCY-$n}
+	case "$limit" in '' | 0* | *[!0-9]*) die "GO_TEST_SHARDS_CONCURRENCY must be a positive integer: $limit" ;; esac
 
 	local tmp cleanup
 	tmp=$(mktemp -d "${TMPDIR:-/tmp}/gz-git-shards.XXXXXX") || die "mktemp failed"
@@ -107,23 +110,28 @@ run() {
 	[ "$(wc -l <"$tmp/union" | tr -d ' ')" -eq "$total" ] || die "shard union count mismatch"
 
 	echo "go-test-shards: $total tests of $pkg in $(wc -l <"$tmp/regexes" | tr -d ' ') shards"
-	local i=0 re
+	local i=0 re failed=0 pid idx=0 batch=0
+	wait_batch() {
+		for pid in $pids; do
+			idx=$((idx + 1))
+			if wait "$pid"; then
+				echo "go-test-shards: shard $idx ok"
+			else
+				failed=1
+				echo "go-test-shards: shard $idx FAILED" >&2
+			fi
+		done
+		pids=""
+		batch=0
+	}
 	while IFS= read -r re; do
 		i=$((i + 1))
 		go test "$@" -coverprofile="$tmp/cover.$i" -run "$re" "$pkg" >"$tmp/out.$i" 2>&1 &
 		pids="$pids $!"
+		batch=$((batch + 1))
+		if [ "$batch" -ge "$limit" ]; then wait_batch; fi
 	done <"$tmp/regexes"
-
-	local failed=0 pid idx=0
-	for pid in $pids; do
-		idx=$((idx + 1))
-		if wait "$pid"; then
-			echo "go-test-shards: shard $idx ok"
-		else
-			failed=1
-			echo "go-test-shards: shard $idx FAILED" >&2
-		fi
-	done
+	wait_batch
 	# 샤드 출력은 끝난 뒤 샤드 순서대로 한꺼번에 낸다(섞임 방지). 실패해도 전부 보인다.
 	idx=0
 	while [ "$idx" -lt "$i" ]; do

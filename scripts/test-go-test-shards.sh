@@ -46,10 +46,27 @@ mkdir "$tmpdir/bin"
 cat >"$tmpdir/bin/go" <<'FAKE'
 #!/bin/bash
 echo "$*" >>"${FAKE_ARGS_LOG:-/dev/null}"
+if [ "$1" = list ]; then
+	printf '%s\n' github.com/gizzahub/gzh-cli-gitforge/pkg/integrate github.com/gizzahub/gzh-cli-gitforge/pkg/other
+	exit 0
+fi
+if [ "$1" = tool ]; then exit 0; fi
 if [ "$1" = test ] && [ "$2" = -list ]; then
 	[ -z "${FAKE_LIST_FAIL:-}" ] || { echo boom >&2; exit 1; }
 	[ -z "${FAKE_LIST_EMPTY:-}" ] || { echo "ok  pkg 0.1s"; exit 0; }
 	printf 'TestA\nTestB\nTestC\nok  \tpkg\t0.1s\n'; exit 0
+fi
+if [ -n "${FAKE_CONCURRENCY_DIR:-}" ]; then
+	while ! mkdir "$FAKE_CONCURRENCY_DIR/lock" 2>/dev/null; do sleep 0.01; done
+	active=$(cat "$FAKE_CONCURRENCY_DIR/active"); active=$((active + 1))
+	printf '%s\n' "$active" >"$FAKE_CONCURRENCY_DIR/active"
+	max=$(cat "$FAKE_CONCURRENCY_DIR/max")
+	if [ "$active" -gt "$max" ]; then printf '%s\n' "$active" >"$FAKE_CONCURRENCY_DIR/max"; fi
+	rmdir "$FAKE_CONCURRENCY_DIR/lock"
+	sleep 0.1
+	while ! mkdir "$FAKE_CONCURRENCY_DIR/lock" 2>/dev/null; do sleep 0.01; done
+	active=$(cat "$FAKE_CONCURRENCY_DIR/active"); printf '%s\n' "$((active - 1))" >"$FAKE_CONCURRENCY_DIR/active"
+	rmdir "$FAKE_CONCURRENCY_DIR/lock"
 fi
 prof=""; run=""; verbose=0
 for a in "$@"; do case "$a" in -coverprofile=*) prof=${a#-coverprofile=} ;; -v) verbose=1 ;; esac; done
@@ -77,6 +94,41 @@ check "successful run removes shard directory" '' "$(ls -A "$tmpdir/run-tmp")"
 check "run profile written" 'mode: set
 f.go:1.1,2.2 1 1' "$(cat "$tmpdir/out.cov")"
 case "$out" in *"3 tests of ./pkg/x in 2 shards"*) check "run summary" 1 1 ;; *) check "run summary" 1 0 ;; esac
+
+mkdir "$tmpdir/concurrency"
+for limit in 1 2; do
+	printf '0\n' >"$tmpdir/concurrency/active"
+	printf '0\n' >"$tmpdir/concurrency/max"
+	GO_TEST_SHARDS_CONCURRENCY="$limit" FAKE_CONCURRENCY_DIR="$tmpdir/concurrency" PATH="$tmpdir/bin:$PATH" "$tool" run 3 "$tmpdir/bounded.cov" ./pkg/x -v >/dev/null 2>&1
+	check "bounded shards run and retain execution proof ($limit)" 0 "$?"
+	check "bounded shard concurrency ($limit)" 1 "$([ "$(cat "$tmpdir/concurrency/max")" -le "$limit" ] && echo 1 || echo 0)"
+	check "bounded run keeps coverage ($limit)" 1 "$([ -s "$tmpdir/bounded.cov" ] && echo 1 || echo 0)"
+done
+for limit in 0 invalid ''; do
+	GO_TEST_SHARDS_CONCURRENCY="$limit" PATH="$tmpdir/bin:$PATH" "$tool" run 3 "$tmpdir/invalid.cov" ./pkg/x >/dev/null 2>&1
+	check "invalid shard concurrency rejected [$limit]" 1 "$?"
+done
+
+# Exercise the actual make recipe with fake Go: the main call and all three
+# partitions keep their coverage, while the admitted budget controls -p and
+# the shard limit. One slot must run the main call before shard discovery.
+for slots in 1 2 4; do
+	printf '0\n' >"$tmpdir/concurrency/active"
+	printf '0\n' >"$tmpdir/concurrency/max"
+	: >"$tmpdir/budget-args"
+	DVA_CI_JOBS="$slots" FAKE_CONCURRENCY_DIR="$tmpdir/concurrency" FAKE_ARGS_LOG="$tmpdir/budget-args" PATH="$tmpdir/bin:$PATH" \
+		QUALITY_COVERAGE_OUT="$tmpdir/budget-$slots.cov" make --no-print-directory -C "$here/.." test-unit-quality >/dev/null 2>&1
+	check "make bounded run succeeds ($slots)" 0 "$?"
+	check "make produces merged coverage ($slots)" 1 "$([ -s "$tmpdir/budget-$slots.cov" ] && echo 1 || echo 0)"
+	check "make runs all partitions ($slots)" 3 "$(grep -c -- ' -run ' "$tmpdir/budget-args")"
+	case "$slots" in 1|2) main_workers=1 ;; 4) main_workers=2 ;; esac
+	check "make bounds main package workers ($slots)" 1 "$(grep -c -- "^test -short --cover .* -p=$main_workers " "$tmpdir/budget-args")"
+	check "make bounds shard package workers ($slots)" 3 "$(grep -- ' -run ' "$tmpdir/budget-args" | grep -c -- ' -p=1 ')"
+	check "make simultaneous processes stay within slots ($slots)" 1 "$([ "$(cat "$tmpdir/concurrency/max")" -le "$slots" ] && echo 1 || echo 0)"
+	if [ "$slots" -eq 1 ]; then
+		check "one slot runs main before shard discovery" 1 "$(awk '/^test -short --cover / { main=NR } /^test -list / { list=NR } END { print (main > 0 && list > main) ? 1 : 0 }' "$tmpdir/budget-args")"
+	fi
+done
 
 out=$(TMPDIR="$tmpdir/run-tmp" FAKE_FAIL=TestB PATH="$tmpdir/bin:$PATH" "$tool" run 2 "$tmpdir/fail.cov" ./pkg/x 2>&1); rc=$?
 check "shard failure fails" 1 "$rc"

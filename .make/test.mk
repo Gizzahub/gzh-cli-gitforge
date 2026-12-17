@@ -67,9 +67,11 @@ test-unit: ## run only unit tests (exclude integration and e2e)
 # processes keep -parallel=1 and have private TestMain state. Coverage stays in
 # the default `set` mode, so per-shard profiles merge by OR into the one profile
 # that `go tool cover -func` and QUALITY_COVERAGE_OUT consumers read. The shards
-# run concurrently with the main call, not after it: the main call alone is
-# shorter than pkg/integrate, so overlapping hides it entirely. 0 restores the
-# single-invocation behavior.
+# overlap the main call by default. DVA_CI_JOBS divides its admitted package
+# slots between that call and concurrent shards; with one slot they run in
+# sequence. The number of partitions and their coverage do not change. When
+# DVA_CI_JOBS is unset, standalone execution retains its previous concurrency.
+# 0 restores the single-invocation behavior.
 VERIFY_GO_INTEGRATE_SHARDS ?= 4
 INTEGRATE_PKG := github.com/gizzahub/gzh-cli-gitforge/pkg/integrate
 
@@ -81,17 +83,32 @@ test-unit-quality: ## run unit tests without leaving a coverage artifact in the 
 	trap 'if [ -n "$$shard_pid" ]; then kill -TERM "$$shard_pid" 2>/dev/null || true; wait "$$shard_pid" 2>/dev/null || true; fi; rm -rf "$$quality_tmp"' EXIT HUP INT TERM; \
 	coverage_out="$${QUALITY_COVERAGE_OUT:-$$quality_tmp/coverage-unit.out}"; \
 	shards="$(VERIFY_GO_INTEGRATE_SHARDS)"; \
+	main_workers="$(VERIFY_GO_PACKAGE_WORKERS)"; shard_workers="$$shards"; gomax="$(VERIFY_GO_GOMAXPROCS)"; shard_pkg_flag=""; serial=0; \
+	if [ "$${DVA_CI_JOBS+x}" = x ]; then \
+		slots="$$DVA_CI_JOBS"; \
+		case "$$slots" in ''|0*|*[!0-9]*) echo "DVA_CI_JOBS must be a positive integer: $$slots" >&2; exit 2;; esac; \
+		gomax=1; shard_pkg_flag=-p=1; \
+		if [ "$$shards" -gt 0 ]; then \
+			if [ "$$slots" -eq 1 ]; then main_workers=1; shard_workers=1; serial=1; \
+			else main_workers=$$((slots / 2)); [ "$$main_workers" -le "$(VERIFY_GO_PACKAGE_WORKERS)" ] || main_workers="$(VERIFY_GO_PACKAGE_WORKERS)"; shard_workers=$$((slots - main_workers)); fi; \
+		elif [ "$$main_workers" -gt "$$slots" ]; then main_workers="$$slots"; fi; \
+	fi; \
 	if [ "$$shards" -gt 0 ]; then exclude="$(INTEGRATE_PKG)"; main_out="$$quality_tmp/main.out"; else exclude='^$$'; main_out="$$coverage_out"; fi; \
 	echo -e "$(CYAN)Running unit tests with coverage...$(RESET)"; \
-	if [ "$$shards" -gt 0 ]; then \
-		GOWORK=off GOMAXPROCS="$(VERIFY_GO_GOMAXPROCS)" /bin/bash scripts/go-test-shards.sh run "$$shards" "$$quality_tmp/shards.out" "$(INTEGRATE_PKG)" \
-			-short --cover -timeout="$(VERIFY_GO_FULL_PACKAGE_TIMEOUT)" -parallel="$(VERIFY_GO_TEST_PARALLEL)" -v >"$$quality_tmp/shards.log" 2>&1 & \
+	if [ "$$shards" -gt 0 ] && [ "$$serial" -eq 0 ]; then \
+		GOWORK=off GOMAXPROCS="$$gomax" GO_TEST_SHARDS_CONCURRENCY="$$shard_workers" /bin/bash scripts/go-test-shards.sh run "$$shards" "$$quality_tmp/shards.out" "$(INTEGRATE_PKG)" \
+			-short --cover $$shard_pkg_flag -timeout="$(VERIFY_GO_FULL_PACKAGE_TIMEOUT)" -parallel="$(VERIFY_GO_TEST_PARALLEL)" -v >"$$quality_tmp/shards.log" 2>&1 & \
 		shard_pid=$$!; \
 	fi; \
 	main_rc=0; \
-	GOWORK=off GOMAXPROCS="$(VERIFY_GO_GOMAXPROCS)" go test -short --cover -timeout="$(VERIFY_GO_FULL_PACKAGE_TIMEOUT)" -p="$(VERIFY_GO_PACKAGE_WORKERS)" -parallel="$(VERIFY_GO_TEST_PARALLEL)" -v -coverprofile="$$main_out" \
+	GOWORK=off GOMAXPROCS="$$gomax" go test -short --cover -timeout="$(VERIFY_GO_FULL_PACKAGE_TIMEOUT)" -p="$$main_workers" -parallel="$(VERIFY_GO_TEST_PARALLEL)" -v -coverprofile="$$main_out" \
 		$$(GOWORK=off go list ./... | grep -v -E '(tests/integration|tests/e2e)' | grep -v -x -E "$$exclude") || main_rc=$$?; \
 	shard_rc=0; \
+	if [ "$$shards" -gt 0 ] && [ "$$serial" -eq 1 ]; then \
+		GOWORK=off GOMAXPROCS="$$gomax" GO_TEST_SHARDS_CONCURRENCY="$$shard_workers" /bin/bash scripts/go-test-shards.sh run "$$shards" "$$quality_tmp/shards.out" "$(INTEGRATE_PKG)" \
+			-short --cover $$shard_pkg_flag -timeout="$(VERIFY_GO_FULL_PACKAGE_TIMEOUT)" -parallel="$(VERIFY_GO_TEST_PARALLEL)" -v >"$$quality_tmp/shards.log" 2>&1 || shard_rc=$$?; \
+		echo "=== pkg/integrate shards ==="; cat "$$quality_tmp/shards.log"; \
+	fi; \
 	if [ -n "$$shard_pid" ]; then \
 		wait "$$shard_pid" || shard_rc=$$?; shard_pid=""; \
 		echo "=== pkg/integrate shards ==="; cat "$$quality_tmp/shards.log"; \
