@@ -112,6 +112,9 @@ run() {
 	echo "go-test-shards: $total tests of $pkg in $(wc -l <"$tmp/regexes" | tr -d ' ') shards"
 	local i=0 re failed=0 pid idx=0 batch=0
 	wait_batch() {
+		local batch_size=0
+		for pid in $pids; do batch_size=$((batch_size + 1)); done
+		if [ "$batch_size" -gt 0 ]; then echo "go-test-shards: waiting for batch of $batch_size"; fi
 		for pid in $pids; do
 			idx=$((idx + 1))
 			if wait "$pid"; then
