@@ -107,13 +107,16 @@ target branch checked out. That step runs the checkout's filters and hooks
 and can be refused by its uncommitted files, which turns a pushed integration
 into exit 3. --report-target-worktrees skips it: every checked-out target
 worktree stays as it is, and the run reports each one in the human output
-(TARGET WORKTREE current|lagging|unknown: <path> (<branch> at <head>)) and,
-with --json, as target_worktrees [{path, branch, head, state}] in the run
-document. target_worktrees_error replaces the list when the worktrees cannot
-be listed. A lagging worktree takes a foreground fast-forward from whoever
-works in it: git -C <path> merge --ff-only <integrated-sha>, run in a clean
-checkout so that a refusal is seen in full. The flag changes nothing else:
-exit codes, the receipt and reclaim are the same.
+(TARGET WORKTREE current|lagging|unknown: <path> (<branch> at <head>), where
+head is the first 12 characters of the checkout's HEAD) and, with --json, as
+target_worktrees [{path, branch, head, state}] in the run document. When the
+worktrees cannot be listed, no state line is printed: the human output is
+TARGET WORKTREES error: <reason> and the document carries
+target_worktrees_error in place of the list. A lagging worktree takes a
+foreground fast-forward from whoever works in it: git -C <path> merge
+--ff-only <integrated-sha>, run in a clean checkout so that a refusal is
+seen in full. The flag changes nothing else: exit codes, the receipt and
+reclaim are the same.
 
 For a pinned integration with a durable execution record, --push-deadline
 bounds preparation and the remote push. If a push times out, the recorded

@@ -40,8 +40,10 @@ that has the target branch checked out as it is and reports each one:
 
 ```text
 INTEGRATED dev/claude/mbp/feat/x (0ee4886d16bb4c1d9a7e2f50b3c8d6e4a1f29b37) -> origin/develop
-TARGET WORKTREE lagging: /repo (develop at 9aab0def12345c8e7b2d9f60a1e3c5b7d9f2a4168); fast-forward it in its own checkout: git -C /repo merge --ff-only 0ee4886d16bb4c1d9a7e2f50b3c8d6e4a1f29b37
+TARGET WORKTREE lagging: /repo (develop at 9aab0def1234); fast-forward it in its own checkout: git -C /repo merge --ff-only 0ee4886d16bb4c1d9a7e2f50b3c8d6e4a1f29b37
 ```
+
+`<head>` is the first 12 characters of the checkout's HEAD.
 
 - `current`: the checkout's HEAD is the integrated commit.
 - `lagging`: the integrated commit descends from the checkout's HEAD, so a
@@ -52,8 +54,9 @@ TARGET WORKTREE lagging: /repo (develop at 9aab0def12345c8e7b2d9f60a1e3c5b7d9f2a
 With `--json` the run document carries the same list as `target_worktrees`
 (`path`, `branch`, `head`, `state`). That field and `target_worktrees_error`
 are additive to `schema_version` 1 and are omitted when absent. When the
-worktrees cannot be listed, `target_worktrees_error` says why and no list is
-printed; the run has not failed.
+worktrees cannot be listed, no state line is printed. The human output is
+`TARGET WORKTREES error: <reason>`, the run document carries
+`target_worktrees_error` in place of the list, and the run has not failed.
 
 Fast-forward a lagging checkout in the foreground of that checkout, with a
 clean working tree: `git -C <path> merge --ff-only <integrated-sha>`. A

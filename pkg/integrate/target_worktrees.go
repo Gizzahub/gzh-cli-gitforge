@@ -67,6 +67,11 @@ func targetWorktreeState(ctx context.Context, g gitRepo, head, sourceSHA string)
 	return TargetWorktreeLagging
 }
 
+// targetWorktreesErrorPrefix opens the human line of a listing that failed.
+// It is not a state line: TARGET WORKTREE names one checkout, and an error
+// line that borrowed a state would read as a checkout.
+const targetWorktreesErrorPrefix = "TARGET WORKTREES error: "
+
 // reportTargetWorktrees records the checked-out target worktrees of a run
 // that reports them, without touching any. A listing that fails is part of
 // the report, not a failed integration: the push is done, and the caller
@@ -75,7 +80,7 @@ func reportTargetWorktrees(ctx context.Context, g gitRepo, report *RunReport, ta
 	trees, err := observeTargetWorktrees(ctx, g, targetName, sourceSHA)
 	if err != nil {
 		report.TargetWorktreesError = err.Error()
-		report.Printed = append(report.Printed, "TARGET WORKTREE unknown: "+err.Error())
+		report.Printed = append(report.Printed, targetWorktreesErrorPrefix+err.Error())
 		return
 	}
 	report.TargetWorktrees = trees

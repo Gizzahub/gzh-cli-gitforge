@@ -64,8 +64,10 @@ func TestRun_FastForwardsCheckedOutTargetWithoutReportFlag(t *testing.T) {
 	if len(report.TargetWorktrees) != 0 || report.TargetWorktreesError != "" {
 		t.Fatalf("a default run must not report target worktrees: %+v", report)
 	}
+	// The prefix without its space also covers the TARGET WORKTREES error
+	// line of a listing that failed.
 	for _, line := range report.Printed {
-		if strings.HasPrefix(line, "TARGET WORKTREE ") {
+		if strings.HasPrefix(line, "TARGET WORKTREE") {
 			t.Fatalf("a default run must not print a target worktree line: %s", line)
 		}
 	}
@@ -268,7 +270,9 @@ func TestReportTargetWorktrees_ReportsListingFailure(t *testing.T) {
 	if !strings.Contains(report.TargetWorktreesError, "listing worktrees failed") || len(report.TargetWorktrees) != 0 {
 		t.Fatalf("report = %+v, want a listing failure", report)
 	}
-	want := "TARGET WORKTREE unknown: " + report.TargetWorktreesError
+	// The error of the whole listing does not open like the state of one
+	// checkout.
+	want := "TARGET WORKTREES error: " + report.TargetWorktreesError
 	if !slices.Equal(report.Printed, []string{want}) {
 		t.Fatalf("printed = %q, want %q", report.Printed, want)
 	}
