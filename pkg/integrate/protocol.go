@@ -41,6 +41,13 @@ type RunProtocol struct {
 	ReclaimDone          []string         `json:"reclaim_done"`
 	ReclaimFailed        []string         `json:"reclaim_failed"`
 	GitReclaim           *GitReclaimProof `json:"git_reclaim,omitempty"`
+	// TargetWorktrees lists the worktrees that have the target branch checked
+	// out, each as path, branch, head and state (current, lagging or unknown).
+	// Only a run with --report-target-worktrees reports them, and the field is
+	// omitted when none is checked out. TargetWorktreesError says why they
+	// could not be listed. Both are additive to schema_version 1.
+	TargetWorktrees      []TargetWorktree `json:"target_worktrees,omitempty"`
+	TargetWorktreesError string           `json:"target_worktrees_error,omitempty"`
 	// ResourceWaitDurationMS, ValidationDurationMS, PlanDurationMS and
 	// PreparationDurationMS are retained in schema_version 1 and always 0:
 	// gz-git no longer waits for a host slot or runs a readiness runner,
@@ -72,6 +79,8 @@ func BuildRunProtocol(report *RunReport, err error, exitCode int) *RunProtocol {
 		p.ReclaimFailed = report.Reclaim.Failed
 		p.GitReclaim = report.Reclaim.GitProof
 		p.RemoteBranchRetained = report.Reclaim.RemoteBranchRetained
+		p.TargetWorktrees = report.TargetWorktrees
+		p.TargetWorktreesError = report.TargetWorktreesError
 		p.IntegrationDurationMS = int(report.IntegrationDuration.Milliseconds())
 		if report.Check != nil {
 			p.TargetRef = "refs/heads/" + targetBranchName(report.Check.Plan.Target, report.Check.Plan.Remote)

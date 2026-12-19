@@ -16,19 +16,20 @@ import (
 )
 
 var (
-	integrateRunTarget             string
-	integrateRunDirectToDefault    bool
-	integrateRunRelease            bool
-	integrateRunReleaseCandidate   bool
-	integrateRunHotfix             bool
-	integrateRunControllerConfig   string
-	integrateRunNoFetch            bool
-	integrateRunSource             string
-	integrateRunRecord             string
-	integrateRunOwner              string
-	integrateRunPushDeadline       string
-	integrateRunDeferRemoteReclaim bool
-	integrateRunJSON               bool
+	integrateRunTarget                string
+	integrateRunDirectToDefault       bool
+	integrateRunRelease               bool
+	integrateRunReleaseCandidate      bool
+	integrateRunHotfix                bool
+	integrateRunControllerConfig      string
+	integrateRunNoFetch               bool
+	integrateRunSource                string
+	integrateRunRecord                string
+	integrateRunOwner                 string
+	integrateRunPushDeadline          string
+	integrateRunDeferRemoteReclaim    bool
+	integrateRunReportTargetWorktrees bool
+	integrateRunJSON                  bool
 )
 
 var integrateRunCmd = &cobra.Command{
@@ -98,8 +99,21 @@ one protocol document.
 SIGINT or SIGTERM before the intent boundary (the receipt, or the push
 without an execution context) stops the run and exits 2 with "interrupted
 before the target push". Past that boundary a signal is ignored and the push,
-local fast-forward and reclaim finish; only the first signal is handled, so a
-second one terminates gz-git at once.
+the local target step and reclaim finish; only the first signal is handled,
+so a second one terminates gz-git at once.
+
+After the target push, run fast-forwards the first worktree that has the
+target branch checked out. That step runs the checkout's filters and hooks
+and can be refused by its uncommitted files, which turns a pushed integration
+into exit 3. --report-target-worktrees skips it: every checked-out target
+worktree stays as it is, and the run reports each one in the human output
+(TARGET WORKTREE current|lagging|unknown: <path> (<branch> at <head>)) and,
+with --json, as target_worktrees [{path, branch, head, state}] in the run
+document. target_worktrees_error replaces the list when the worktrees cannot
+be listed. A lagging worktree takes a foreground fast-forward from whoever
+works in it: git -C <path> merge --ff-only <integrated-sha>, run in a clean
+checkout so that a refusal is seen in full. The flag changes nothing else:
+exit codes, the receipt and reclaim are the same.
 
 For a pinned integration with a durable execution record, --push-deadline
 bounds preparation and the remote push. If a push times out, the recorded
@@ -133,6 +147,7 @@ func init() {
 	integrateRunCmd.Flags().StringVar(&integrateRunOwner, "owner", "", "execution owner: <actor>/<host>/<kind>")
 	integrateRunCmd.Flags().StringVar(&integrateRunPushDeadline, "push-deadline", "", "RFC3339 deadline for the pinned integration write; requires --source, --record, --owner and a pinned --target")
 	integrateRunCmd.Flags().BoolVar(&integrateRunDeferRemoteReclaim, "defer-remote-reclaim", false, "retain the exact remote task ref after a pinned integration; requires a durable execution record")
+	integrateRunCmd.Flags().BoolVar(&integrateRunReportTargetWorktrees, "report-target-worktrees", false, "leave checked-out target worktrees untouched and report them instead of fast-forwarding the first one")
 	integrateRunCmd.Flags().BoolVar(&integrateRunJSON, "json", false, "print the machine JSON protocol document instead of the human report")
 }
 
@@ -200,9 +215,10 @@ func runIntegrateRun(cmd *cobra.Command, args []string) error {
 			ExpectSource:     runArgs.ExpectSource,
 			ExpectTarget:     runArgs.ExpectTarget,
 		},
-		Execution:          executionContext,
-		PushDeadline:       runArgs.PushDeadline,
-		DeferRemoteReclaim: integrateRunDeferRemoteReclaim,
+		Execution:             executionContext,
+		PushDeadline:          runArgs.PushDeadline,
+		DeferRemoteReclaim:    integrateRunDeferRemoteReclaim,
+		ReportTargetWorktrees: integrateRunReportTargetWorktrees,
 	})
 	exit := integrate.RunExitCode(report, err)
 	if err == nil && report != nil && report.Integrated && report.Reclaim.Incomplete() {

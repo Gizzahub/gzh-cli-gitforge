@@ -15,12 +15,55 @@ has no upstream, so the task-branch rows are judged differently:
 | `push`               | upstream must equal the branch           | PASS: the source is the remote ref             |
 | `readiness contract` | `none declared`: no repository code runs | `none declared`: no repository code runs       |
 
-The checkout must still be clean because `run` fast-forwards the local
-default-branch worktree after the push. A local `develop` source keeps the
-task-branch rules: HEAD must be that branch.
+The checkout must still be clean: the `working-tree` row holds with and
+without `--report-target-worktrees`, and without the flag `run` fast-forwards
+the local default-branch worktree after the push
+([checked-out target worktrees](#checked-out-target-worktrees)). A local
+`develop` source keeps the task-branch rules: HEAD must be that branch.
 
 gz-git runs no repository code, so the git rows alone decide readiness
 ([removed gate declarations](integrate-prepare-profile.md)).
+
+## Checked-out target worktrees
+
+After the target push, `integrate run` fast-forwards the first worktree that
+has the target branch checked out. That step updates a working tree from the
+background of a caller such as a task runtime. It runs the checkout's filters
+and hooks. An integration judged from a task worktree does not examine the
+checkout that has the target branch, so Git refuses the fast-forward when an
+uncommitted file there would be overwritten. The push is then done, the run
+exits 3 with reclaim unfinished, and the refusal is read from a log instead
+of in the checkout that caused it.
+
+`--report-target-worktrees` removes that step. The run leaves every worktree
+that has the target branch checked out as it is and reports each one:
+
+```text
+INTEGRATED dev/claude/mbp/feat/x (0ee4886d16bb4c1d9a7e2f50b3c8d6e4a1f29b37) -> origin/develop
+TARGET WORKTREE lagging: /repo (develop at 9aab0def12345c8e7b2d9f60a1e3c5b7d9f2a4168); fast-forward it in its own checkout: git -C /repo merge --ff-only 0ee4886d16bb4c1d9a7e2f50b3c8d6e4a1f29b37
+```
+
+- `current`: the checkout's HEAD is the integrated commit.
+- `lagging`: the integrated commit descends from the checkout's HEAD, so a
+  fast-forward can bring it there.
+- `unknown`: neither holds, or the ancestry could not be read. Inspect the
+  checkout before changing it.
+
+With `--json` the run document carries the same list as `target_worktrees`
+(`path`, `branch`, `head`, `state`). That field and `target_worktrees_error`
+are additive to `schema_version` 1 and are omitted when absent. When the
+worktrees cannot be listed, `target_worktrees_error` says why and no list is
+printed; the run has not failed.
+
+Fast-forward a lagging checkout in the foreground of that checkout, with a
+clean working tree: `git -C <path> merge --ff-only <integrated-sha>`. A
+refusal is then read where it can be handled.
+
+Without the flag nothing changes. `gz-git integrate capabilities` lists the
+flag under `run` only in a version that accepts it, so a consumer reads that
+document before passing it. The flag changes no exit code, receipt or reclaim
+step, and it applies to every landing: a task-branch integration, `--release`,
+`--release-candidate` and `--hotfix`.
 
 ## Pinned release candidate
 

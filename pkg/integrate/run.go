@@ -27,6 +27,11 @@ type RunOptions struct {
 	PushDeadline time.Time
 	// DeferRemoteReclaim keeps the published task ref for consumers of this SHA.
 	DeferRemoteReclaim bool
+	// ReportTargetWorktrees leaves every worktree that has the target branch
+	// checked out untouched and lists it in RunReport.TargetWorktrees. Without
+	// it a ready run fast-forwards the first such worktree after the push,
+	// from the background of a caller such as a task runtime.
+	ReportTargetWorktrees bool
 }
 
 // RunReport is the result of integrate run.
@@ -38,14 +43,21 @@ type RunReport struct {
 	// ReleaseTargetHead is the target observed at the actual push endpoint
 	// after a pinned release push. Empty means that observation was unavailable.
 	ReleaseTargetHead string
-	Reclaim           ReclaimResult
-	Printed           []string
-	Integrated        bool
+	// TargetWorktrees lists the worktrees that have the target branch checked
+	// out, as observed after the push. Only a run with ReportTargetWorktrees
+	// sets it, and nil means none is checked out. TargetWorktreesError says
+	// why they could not be listed.
+	TargetWorktrees      []TargetWorktree
+	TargetWorktreesError string
+	Reclaim              ReclaimResult
+	Printed              []string
+	Integrated           bool
 	// Receipt is the durable evidence recorded for an execution-context run;
 	// nil for a legacy run.
 	Receipt *Receipt
 	// IntegrationDuration spans revalidation, the target push and the local
-	// target fast-forward of a ready check. Reclaim is outside it.
+	// target step (fast-forward or report) of a ready check. Reclaim is
+	// outside it.
 	IntegrationDuration time.Duration
 	// pastIntent marks that the run crossed its intent boundary, after which
 	// cancellation no longer applies.
@@ -278,7 +290,7 @@ func runCheckedWithPush(ctx context.Context, exec *gitcmd.Executor, opts RunOpti
 		return report, err
 	}
 	// The intent boundary. Before it a canceled context stops the run; past
-	// it the receipt, the push, the local fast-forward and reclaim finish
+	// it the receipt, the push, the local target step and reclaim finish
 	// regardless, because a caller relies on gz-git completing them once intent is
 	// durable. The CLI handles only the first signal, so a second one still
 	// terminates the process.
@@ -320,13 +332,19 @@ func runCheckedWithPush(ctx context.Context, exec *gitcmd.Executor, opts RunOpti
 	report.Integrated = true
 	report.SHA = sourceSHA
 	report.Printed = append(report.Printed, fmt.Sprintf("INTEGRATED %s (%s) -> %s/%s", check.Plan.Branch, sourceSHA, check.Plan.Remote, targetName))
-	ffErr := ffTargetWorktrees(ctx, exec, g, targetName, sourceSHA)
-	stopIntegration()
-	if err := ffErr; err != nil {
-		report.Reclaim.Failed = append(report.Reclaim.Failed, "fast-forward local target worktree: "+err.Error())
+	// A checked-out target worktree is the owner's working tree. A caller
+	// that runs in the background asks to have it reported and tells its
+	// owner to fast-forward it in the foreground, where a refusal is seen in
+	// full. The default keeps updating the first such worktree here.
+	if opts.ReportTargetWorktrees {
+		reportTargetWorktrees(ctx, g, report, targetName, sourceSHA)
+	} else if ffErr := ffTargetWorktrees(ctx, exec, g, targetName, sourceSHA); ffErr != nil {
+		report.Reclaim.Failed = append(report.Reclaim.Failed, "fast-forward local target worktree: "+ffErr.Error())
 		report.Printed = append(report.Printed, "RECLAIM incomplete: "+strings.Join(report.Reclaim.Failed, "; "))
-		return report, err
+		stopIntegration()
+		return report, ffErr
 	}
+	stopIntegration()
 	return finishRunReclaim(ctx, exec, g, root, common, targetName, report, opts.NoFetch)
 }
 
