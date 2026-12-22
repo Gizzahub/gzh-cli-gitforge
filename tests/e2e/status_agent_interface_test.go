@@ -17,8 +17,8 @@ import (
 )
 
 // TestStatusAgentInterfaceProcess runs the real binary the way an agent does and
-// checks the contract in docs/commands/agent-interface.md: exit code, output
-// channel, and an explicit result when there is nothing to report.
+// checks the contract in docs/commands/agent-interface.md. A statement about the
+// command belongs in that document only with a case here.
 func TestStatusAgentInterfaceProcess(t *testing.T) {
 	bin := findOrBuildBinary(t)
 	home := t.TempDir()
@@ -102,27 +102,79 @@ func TestStatusAgentInterfaceProcess(t *testing.T) {
 	mustGit(clone, "rm", "--cached", "f")
 	mustGit(clone, "add", "g")
 
+	// A clone one commit behind its last fetch, whose source has moved on since. A
+	// fetch would move its remote-tracking ref.
+	upstream := filepath.Join(t.TempDir(), "upstream")
+	mustGit(home, "init", "-b", "main", upstream)
+	commitFile(upstream, "one")
+	commitFile(upstream, "two")
+	behind, dirty := t.TempDir(), t.TempDir()
+	for _, dir := range []string{behind, dirty} {
+		mustGit(dir, "clone", upstream, "clone")
+		mustGit(filepath.Join(dir, "clone"), "reset", "--hard", "HEAD~1")
+	}
+	commitFile(upstream, "three")
+	if err := os.WriteFile(filepath.Join(dirty, "clone", "f"), []byte("edited"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	refs := func() string {
+		t.Helper()
+		c := exec.CommandContext(t.Context(), "git", "for-each-ref")
+		c.Dir, c.Env = filepath.Join(behind, "clone"), env
+		out, err := c.Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(out)
+	}
+	refsBefore := refs()
+
+	// Two direct children, one grandchild, and one repository in a skipped directory.
+	nested := t.TempDir()
+	for _, dir := range []string{"a", "b", "sub/deep", "build"} {
+		mustGit(nested, "init", "-b", "main", dir)
+		commitFile(filepath.Join(nested, filepath.FromSlash(dir)), "base")
+	}
+	configured := t.TempDir()
+	for _, dir := range []string{"a", "b"} {
+		mustGit(configured, "init", "-b", "main", dir)
+		commitFile(filepath.Join(configured, dir), "base")
+	}
+	config := "version: 1\ndefaults:\n  scan:\n    exclude: [\"^b$\"]\n"
+	if err := os.WriteFile(filepath.Join(configured, ".gz-git.yaml"), []byte(config), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
 	type report struct {
 		Total   int `json:"total_repositories"`
 		Summary struct {
-			Healthy int `json:"healthy"`
-			Error   int `json:"error"`
-			Total   int `json:"total"`
+			Healthy     int `json:"healthy"`
+			Warning     int `json:"warning"`
+			Error       int `json:"error"`
+			Unreachable int `json:"unreachable"`
+			Total       int `json:"total"`
 		} `json:"summary"`
 		Repositories []struct {
-			Path string `json:"path"`
+			Path          string `json:"path"`
+			NetworkStatus string `json:"network_status"`
 		} `json:"repositories"`
 	}
 	jsonCases := []struct {
-		name                  string
-		args                  []string
-		code, healthy, failed int
+		name                           string
+		args                           []string
+		code, healthy, warning, failed int
 	}{
-		{"empty", []string{empty}, 0, 0, 0},
-		{"healthy", []string{healthy}, 0, 1, 0},
-		{"verbose keeps stdout clean", []string{"--verbose", healthy}, 0, 1, 0},
-		{"partial failure", []string{partial}, 2, 1, 1},
-		{"missing object is not fetched", []string{lazy}, 2, 0, 1},
+		{"empty", []string{empty}, 0, 0, 0, 0},
+		{"healthy", []string{healthy}, 0, 1, 0, 0},
+		{"verbose keeps stdout clean", []string{"--verbose", healthy}, 0, 1, 0, 0},
+		{"quiet keeps the result", []string{"--quiet", healthy}, 0, 1, 0, 0},
+		{"behind is a warning", []string{behind}, 0, 0, 1, 0},
+		{"behind with uncommitted changes", []string{dirty}, 2, 0, 0, 1},
+		{"partial failure", []string{partial}, 2, 1, 0, 1},
+		{"missing object is not fetched", []string{lazy}, 2, 0, 0, 1},
+		{"direct children only", []string{nested}, 0, 2, 0, 0},
+		{"deeper scan", []string{"--scan-depth", "2", nested}, 0, 3, 0, 0},
+		{"configured exclusion", []string{configured}, 0, 1, 0, 0},
 	}
 	for _, tc := range jsonCases {
 		t.Run("json "+tc.name, func(t *testing.T) {
@@ -134,12 +186,21 @@ func TestStatusAgentInterfaceProcess(t *testing.T) {
 			if err := json.Unmarshal([]byte(stdout), &got); err != nil {
 				t.Fatalf("stdout is not one JSON document: %v\n%s", err, stdout)
 			}
-			total := tc.healthy + tc.failed
+			total := tc.healthy + tc.warning + tc.failed
 			if got.Total != total || got.Summary.Total != total || got.Repositories == nil || len(got.Repositories) != total ||
-				got.Summary.Healthy != tc.healthy || got.Summary.Error != tc.failed {
+				got.Summary.Healthy != tc.healthy || got.Summary.Warning != tc.warning ||
+				got.Summary.Error != tc.failed || got.Summary.Unreachable != 0 {
 				t.Errorf("unexpected report: %s", stdout)
 			}
+			for _, r := range got.Repositories {
+				if !filepath.IsAbs(r.Path) || r.NetworkStatus != "ok" {
+					t.Errorf("path %q, network_status %q; want an absolute path and ok", r.Path, r.NetworkStatus)
+				}
+			}
 		})
+	}
+	if after := refs(); after != refsBefore {
+		t.Errorf("status changed refs:\n%s\nwant:\n%s", after, refsBefore)
 	}
 
 	llmCases := []struct {
@@ -158,6 +219,9 @@ func TestStatusAgentInterfaceProcess(t *testing.T) {
 			stdout, stderr, code := status(t, append([]string{"--format", "llm"}, tc.args...)...)
 			if code != tc.code {
 				t.Fatalf("exit code = %d, want %d; stderr %q", code, tc.code, stderr)
+			}
+			if tc.code == 0 && strings.Contains(stdout, "ERROR:") {
+				t.Errorf("stdout has an error count without a failure:\n%s", stdout)
 			}
 			for _, want := range tc.want {
 				if !strings.Contains(stdout, want) {
