@@ -5,6 +5,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path"
 	"strings"
@@ -147,24 +148,24 @@ func executeDiff(ctx context.Context, client repository.Client, opts repository.
 	}
 
 	// Display results
-	if diffFlags.Format == "json" || !quiet {
-		displayDiffResults(result)
+	var outputErr error
+	if shouldShowResults(diffFlags.Format, quiet) {
+		outputErr = displayDiffResults(result)
 	}
 
-	return errPartialFailure(result.Summary[repository.StatusError], result.TotalScanned)
+	return errors.Join(outputErr, errPartialFailure(result.Summary[repository.StatusError], result.TotalScanned))
 }
 
-func displayDiffResults(result *repository.BulkDiffResult) {
+func displayDiffResults(result *repository.BulkDiffResult) error {
 	// JSON or LLM output mode
 	if diffFlags.Format == "json" || diffFlags.Format == "llm" {
-		displayDiffResultsStructured(result, diffFlags.Format)
-		return
+		return displayDiffResultsStructured(result, diffFlags.Format)
 	}
 
 	// Compact mode: unchanged
 	if diffFlags.Format == "compact" {
 		displayDiffResultsCompact(result)
-		return
+		return nil
 	}
 
 	if verbose {
@@ -200,6 +201,7 @@ func displayDiffResults(result *repository.BulkDiffResult) {
 
 		printAllCleanLine(result)
 	}
+	return nil
 }
 
 func displayDiffResultsDefault(result *repository.BulkDiffResult) {
@@ -545,7 +547,7 @@ type ChangedFileJSONOutput struct {
 	OldPath string `json:"old_path,omitempty"`
 }
 
-func displayDiffResultsStructured(result *repository.BulkDiffResult, format string) {
+func displayDiffResultsStructured(result *repository.BulkDiffResult, format string) error {
 	output := DiffJSONOutput{
 		TotalScanned:     result.TotalScanned,
 		TotalWithChanges: result.TotalWithChanges,
@@ -604,5 +606,5 @@ func displayDiffResultsStructured(result *repository.BulkDiffResult, format stri
 		output.Repositories = append(output.Repositories, repoOutput)
 	}
 
-	writeBulkOutput(format, output)
+	return writeBulkOutput(format, output)
 }

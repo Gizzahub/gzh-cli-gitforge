@@ -5,6 +5,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -153,8 +154,9 @@ func runCommit(cmd *cobra.Command, args []string) error {
 	}
 
 	// Display results
-	if commitFlags.Format == "json" || !quiet {
-		displayCommitResults(result)
+	var outputErr error
+	if shouldShowResults(commitFlags.Format, quiet) {
+		outputErr = displayCommitResults(result)
 	}
 
 	// Conflicted repositories were deliberately left uncommitted. They must
@@ -167,7 +169,7 @@ func runCommit(cmd *cobra.Command, args []string) error {
 	}
 
 	failed := result.TotalFailed + result.TotalConflicted
-	return errPartialFailure(failed, max(failed, commitAttempted(result)))
+	return errors.Join(outputErr, errPartialFailure(failed, max(failed, commitAttempted(result))))
 }
 
 // commitAttempted counts the repositories the run had something to do in:
@@ -285,11 +287,10 @@ func checkCommitMessages(config commitRunConfig, preview *repository.BulkCommitR
 	return validateCommitMessageCoverage(config.keyRoot, config.customMessages, preview)
 }
 
-func displayCommitResults(result *repository.BulkCommitResult) {
+func displayCommitResults(result *repository.BulkCommitResult) error {
 	// JSON or LLM output mode
 	if commitFlags.Format == "json" || commitFlags.Format == "llm" {
-		displayCommitResultsStructured(result, commitFlags.Format)
-		return
+		return displayCommitResultsStructured(result, commitFlags.Format)
 	}
 
 	fmt.Println()
@@ -341,6 +342,7 @@ func displayCommitResults(result *repository.BulkCommitResult) {
 			fmt.Println("✓ All repositories are clean")
 		}
 	}
+	return nil
 }
 
 func displayCommitRepositoryResult(repo repository.RepositoryCommitResult) {
@@ -467,7 +469,7 @@ type CommitRepositoryJSONOutput struct {
 	Error                 string   `json:"error,omitempty"`
 }
 
-func displayCommitResultsStructured(result *repository.BulkCommitResult, format string) {
+func displayCommitResultsStructured(result *repository.BulkCommitResult, format string) error {
 	output := CommitJSONOutput{
 		TotalScanned:    result.TotalScanned,
 		TotalDirty:      result.TotalDirty,
@@ -505,5 +507,5 @@ func displayCommitResultsStructured(result *repository.BulkCommitResult, format 
 		output.Repositories = append(output.Repositories, repoOutput)
 	}
 
-	writeBulkOutput(format, output)
+	return writeBulkOutput(format, output)
 }

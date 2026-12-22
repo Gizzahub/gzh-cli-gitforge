@@ -158,8 +158,7 @@ func runInfo(cmd *cobra.Command, args []string) error {
 	}
 
 	if infoFlags.Format == "json" || infoFlags.Format == "llm" {
-		displayInfoResultsStructured(result, enrichment, infoFlags.Format)
-		return nil
+		return displayInfoResultsStructured(result, enrichment, infoFlags.Format)
 	}
 
 	if infoFull {
@@ -352,7 +351,7 @@ type InfoRepositoryJSONOutput struct {
 	Error              string   `json:"error,omitempty"`
 }
 
-func displayInfoResultsStructured(result *repository.BulkStatusResult, enrichment map[string]infoEnrichment, format string) {
+func displayInfoResultsStructured(result *repository.BulkStatusResult, enrichment map[string]infoEnrichment, format string) error {
 	output := InfoJSONOutput{
 		TotalScanned:   result.TotalScanned,
 		TotalProcessed: result.TotalProcessed,
@@ -379,7 +378,7 @@ func displayInfoResultsStructured(result *repository.BulkStatusResult, enrichmen
 		}
 		output.Repositories = append(output.Repositories, repoOutput)
 	}
-	writeBulkOutput(format, output)
+	return writeBulkOutput(format, output)
 }
 
 // The functions below read the remote owner, which only --full reports now:

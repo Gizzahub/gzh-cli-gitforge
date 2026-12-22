@@ -5,6 +5,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -133,18 +134,18 @@ func runExec(cmd *cobra.Command, args []string) error {
 		return nil
 	}
 
-	if execFlags.Format == "json" || execFlags.Format == "llm" || !quiet {
-		displayExecResults(result)
+	var outputErr error
+	if shouldShowResults(execFlags.Format, quiet) {
+		outputErr = displayExecResults(result)
 	}
 
 	failed := result.Summary[repository.StatusExecFailed]
-	return errPartialFailure(failed, result.TotalProcessed)
+	return errors.Join(outputErr, errPartialFailure(failed, result.TotalProcessed))
 }
 
-func displayExecResults(result *repository.BulkExecResult) {
+func displayExecResults(result *repository.BulkExecResult) error {
 	if execFlags.Format == "json" || execFlags.Format == "llm" {
-		displayExecResultsStructured(result, execFlags.Format)
-		return
+		return displayExecResultsStructured(result, execFlags.Format)
 	}
 
 	fmt.Println()
@@ -198,9 +199,10 @@ func displayExecResults(result *repository.BulkExecResult) {
 		parts = append(parts, fmt.Sprintf("%d failed", failed))
 	}
 	fmt.Printf("Summary: %s (%s)\n", strings.Join(parts, ", "), result.Duration.Round(time.Millisecond))
+	return nil
 }
 
-func displayExecResultsStructured(result *repository.BulkExecResult, format string) {
+func displayExecResultsStructured(result *repository.BulkExecResult, format string) error {
 	type repoJSON struct {
 		Path     string `json:"path"`
 		Status   string `json:"status"`
@@ -236,5 +238,5 @@ func displayExecResultsStructured(result *repository.BulkExecResult, format stri
 			Duration: r.Duration.Milliseconds(),
 		})
 	}
-	writeBulkOutput(format, out)
+	return writeBulkOutput(format, out)
 }

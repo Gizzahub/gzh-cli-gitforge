@@ -5,6 +5,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 
@@ -146,12 +147,13 @@ func runFetch(cmd *cobra.Command, args []string) error {
 		fmt.Printf("Scan complete: no repositories found\n")
 	}
 
-	// Display results (always output for JSON format, otherwise respect quiet flag)
-	if fetchFlags.Format == "json" || !quiet {
-		displayFetchResults(result)
+	// Display results (--quiet only drops human output)
+	var outputErr error
+	if shouldShowResults(fetchFlags.Format, quiet) {
+		outputErr = displayFetchResults(result)
 	}
 
-	return errPartialFailure(syncFailures(result.Summary), result.TotalProcessed)
+	return errors.Join(outputErr, errPartialFailure(syncFailures(result.Summary), result.TotalProcessed))
 }
 
 func runFetchWatch(ctx context.Context, client repository.Client, opts repository.BulkFetchOptions) error {
@@ -177,14 +179,16 @@ func executeFetch(ctx context.Context, client repository.Client, opts repository
 	}
 
 	// Display results
-	if !quiet {
-		displayFetchResults(result)
+	if shouldShowResults(fetchFlags.Format, quiet) {
+		if err := displayFetchResults(result); err != nil {
+			return err
+		}
 	}
 
 	return nil
 }
 
-func displayFetchResults(result *repository.BulkFetchResult) {
+func displayFetchResults(result *repository.BulkFetchResult) error {
 	rows := make([]BulkRenderRow, 0, len(result.Repositories))
 	for _, repo := range result.Repositories {
 		rows = append(rows, BulkRenderRow{
@@ -207,7 +211,7 @@ func displayFetchResults(result *repository.BulkFetchResult) {
 		issueStatuses = issueStatusSet("error", "no-remote", "no-upstream", "auth-required")
 	}
 
-	RenderBulkResults(os.Stdout, BulkRenderConfig{
+	return RenderBulkResults(os.Stdout, BulkRenderConfig{
 		Title:          "=== Fetch Results ===",
 		Verb:           "Fetched",
 		Format:         fetchFlags.Format,

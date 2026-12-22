@@ -6,11 +6,9 @@ package cmd
 import (
 	"fmt"
 	"io"
-	"os"
 	"strings"
 	"time"
 
-	"github.com/gizzahub/gzh-cli-gitforge/pkg/cliutil"
 	"github.com/gizzahub/gzh-cli-gitforge/pkg/repository"
 )
 
@@ -84,10 +82,9 @@ type bulkJSONRepoEnvelope struct {
 }
 
 // RenderBulkResults writes bulk operation results using the shared renderer.
-func RenderBulkResults(w io.Writer, cfg BulkRenderConfig, in BulkRenderInput) {
+func RenderBulkResults(w io.Writer, cfg BulkRenderConfig, in BulkRenderInput) error {
 	if cfg.Format == "json" || cfg.Format == "llm" {
-		renderBulkStructured(w, cfg.Format, in)
-		return
+		return renderBulkStructured(w, cfg.Format, in)
 	}
 
 	switch {
@@ -102,9 +99,10 @@ func RenderBulkResults(w io.Writer, cfg BulkRenderConfig, in BulkRenderInput) {
 	if cfg.ShowFooters {
 		renderBulkFooters(w, in)
 	}
+	return nil
 }
 
-func renderBulkStructured(w io.Writer, format string, in BulkRenderInput) {
+func renderBulkStructured(w io.Writer, format string, in BulkRenderInput) error {
 	output := bulkJSONEnvelope{
 		TotalScanned:   in.TotalScanned,
 		TotalProcessed: in.TotalProcessed,
@@ -133,16 +131,7 @@ func renderBulkStructured(w io.Writer, format string, in BulkRenderInput) {
 		output.Repositories = append(output.Repositories, repo)
 	}
 
-	switch format {
-	case "json":
-		if err := cliutil.WriteJSON(w, output, true); err != nil {
-			fmt.Fprintf(os.Stderr, "error writing JSON: %v\n", err)
-		}
-	case "llm":
-		if err := cliutil.WriteLLM(w, output); err != nil {
-			fmt.Fprintf(os.Stderr, "error writing LLM: %v\n", err)
-		}
-	}
+	return writeBulkOutputTo(w, format, output)
 }
 
 func renderBulkCompact(w io.Writer, cfg BulkRenderConfig, in BulkRenderInput) {

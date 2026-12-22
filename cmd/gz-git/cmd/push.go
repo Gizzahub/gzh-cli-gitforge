@@ -5,6 +5,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 
@@ -180,16 +181,17 @@ func runPush(cmd *cobra.Command, args []string) error {
 		fmt.Printf("Scan complete: no repositories found\n")
 	}
 
-	// Display results (always output for JSON format, otherwise respect quiet flag)
-	if pushFlags.Format == "json" || !quiet {
-		displayPushResults(result, pushFlags.Format)
+	// Display results (--quiet only drops human output)
+	var outputErr error
+	if shouldShowResults(pushFlags.Format, quiet) {
+		outputErr = displayPushResults(result, pushFlags.Format)
 	}
 
 	// A policy refusal is a failure, not a skip: the caller asked for a push
 	// that did not happen, and a zero exit would hide that from a script.
 	failed := result.Summary[repository.StatusError] + result.Summary[repository.StatusBlocked]
 
-	return errPartialFailure(failed, result.TotalProcessed)
+	return errors.Join(outputErr, errPartialFailure(failed, result.TotalProcessed))
 }
 
 func runPushWatch(ctx context.Context, client repository.Client, opts repository.BulkPushOptions) error {
@@ -215,8 +217,10 @@ func executePush(ctx context.Context, client repository.Client, opts repository.
 	}
 
 	// Display results
-	if !quiet {
-		displayPushResults(result, pushFlags.Format)
+	if shouldShowResults(pushFlags.Format, quiet) {
+		if err := displayPushResults(result, pushFlags.Format); err != nil {
+			return err
+		}
 	}
 
 	return nil
@@ -231,7 +235,7 @@ func FormatPushUpstreamFixHint() string {
 	return "    → Fix: gz-git push -u (push and set upstream in one step)\n"
 }
 
-func displayPushResults(result *repository.BulkPushResult, format string) {
+func displayPushResults(result *repository.BulkPushResult, format string) error {
 	rows := make([]BulkRenderRow, 0, len(result.Repositories))
 	for _, repo := range result.Repositories {
 		rows = append(rows, BulkRenderRow{
@@ -257,7 +261,7 @@ func displayPushResults(result *repository.BulkPushResult, format string) {
 		issueStatuses["auth-required"] = true
 	}
 
-	RenderBulkResults(os.Stdout, BulkRenderConfig{
+	return RenderBulkResults(os.Stdout, BulkRenderConfig{
 		Title:         "=== Push Results ===",
 		Verb:          "Pushed",
 		Format:        format,

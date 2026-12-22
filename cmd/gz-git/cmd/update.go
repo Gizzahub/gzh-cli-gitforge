@@ -5,6 +5,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 
@@ -152,12 +153,13 @@ func runUpdate(cmd *cobra.Command, args []string) error {
 		fmt.Printf("Scan complete: no repositories found\n")
 	}
 
-	// Display results (always output for JSON format, otherwise respect quiet flag)
-	if updateFlags.Format == "json" || !quiet {
-		displayUpdateResults(result)
+	// Display results (--quiet only drops human output)
+	var outputErr error
+	if shouldShowResults(updateFlags.Format, quiet) {
+		outputErr = displayUpdateResults(result)
 	}
 
-	return errPartialFailure(syncFailures(result.Summary), result.TotalProcessed)
+	return errors.Join(outputErr, errPartialFailure(syncFailures(result.Summary), result.TotalProcessed))
 }
 
 func runUpdateWatch(ctx context.Context, client repository.Client, opts repository.BulkUpdateOptions) error {
@@ -183,14 +185,16 @@ func executeUpdate(ctx context.Context, client repository.Client, opts repositor
 	}
 
 	// Display results
-	if !quiet {
-		displayUpdateResults(result)
+	if shouldShowResults(updateFlags.Format, quiet) {
+		if err := displayUpdateResults(result); err != nil {
+			return err
+		}
 	}
 
 	return nil
 }
 
-func displayUpdateResults(result *repository.BulkUpdateResult) {
+func displayUpdateResults(result *repository.BulkUpdateResult) error {
 	rows := make([]BulkRenderRow, 0, len(result.Repositories))
 	for _, repo := range result.Repositories {
 		rows = append(rows, BulkRenderRow{
@@ -208,7 +212,7 @@ func displayUpdateResults(result *repository.BulkUpdateResult) {
 		})
 	}
 
-	RenderBulkResults(os.Stdout, BulkRenderConfig{
+	return RenderBulkResults(os.Stdout, BulkRenderConfig{
 		Title:          "=== Update Results ===",
 		Verb:           "Updated",
 		Format:         updateFlags.Format,

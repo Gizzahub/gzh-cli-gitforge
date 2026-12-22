@@ -5,6 +5,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -117,7 +118,9 @@ func runStatus(cmd *cobra.Command, args []string) error {
 	// Handle no repositories found
 	if len(result.Results) == 0 {
 		if statusFlags.Format == "json" || statusFlags.Format == "llm" {
-			displayDiagnosticResultsStructured(result, statusFlags.Format)
+			if err := displayDiagnosticResultsStructured(result, statusFlags.Format); err != nil {
+				return err
+			}
 		} else if !quiet {
 			fmt.Printf("No repositories found in %s (depth: %d)\n", directory, statusFlags.Depth)
 		}
@@ -125,13 +128,14 @@ func runStatus(cmd *cobra.Command, args []string) error {
 	}
 
 	// Machine formats are the result itself; --quiet only drops human output.
-	if cliutil.IsMachineFormat(statusFlags.Format) || !quiet {
-		displayDiagnosticResults(result)
+	var outputErr error
+	if shouldShowResults(statusFlags.Format, quiet) {
+		outputErr = displayDiagnosticResults(result)
 	}
 
 	// Exit 2 only when the health check itself failed for some repositories;
 	// warning/unreachable are health states, not operation failures.
-	return errPartialFailure(result.Summary.Error, result.Summary.Total)
+	return errors.Join(outputErr, errPartialFailure(result.Summary.Error, result.Summary.Total))
 }
 
 func runDiagnosticStatus(ctx context.Context, client repository.Client, directory string, logger repository.Logger) (*reposync.HealthReport, error) {
@@ -206,8 +210,10 @@ func executeStatusDiagnostic(ctx context.Context, client repository.Client, dire
 	}
 
 	// Display results
-	if !quiet {
-		displayDiagnosticResults(result)
+	if shouldShowResults(statusFlags.Format, quiet) {
+		if err := displayDiagnosticResults(result); err != nil {
+			return err
+		}
 	}
 
 	return nil
@@ -223,17 +229,16 @@ func FormatUpstreamFixHint(branch, remote string) string {
 	return fmt.Sprintf("    → Fix: git branch --set-upstream-to=%s/%s %s\n", remote, branch, branch)
 }
 
-func displayDiagnosticResults(report *reposync.HealthReport) {
+func displayDiagnosticResults(report *reposync.HealthReport) error {
 	// JSON or LLM output mode
 	if statusFlags.Format == "json" || statusFlags.Format == "llm" {
-		displayDiagnosticResultsStructured(report, statusFlags.Format)
-		return
+		return displayDiagnosticResultsStructured(report, statusFlags.Format)
 	}
 
 	// Compact output mode: unchanged
 	if statusFlags.Format == "compact" {
 		displayDiagnosticResultsCompact(report)
-		return
+		return nil
 	}
 
 	fmt.Println()
@@ -289,9 +294,10 @@ func displayDiagnosticResults(report *reposync.HealthReport) {
 			fmt.Printf("✓ All %d repositories are healthy\n", len(report.Results))
 		}
 	}
+	return nil
 }
 
-func displayDiagnosticResultsStructured(report *reposync.HealthReport, format string) {
+func displayDiagnosticResultsStructured(report *reposync.HealthReport, format string) error {
 	// Field names unified with BulkStatus JSON (bulk_common.go)
 	type RepoHealthJSON struct {
 		Path             string `json:"path"`
@@ -359,7 +365,7 @@ func displayDiagnosticResultsStructured(report *reposync.HealthReport, format st
 		output.Repositories = append(output.Repositories, repoJSON)
 	}
 
-	writeBulkOutput(format, output)
+	return writeBulkOutput(format, output)
 }
 
 func displayDiagnosticResultsCompact(report *reposync.HealthReport) {

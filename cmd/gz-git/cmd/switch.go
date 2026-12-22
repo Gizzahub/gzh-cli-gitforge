@@ -5,6 +5,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -121,21 +122,21 @@ func runSwitch(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("bulk switch failed: %w", err)
 	}
 
-	// Display results (always output for JSON format, otherwise respect quiet flag)
-	if switchFlags.Format == "json" || !quiet {
-		displaySwitchResults(result, switchFlags.Format)
+	// Display results (--quiet only drops human output)
+	var outputErr error
+	if shouldShowResults(switchFlags.Format, quiet) {
+		outputErr = displaySwitchResults(result, switchFlags.Format)
 	}
 
 	// Signal partial failure via exit code 2
-	return errPartialFailure(result.Summary[repository.StatusError], result.TotalProcessed)
+	return errors.Join(outputErr, errPartialFailure(result.Summary[repository.StatusError], result.TotalProcessed))
 }
 
 // displaySwitchResults displays the results of a bulk switch operation.
-func displaySwitchResults(result *repository.BulkSwitchResult, format string) {
+func displaySwitchResults(result *repository.BulkSwitchResult, format string) error {
 	// JSON or LLM output mode
 	if format == "json" || format == "llm" {
-		displaySwitchResultsStructured(result, format)
-		return
+		return displaySwitchResultsStructured(result, format)
 	}
 
 	// Compact mode: unchanged
@@ -155,7 +156,7 @@ func displaySwitchResults(result *repository.BulkSwitchResult, format string) {
 		fmt.Println()
 		displaySwitchSummary(result)
 		fmt.Printf("Duration: %s\n", result.Duration.Round(time.Millisecond))
-		return
+		return nil
 	}
 
 	fmt.Println()
@@ -223,6 +224,7 @@ func displaySwitchResults(result *repository.BulkSwitchResult, format string) {
 			}
 		}
 	}
+	return nil
 }
 
 // displaySwitchRepoResult displays a single repository switch result.
@@ -311,7 +313,7 @@ type SwitchRepositoryJSONOutput struct {
 	DurationMs     int64  `json:"duration_ms,omitempty"`
 }
 
-func displaySwitchResultsStructured(result *repository.BulkSwitchResult, format string) {
+func displaySwitchResultsStructured(result *repository.BulkSwitchResult, format string) error {
 	// Convert summary keys to strings
 	summary := make(map[string]int)
 	for k, v := range result.Summary {
@@ -339,5 +341,5 @@ func displaySwitchResultsStructured(result *repository.BulkSwitchResult, format 
 		output.Repositories = append(output.Repositories, repoOutput)
 	}
 
-	writeBulkOutput(format, output)
+	return writeBulkOutput(format, output)
 }

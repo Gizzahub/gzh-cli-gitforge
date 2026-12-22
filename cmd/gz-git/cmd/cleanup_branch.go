@@ -5,6 +5,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -225,8 +226,7 @@ func runSingleRepoCleanupBranch(ctx context.Context, excludePatterns []string) e
 
 	if report.IsEmpty() {
 		if machine {
-			writeCleanupBranchJSON(cleanupBranchJSONFromSingle(repo, currentBranch, nil, repository.StatusNothingToDo, "", start))
-			return nil
+			return writeCleanupBranchJSON(cleanupBranchJSONFromSingle(repo, currentBranch, nil, repository.StatusNothingToDo, "", start))
 		}
 		if !quiet {
 			// The refusals have already gone to stderr above. This line is the
@@ -259,8 +259,9 @@ func runSingleRepoCleanupBranch(ctx context.Context, excludePatterns []string) e
 	}
 
 	deleted := filterCleanupEntries(entries, result.Deleted)
+	var outputErr error
 	if machine {
-		writeCleanupBranchJSON(cleanupBranchJSONFromSingle(repo, currentBranch, deleted, repository.StatusCleanedUp, "", start))
+		outputErr = writeCleanupBranchJSON(cleanupBranchJSONFromSingle(repo, currentBranch, deleted, repository.StatusCleanedUp, "", start))
 	} else if !quiet {
 		fmt.Printf("\n✓ Deleted %d branch(es)\n", len(result.Deleted))
 	}
@@ -268,12 +269,12 @@ func runSingleRepoCleanupBranch(ctx context.Context, excludePatterns []string) e
 	if len(result.Failed) > 0 {
 		printDeleteFailures(result.Failed)
 
-		return cliutil.NewExitError(cliutil.ExitPartialFailed,
+		return errors.Join(outputErr, cliutil.NewExitError(cliutil.ExitPartialFailed,
 			fmt.Errorf("%d of %d branches failed to delete",
-				len(result.Failed), len(result.Deleted)+len(result.Failed)))
+				len(result.Failed), len(result.Deleted)+len(result.Failed))))
 	}
 
-	return nil
+	return outputErr
 }
 
 // runBulkCleanupBranch performs cleanup across multiple repositories.
@@ -341,13 +342,14 @@ func runBulkCleanupBranch(ctx context.Context, directory string, excludePatterns
 	}
 
 	format := cleanupBranchBulkFlags.Format
+	var outputErr error
 	if format == "json" || format == "llm" {
-		writeCleanupBranchJSON(cleanupBranchJSONFromBulk(result, cleanupBranchDryRun))
+		outputErr = writeCleanupBranchJSON(cleanupBranchJSONFromBulk(result, cleanupBranchDryRun))
 	} else if !quiet || format == "default" || format == "compact" {
 		printBulkCleanupBranchResult(result, cleanupBranchDryRun)
 	}
 
-	return errPartialFailure(result.Summary[repository.StatusError], result.TotalProcessed)
+	return errors.Join(outputErr, errPartialFailure(result.Summary[repository.StatusError], result.TotalProcessed))
 }
 
 // confirmBulkCleanupBranch runs a dry-run preview, prints the branches that
@@ -435,7 +437,7 @@ func printBulkCleanupBranchResult(result *repository.BulkCleanupResult, dryRun b
 	wouldCleanup := 0
 	nothingToDo := 0
 	blocked := 0
-	errors := 0
+	errorCount := 0
 
 	for _, repo := range result.Repositories {
 		// Ahead of the status switch, and outside it: a declined trunk is worth
@@ -468,7 +470,7 @@ func printBulkCleanupBranchResult(result *repository.BulkCleanupResult, dryRun b
 		case repository.StatusNothingToDo:
 			nothingToDo++
 		case repository.StatusError:
-			errors++
+			errorCount++
 			if !quiet {
 				fmt.Printf("✗ %s: %s\n", repo.RelativePath, repo.Message)
 			}
@@ -481,7 +483,7 @@ func printBulkCleanupBranchResult(result *repository.BulkCleanupResult, dryRun b
 	fmt.Printf("Branches: %d analyzed\n", result.TotalBranchesAnalyzed)
 
 	if dryRun {
-		fmt.Printf("Would clean up: %d repo(s), Nothing to do: %d, Errors: %d\n", wouldCleanup, nothingToDo, errors)
+		fmt.Printf("Would clean up: %d repo(s), Nothing to do: %d, Errors: %d\n", wouldCleanup, nothingToDo, errorCount)
 		if blocked > 0 {
 			// Counted only from would-cleanup repos. A fully blocked repo is a
 			// StatusError and is already in that total; adding it here too would
@@ -492,7 +494,7 @@ func printBulkCleanupBranchResult(result *repository.BulkCleanupResult, dryRun b
 	} else {
 		fmt.Printf(
 			"Cleaned up: %d repo(s), Deleted: %d branch(es), Failed: %d branch(es), Errors: %d\n",
-			cleanedUp, result.TotalBranchesDeleted, result.TotalBranchesFailed, errors,
+			cleanedUp, result.TotalBranchesDeleted, result.TotalBranchesFailed, errorCount,
 		)
 	}
 
@@ -581,9 +583,9 @@ func reportDryRunCleanup(
 		out := cleanupBranchJSONFromSingle(repo, currentBranch, entries, status, "", start)
 		out.Repositories[0].FailedBranches = screened.refusedEntries
 		out.Repositories[0].RetireRefusals = screened.retireRefusals
-		writeCleanupBranchJSON(out)
+		outputErr := writeCleanupBranchJSON(out)
 
-		return dryRunRefusalError(entries, screened.refused)
+		return errors.Join(outputErr, dryRunRefusalError(entries, screened.refused))
 	}
 
 	printDeleteFailures(screened.refused)

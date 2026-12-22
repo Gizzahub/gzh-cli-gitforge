@@ -91,8 +91,9 @@ func runPullPush(ctx context.Context, client repository.Client, effective *confi
 		return 0, 0, fmt.Errorf("bulk push failed: %w", err)
 	}
 
-	if !quiet {
-		displayPushResults(result, pullFlags.Format)
+	var outputErr error
+	if shouldShowResults(pullFlags.Format, quiet) {
+		outputErr = displayPushResults(result, pullFlags.Format)
 	}
 
 	// Repositories whose pull failed are skipped here and already counted by
@@ -101,5 +102,5 @@ func runPullPush(ctx context.Context, client repository.Client, effective *confi
 	failed = result.Summary[repository.StatusError] +
 		result.Summary[repository.StatusBlocked] +
 		result.Summary[repository.StatusConflict]
-	return failed, result.TotalProcessed, nil
+	return failed, result.TotalProcessed, outputErr
 }

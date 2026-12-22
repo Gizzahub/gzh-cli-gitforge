@@ -5,6 +5,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -179,11 +180,12 @@ func runClean(cmd *cobra.Command, args []string) error {
 		fmt.Printf("Scan complete: no repositories found\n")
 	}
 
-	if cleanFlags.Format == "json" || !quiet {
-		displayCleanResults(result, dryRun)
+	var outputErr error
+	if shouldShowResults(cleanFlags.Format, quiet) {
+		outputErr = displayCleanResults(result, dryRun)
 	}
 
-	return errPartialFailure(result.Summary[repository.StatusError], result.TotalProcessed)
+	return errors.Join(outputErr, errPartialFailure(result.Summary[repository.StatusError], result.TotalProcessed))
 }
 
 // confirmBulkClean runs a dry-run preview, prints the files that would be
@@ -241,18 +243,19 @@ func runCleanWatch(ctx context.Context, client repository.Client, opts repositor
 		if err != nil {
 			return fmt.Errorf("bulk clean failed: %w", err)
 		}
-		if !quiet {
-			displayCleanResults(result, opts.DryRun)
+		if shouldShowResults(cleanFlags.Format, quiet) {
+			if err := displayCleanResults(result, opts.DryRun); err != nil {
+				return err
+			}
 		}
 		return nil
 	})
 }
 
-func displayCleanResults(result *repository.BulkCleanResult, dryRun bool) {
+func displayCleanResults(result *repository.BulkCleanResult, dryRun bool) error {
 	switch cleanFlags.Format {
 	case "json", "llm":
-		displayCleanResultsStructured(result, cleanFlags.Format)
-		return
+		return displayCleanResultsStructured(result, cleanFlags.Format)
 	}
 
 	if verbose {
@@ -260,6 +263,7 @@ func displayCleanResults(result *repository.BulkCleanResult, dryRun bool) {
 	} else {
 		displayCleanResultsDefault(result, dryRun)
 	}
+	return nil
 }
 
 func displayCleanResultsDefault(result *repository.BulkCleanResult, dryRun bool) {
@@ -377,7 +381,7 @@ type CleanRepositoryJSONOutput struct {
 	Error        string   `json:"error,omitempty"`
 }
 
-func displayCleanResultsStructured(result *repository.BulkCleanResult, format string) {
+func displayCleanResultsStructured(result *repository.BulkCleanResult, format string) error {
 	output := CleanJSONOutput{
 		TotalScanned:   result.TotalScanned,
 		TotalProcessed: result.TotalProcessed,
@@ -402,5 +406,5 @@ func displayCleanResultsStructured(result *repository.BulkCleanResult, format st
 		output.Repositories = append(output.Repositories, repoOutput)
 	}
 
-	writeBulkOutput(format, output)
+	return writeBulkOutput(format, output)
 }

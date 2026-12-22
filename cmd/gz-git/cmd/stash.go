@@ -5,6 +5,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -168,8 +169,8 @@ func runBulkStashSave(ctx context.Context, directory string) error {
 		return fmt.Errorf("bulk stash save failed: %w", err)
 	}
 
-	printBulkStashResult(result, "save", stashSaveBulkFlags.DryRun, stashSaveBulkFlags.Format)
-	return errPartialFailure(result.Summary[repository.StatusError], result.TotalProcessed)
+	outputErr := printBulkStashResult(result, "save", stashSaveBulkFlags.DryRun, stashSaveBulkFlags.Format)
+	return errors.Join(outputErr, errPartialFailure(result.Summary[repository.StatusError], result.TotalProcessed))
 }
 
 func runStashList(cmd *cobra.Command, args []string) error {
@@ -213,8 +214,8 @@ func runBulkStashList(ctx context.Context, directory string) error {
 		return fmt.Errorf("bulk stash list failed: %w", err)
 	}
 
-	printBulkStashResult(result, "list", false, stashListBulkFlags.Format)
-	return errPartialFailure(result.Summary[repository.StatusError], result.TotalProcessed)
+	outputErr := printBulkStashResult(result, "list", false, stashListBulkFlags.Format)
+	return errors.Join(outputErr, errPartialFailure(result.Summary[repository.StatusError], result.TotalProcessed))
 }
 
 func runStashPop(cmd *cobra.Command, args []string) error {
@@ -259,8 +260,8 @@ func runBulkStashPop(ctx context.Context, directory string) error {
 		return fmt.Errorf("bulk stash pop failed: %w", err)
 	}
 
-	printBulkStashResult(result, "pop", stashPopBulkFlags.DryRun, stashPopBulkFlags.Format)
-	return errPartialFailure(result.Summary[repository.StatusError], result.TotalProcessed)
+	outputErr := printBulkStashResult(result, "pop", stashPopBulkFlags.DryRun, stashPopBulkFlags.Format)
+	return errors.Join(outputErr, errPartialFailure(result.Summary[repository.StatusError], result.TotalProcessed))
 }
 
 func runStashApply(cmd *cobra.Command, args []string) error {
@@ -305,14 +306,13 @@ func runBulkStashApply(ctx context.Context, directory string) error {
 		return fmt.Errorf("bulk stash apply failed: %w", err)
 	}
 
-	printBulkStashResult(result, "apply", stashApplyBulkFlags.DryRun, stashApplyBulkFlags.Format)
-	return errPartialFailure(result.Summary[repository.StatusError], result.TotalProcessed)
+	outputErr := printBulkStashResult(result, "apply", stashApplyBulkFlags.DryRun, stashApplyBulkFlags.Format)
+	return errors.Join(outputErr, errPartialFailure(result.Summary[repository.StatusError], result.TotalProcessed))
 }
 
-func printBulkStashResult(result *repository.BulkStashResult, operation string, dryRun bool, format string) {
+func printBulkStashResult(result *repository.BulkStashResult, operation string, dryRun bool, format string) error {
 	if format == "json" || format == "llm" {
-		displayStashResultsStructured(result, operation, format)
-		return
+		return displayStashResultsStructured(result, operation, format)
 	}
 
 	modeStr := ""
@@ -351,6 +351,7 @@ func printBulkStashResult(result *repository.BulkStashResult, operation string, 
 	fmt.Printf("Repositories: %d scanned, %d processed\n", result.TotalScanned, result.TotalProcessed)
 	fmt.Printf("Total stashes: %d\n", result.TotalStashCount)
 	fmt.Printf("Duration: %s\n", result.Duration.Round(time.Millisecond))
+	return nil
 }
 
 type StashJSONOutput struct {
@@ -368,7 +369,7 @@ type StashRepositoryJSONOutput struct {
 	Message string `json:"message,omitempty"`
 }
 
-func displayStashResultsStructured(result *repository.BulkStashResult, operation, format string) {
+func displayStashResultsStructured(result *repository.BulkStashResult, operation, format string) error {
 	output := StashJSONOutput{
 		Operation:      operation,
 		TotalScanned:   result.TotalScanned,
@@ -386,5 +387,5 @@ func displayStashResultsStructured(result *repository.BulkStashResult, operation
 		})
 	}
 
-	writeBulkOutput(format, output)
+	return writeBulkOutput(format, output)
 }

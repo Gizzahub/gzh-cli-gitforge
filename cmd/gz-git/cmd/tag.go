@@ -5,6 +5,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -227,8 +228,8 @@ func runBulkTagCreate(ctx context.Context, directory, tagName string) error {
 		return fmt.Errorf("bulk tag create failed: %w", err)
 	}
 
-	printBulkTagResult(result, "create", tagCreateBulkFlags.DryRun, tagCreateBulkFlags.Format)
-	return errPartialFailure(result.Summary[repository.StatusError], result.TotalProcessed)
+	outputErr := printBulkTagResult(result, "create", tagCreateBulkFlags.DryRun, tagCreateBulkFlags.Format)
+	return errors.Join(outputErr, errPartialFailure(result.Summary[repository.StatusError], result.TotalProcessed))
 }
 
 func runTagAuto(cmd *cobra.Command, args []string) error {
@@ -313,8 +314,8 @@ func runBulkTagList(ctx context.Context, directory string) error {
 		return fmt.Errorf("bulk tag list failed: %w", err)
 	}
 
-	printBulkTagResult(result, "list", false, tagListBulkFlags.Format)
-	return errPartialFailure(result.Summary[repository.StatusError], result.TotalProcessed)
+	outputErr := printBulkTagResult(result, "list", false, tagListBulkFlags.Format)
+	return errors.Join(outputErr, errPartialFailure(result.Summary[repository.StatusError], result.TotalProcessed))
 }
 
 func runTagPush(cmd *cobra.Command, args []string) error {
@@ -394,8 +395,8 @@ func runBulkTagPush(ctx context.Context, directory string) error {
 		return fmt.Errorf("bulk tag push failed: %w", err)
 	}
 
-	printBulkTagResult(result, "push", tagPushBulkFlags.DryRun, tagPushBulkFlags.Format)
-	return errPartialFailure(result.Summary[repository.StatusError], result.TotalProcessed)
+	outputErr := printBulkTagResult(result, "push", tagPushBulkFlags.DryRun, tagPushBulkFlags.Format)
+	return errors.Join(outputErr, errPartialFailure(result.Summary[repository.StatusError], result.TotalProcessed))
 }
 
 func runTagStatus(cmd *cobra.Command, args []string) error {
@@ -436,15 +437,14 @@ func runTagStatus(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("tag status failed: %w", err)
 	}
 
-	printBulkTagResult(result, "status", false, tagStatusBulkFlags.Format)
-	return errPartialFailure(result.Summary[repository.StatusError], result.TotalProcessed)
+	outputErr := printBulkTagResult(result, "status", false, tagStatusBulkFlags.Format)
+	return errors.Join(outputErr, errPartialFailure(result.Summary[repository.StatusError], result.TotalProcessed))
 }
 
-func printBulkTagResult(result *repository.BulkTagResult, operation string, dryRun bool, format string) {
+func printBulkTagResult(result *repository.BulkTagResult, operation string, dryRun bool, format string) error {
 	// JSON or LLM output mode
 	if format == "json" || format == "llm" {
-		displayTagResultsStructured(result, operation, format)
-		return
+		return displayTagResultsStructured(result, operation, format)
 	}
 
 	modeStr := ""
@@ -492,6 +492,7 @@ func printBulkTagResult(result *repository.BulkTagResult, operation string, dryR
 	fmt.Printf("Repositories: %d scanned, %d processed\n", result.TotalScanned, result.TotalProcessed)
 	fmt.Printf("Total tags: %d\n", result.TotalTagCount)
 	fmt.Printf("Duration: %s\n", result.Duration.Round(time.Millisecond))
+	return nil
 }
 
 // TagJSONOutput represents the JSON output structure for tag command.
@@ -511,7 +512,7 @@ type TagRepositoryJSONOutput struct {
 	Message string `json:"message,omitempty"`
 }
 
-func displayTagResultsStructured(result *repository.BulkTagResult, operation, format string) {
+func displayTagResultsStructured(result *repository.BulkTagResult, operation, format string) error {
 	output := TagJSONOutput{
 		Operation:      operation,
 		TotalScanned:   result.TotalScanned,
@@ -529,5 +530,5 @@ func displayTagResultsStructured(result *repository.BulkTagResult, operation, fo
 		})
 	}
 
-	writeBulkOutput(format, output)
+	return writeBulkOutput(format, output)
 }

@@ -5,6 +5,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 
@@ -168,22 +169,20 @@ func runPull(cmd *cobra.Command, args []string) error {
 		fmt.Printf("Scan complete: no repositories found\n")
 	}
 
-	// Display results (always output for JSON format, otherwise respect quiet flag)
-	if pullFlags.Format == "json" || !quiet {
-		displayPullResults(result)
+	// Display results (--quiet only drops human output)
+	var outputErr error
+	if shouldShowResults(pullFlags.Format, quiet) {
+		outputErr = displayPullResults(result)
 	}
 
 	pullFailed := syncFailures(result.Summary)
 	if !pullPush {
-		return errPartialFailure(pullFailed, result.TotalProcessed)
+		return errors.Join(outputErr, errPartialFailure(pullFailed, result.TotalProcessed))
 	}
 
-	pushFailed, pushProcessed, err := runPullPush(ctx, client, effective, opts, result)
-	if err != nil {
-		return err
-	}
+	pushFailed, pushProcessed, pushErr := runPullPush(ctx, client, effective, opts, result)
 
-	return errPartialFailure(pullFailed+pushFailed, max(result.TotalProcessed, pushProcessed))
+	return errors.Join(outputErr, pushErr, errPartialFailure(pullFailed+pushFailed, max(result.TotalProcessed, pushProcessed)))
 }
 
 func runPullWatch(ctx context.Context, client repository.Client, opts repository.BulkPullOptions) error {
@@ -209,14 +208,16 @@ func executePull(ctx context.Context, client repository.Client, opts repository.
 	}
 
 	// Display results
-	if !quiet {
-		displayPullResults(result)
+	if shouldShowResults(pullFlags.Format, quiet) {
+		if err := displayPullResults(result); err != nil {
+			return err
+		}
 	}
 
 	return nil
 }
 
-func displayPullResults(result *repository.BulkPullResult) {
+func displayPullResults(result *repository.BulkPullResult) error {
 	rows := make([]BulkRenderRow, 0, len(result.Repositories))
 	for _, repo := range result.Repositories {
 		rows = append(rows, BulkRenderRow{
@@ -243,7 +244,7 @@ func displayPullResults(result *repository.BulkPullResult) {
 		issueStatuses["auth-required"] = true
 	}
 
-	RenderBulkResults(os.Stdout, BulkRenderConfig{
+	return RenderBulkResults(os.Stdout, BulkRenderConfig{
 		Title:          "=== Pull Results ===",
 		Verb:           "Pulled",
 		Format:         pullFlags.Format,

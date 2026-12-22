@@ -6,6 +6,7 @@ package cmd
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/signal"
@@ -210,9 +211,8 @@ func runClone(cmd *cobra.Command, args []string) error {
 	}
 
 	// Display results
-	displayCloneResults(result)
-
-	return errPartialFailure(result.TotalFailed, result.TotalRequested)
+	outputErr := displayCloneResults(result)
+	return errors.Join(outputErr, errPartialFailure(result.TotalFailed, result.TotalRequested))
 }
 
 // collectCloneURLs collects URLs from --url flags and --file.
@@ -252,11 +252,10 @@ func collectCloneURLs(urlFlags []string, filePath string) ([]string, error) {
 	return urls, nil
 }
 
-func displayCloneResults(result *repository.BulkCloneResult) {
+func displayCloneResults(result *repository.BulkCloneResult) error {
 	// JSON or LLM output mode
 	if cloneFlags.Format == "json" || cloneFlags.Format == "llm" {
-		displayCloneResultsStructured(result, cloneFlags.Format)
-		return
+		return displayCloneResultsStructured(result, cloneFlags.Format)
 	}
 
 	fmt.Println()
@@ -286,6 +285,7 @@ func displayCloneResults(result *repository.BulkCloneResult) {
 			displayCloneRepositoryResult(repo)
 		}
 	}
+	return nil
 }
 
 func displayCloneRepositoryResult(repo repository.RepositoryCloneResult) {
@@ -351,7 +351,7 @@ type CloneRepositoryJSONItem struct {
 	Error      string `json:"error,omitempty"`
 }
 
-func displayCloneResultsStructured(result *repository.BulkCloneResult, format string) {
+func displayCloneResultsStructured(result *repository.BulkCloneResult, format string) error {
 	output := CloneJSONOutput{
 		TotalRequested: result.TotalRequested,
 		TotalCloned:    result.TotalCloned,
@@ -377,7 +377,7 @@ func displayCloneResultsStructured(result *repository.BulkCloneResult, format st
 		output.Repositories = append(output.Repositories, item)
 	}
 
-	writeBulkOutput(format, output)
+	return writeBulkOutput(format, output)
 }
 
 // ============================================================================

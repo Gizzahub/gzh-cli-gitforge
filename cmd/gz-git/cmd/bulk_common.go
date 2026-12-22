@@ -240,6 +240,12 @@ func shouldShowProgress(format string, quiet bool) bool {
 	return !quiet && !cliutil.IsMachineFormat(format)
 }
 
+// shouldShowResults returns true if the results should be written. A machine
+// format is the result itself, so --quiet only drops the human one.
+func shouldShowResults(format string, quiet bool) bool {
+	return !quiet || cliutil.IsMachineFormat(format)
+}
+
 // getBulkStatusIcon returns the appropriate icon for bulk operation status.
 // The changesCount parameter indicates actual changes (commits behind/ahead/pushed).
 // Icons: ✓ (changes occurred/clean), = (no changes), ✗ (error), ⚠ (warning), ⊘ (skipped).
@@ -463,7 +469,7 @@ type StatusRepositoryJSONOutput struct {
 
 // displayStatusResultsStructured displays BulkStatusResult in structured format (JSON/LLM).
 // Shared by status and info commands.
-func displayStatusResultsStructured(result *repository.BulkStatusResult, format string) {
+func displayStatusResultsStructured(result *repository.BulkStatusResult, format string) error {
 	output := StatusJSONOutput{
 		TotalScanned:   result.TotalScanned,
 		TotalProcessed: result.TotalProcessed,
@@ -490,7 +496,7 @@ func displayStatusResultsStructured(result *repository.BulkStatusResult, format 
 		output.Repositories = append(output.Repositories, repoOutput)
 	}
 
-	writeBulkOutput(format, output)
+	return writeBulkOutput(format, output)
 }
 
 // RunBulkWatch runs a bulk operation in watch mode with proper signal handling.
@@ -614,15 +620,22 @@ func readYesNo(r io.Reader) (bool, error) {
 
 // writeBulkOutput serializes the output for bulk operations based on the format.
 // It handles "json" and "llm" formats centrally.
-func writeBulkOutput(format string, output any) {
+func writeBulkOutput(format string, output any) error {
+	return writeBulkOutputTo(os.Stdout, format, output)
+}
+
+// writeBulkOutputTo reports a failed write to its caller: a script reading the
+// machine format must not see exit 0 for a document it never received.
+func writeBulkOutputTo(w io.Writer, format string, output any) error {
 	switch format {
 	case "json":
-		if err := cliutil.WriteJSON(os.Stdout, output, true); err != nil {
-			fmt.Fprintf(os.Stderr, "error writing JSON: %v\n", err)
+		if err := cliutil.WriteJSON(w, output, true); err != nil {
+			return fmt.Errorf("write json output: %w", err)
 		}
 	case "llm":
-		if err := cliutil.WriteLLM(os.Stdout, output); err != nil {
-			fmt.Fprintf(os.Stderr, "error writing LLM: %v\n", err)
+		if err := cliutil.WriteLLM(w, output); err != nil {
+			return fmt.Errorf("write llm output: %w", err)
 		}
 	}
+	return nil
 }

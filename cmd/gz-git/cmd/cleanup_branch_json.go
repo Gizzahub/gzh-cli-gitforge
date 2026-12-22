@@ -44,8 +44,8 @@ type cleanupBranchRepoJSONOutput struct {
 	RetireRefusals []repository.RetireRefusalEntry `json:"retire_refusals,omitempty"`
 }
 
-func writeCleanupBranchJSON(output cleanupBranchJSONOutput) {
-	writeBulkOutput(cleanupBranchBulkFlags.Format, output)
+func writeCleanupBranchJSON(output cleanupBranchJSONOutput) error {
+	return writeBulkOutput(cleanupBranchBulkFlags.Format, output)
 }
 
 func cleanupBranchJSONFromBulk(result *repository.BulkCleanupResult, dryRun bool) cleanupBranchJSONOutput {

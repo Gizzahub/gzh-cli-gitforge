@@ -6,6 +6,7 @@ package cmd
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -534,9 +535,8 @@ func runCloneFromFlatConfig(ctx context.Context, config *CloneConfig, directory 
 	}
 
 	results := cloneRepositoriesParallel(ctx, client, config.Repositories, baseOpts, "", nil)
-	displayCloneResults(results)
-
-	return errPartialFailure(results.TotalFailed, results.TotalRequested)
+	outputErr := displayCloneResults(results)
+	return errors.Join(outputErr, errPartialFailure(results.TotalFailed, results.TotalRequested))
 }
 
 // runCloneFromGroupedConfig handles grouped format (named groups with targets).
@@ -617,9 +617,8 @@ func runCloneFromGroupedConfig(ctx context.Context, config *CloneConfig, directo
 	}
 
 	allResults.Duration = time.Since(startTime)
-	displayCloneResults(allResults)
-
-	return errPartialFailure(allResults.TotalFailed, allResults.TotalRequested)
+	outputErr := displayCloneResults(allResults)
+	return errors.Join(outputErr, errPartialFailure(allResults.TotalFailed, allResults.TotalRequested))
 }
 
 // buildGroupCloneOptions builds clone options for a specific group.
