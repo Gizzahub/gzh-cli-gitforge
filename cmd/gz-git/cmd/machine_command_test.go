@@ -66,9 +66,28 @@ func findMachineCommand(t *testing.T, line string) *cobra.Command {
 	return command
 }
 
-// runMachineCommand runs line through the real argument parser and returns what
-// it wrote to stdout. It restores every flag it set, because the commands keep
-// their flag values in package variables.
+// resetFlags puts every flag of command back to its default. The commands keep
+// flag values in package variables, which other tests also assign directly.
+func resetFlags(t *testing.T, command *cobra.Command) {
+	t.Helper()
+	reset := func(flag *pflag.Flag) {
+		var err error
+		if list, ok := flag.Value.(pflag.SliceValue); ok && flag.DefValue == "[]" {
+			err = list.Replace(nil)
+		} else {
+			err = flag.Value.Set(flag.DefValue)
+		}
+		if err != nil {
+			t.Errorf("reset --%s: %v", flag.Name, err)
+		}
+		flag.Changed = false
+	}
+	command.InheritedFlags().VisitAll(reset)
+	command.Flags().VisitAll(reset)
+}
+
+// runMachineCommand runs line through the real argument parser, starting from
+// default flags, and returns what it wrote to stdout.
 func runMachineCommand(t *testing.T, line, dir, format string, silent bool) (string, error) {
 	t.Helper()
 	var args []string
@@ -83,20 +102,11 @@ func runMachineCommand(t *testing.T, line, dir, format string, silent bool) (str
 		}
 		args = append(args, dir)
 	}
+	command := findMachineCommand(t, line)
+	resetFlags(t, command)
 	defer func() {
 		rootCmd.SetArgs(nil)
-		findMachineCommand(t, line).Flags().Visit(func(flag *pflag.Flag) {
-			var err error
-			if list, ok := flag.Value.(pflag.SliceValue); ok {
-				err = list.Replace(nil)
-			} else {
-				err = flag.Value.Set(flag.DefValue)
-			}
-			if err != nil {
-				t.Errorf("reset --%s: %v", flag.Name, err)
-			}
-			flag.Changed = false
-		})
+		resetFlags(t, command)
 	}()
 
 	setCommandGroups(rootCmd)
@@ -141,6 +151,27 @@ func resetMachineCommandState(t *testing.T) {
 // llmTopLevel matches an unindented line of the llm format: an upper-case key.
 var llmTopLevel = regexp.MustCompile(`^[A-Z][A-Z0-9_]*:`)
 
+// addMultiLineValues records each line of the multi-line strings in value. The
+// llm formatter writes those lines without indentation.
+func addMultiLineValues(value any, lines map[string]bool) {
+	switch value := value.(type) {
+	case map[string]any:
+		for _, child := range value {
+			addMultiLineValues(child, lines)
+		}
+	case []any:
+		for _, child := range value {
+			addMultiLineValues(child, lines)
+		}
+	case string:
+		if strings.Contains(value, "\n") {
+			for _, line := range strings.Split(value, "\n") {
+				lines[line] = true
+			}
+		}
+	}
+}
+
 // A script that asked for a machine format must always receive one document and
 // nothing else, with and without --quiet, whether or not there was anything to
 // act on. The exit status is the command's own verdict and is not checked here.
@@ -167,8 +198,11 @@ func TestMachineFormatAlwaysWritesOneDocument(t *testing.T) {
 					if strings.TrimSpace(out) == "" {
 						t.Errorf("quiet=%t: llm output is empty (command error: %v)", silent, err)
 					}
+					values := map[string]bool{}
+					addMultiLineValues(document, values)
 					for text := range strings.Lines(out) {
-						if strings.TrimSpace(text) != "" && !strings.HasPrefix(text, " ") && !llmTopLevel.MatchString(text) {
+						text = strings.TrimSuffix(text, "\n")
+						if strings.TrimSpace(text) != "" && !strings.HasPrefix(text, " ") && !llmTopLevel.MatchString(text) && !values[text] {
 							t.Errorf("quiet=%t: %q is not in the llm format:\n%s", silent, text, out)
 						}
 					}
@@ -227,5 +261,63 @@ func TestCleanMachineFormatStillNeedsConfirmation(t *testing.T) {
 	}
 	if _, statErr := os.Stat(untracked); statErr != nil {
 		t.Errorf("untracked file is gone: %v", statErr)
+	}
+}
+
+// Answering no at the prompt deletes nothing and still yields the document, so
+// a script cannot mistake a declined run for an empty success.
+func TestDeclinedConfirmationWritesPreviewDocument(t *testing.T) {
+	prevInteractive, prevStdin := stdinIsInteractive, os.Stdin
+	stdinIsInteractive = func() bool { return true }
+	t.Cleanup(func() { stdinIsInteractive, os.Stdin = prevInteractive, prevStdin })
+
+	for line, wantStatus := range map[string]string{
+		"clean --force DIR":                   "would-clean",
+		"cleanup branch --merged --force DIR": "would-cleanup",
+	} {
+		t.Run(line, func(t *testing.T) {
+			resetMachineCommandState(t)
+			parent := setupBulkParent(t)
+			repo := filepath.Join(parent, "r1")
+			untracked := filepath.Join(repo, "untracked.txt")
+			if err := os.WriteFile(untracked, []byte("keep"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			runGit(t, repo, "branch", "already-merged")
+			t.Chdir(parent)
+
+			answer := filepath.Join(t.TempDir(), "answer")
+			if err := os.WriteFile(answer, []byte("n\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			stdin, err := os.Open(answer)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				if err := stdin.Close(); err != nil {
+					t.Errorf("close stdin: %v", err)
+				}
+			}()
+			os.Stdin = stdin
+
+			out, err := runMachineCommand(t, line, parent, "json", false)
+			if err != nil {
+				t.Errorf("declined run failed: %v", err)
+			}
+			var document struct {
+				Summary map[string]int `json:"summary"`
+			}
+			if jsonErr := json.Unmarshal([]byte(out), &document); jsonErr != nil {
+				t.Fatalf("stdout is not one document: %v\n%s", jsonErr, out)
+			}
+			if document.Summary[wantStatus] != 1 {
+				t.Errorf("summary = %v, want one %s", document.Summary, wantStatus)
+			}
+			if _, statErr := os.Stat(untracked); statErr != nil {
+				t.Errorf("untracked file is gone: %v", statErr)
+			}
+			runGit(t, repo, "rev-parse", "--verify", "refs/heads/already-merged")
+		})
 	}
 }

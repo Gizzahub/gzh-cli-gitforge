@@ -590,7 +590,7 @@ func withInterruptCancel(ctx context.Context) (context.Context, context.CancelFu
 // confirmation answer is read from stdin, so the gate keys on stdin (not stdout):
 // a piped or CI invocation is treated as non-interactive. It shares cliutil's
 // TTY detection with the color gate.
-func stdinIsInteractive() bool {
+var stdinIsInteractive = func() bool {
 	return cliutil.IsTerminal(os.Stdin.Fd())
 }
 

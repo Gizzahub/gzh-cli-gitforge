@@ -316,11 +316,15 @@ func runBulkCleanupBranch(ctx context.Context, directory string, excludePatterns
 	// Destructive execute path: preview what would be deleted, then require
 	// confirmation (bulk × destructive) before actually deleting.
 	if !cleanupBranchDryRun {
-		proceed, err := confirmBulkCleanupBranch(ctx, client, opts)
+		preview, proceed, err := confirmBulkCleanupBranch(ctx, client, opts)
 		if err != nil {
 			return err
 		}
 		if !proceed {
+			if cliutil.IsMachineFormat(cleanupBranchBulkFlags.Format) {
+				// Declined: the preview says what was left in place.
+				return reportBulkCleanupBranch(preview, true)
+			}
 			if shouldShowProgress(cleanupBranchBulkFlags.Format, quiet) {
 				fmt.Println("Aborted. No branches were deleted.")
 			}
@@ -341,12 +345,18 @@ func runBulkCleanupBranch(ctx context.Context, directory string, excludePatterns
 		return fmt.Errorf("bulk cleanup failed: %w", err)
 	}
 
+	return reportBulkCleanupBranch(result, cleanupBranchDryRun)
+}
+
+// reportBulkCleanupBranch writes the result and turns per-repository failures
+// into the exit status.
+func reportBulkCleanupBranch(result *repository.BulkCleanupResult, dryRun bool) error {
 	format := cleanupBranchBulkFlags.Format
 	var outputErr error
 	if format == "json" || format == "llm" {
-		outputErr = writeCleanupBranchJSON(cleanupBranchJSONFromBulk(result, cleanupBranchDryRun))
+		outputErr = writeCleanupBranchJSON(cleanupBranchJSONFromBulk(result, dryRun))
 	} else if !quiet || format == "default" || format == "compact" {
-		printBulkCleanupBranchResult(result, cleanupBranchDryRun)
+		printBulkCleanupBranchResult(result, dryRun)
 	}
 
 	return errors.Join(outputErr, errPartialFailure(result.Summary[repository.StatusError], result.TotalProcessed))
@@ -354,15 +364,15 @@ func runBulkCleanupBranch(ctx context.Context, directory string, excludePatterns
 
 // confirmBulkCleanupBranch runs a dry-run preview, prints the branches that
 // would be deleted, and asks the user to confirm before the real deletion.
-// It returns (proceed, err): proceed is false when nothing would be deleted or
-// the user declines; a non-interactive run without --yes returns an error.
-func confirmBulkCleanupBranch(ctx context.Context, client repository.Client, opts repository.BulkCleanupOptions) (bool, error) {
+// It returns the preview and whether to proceed: proceed is false when nothing
+// would be deleted or the user declines; a non-interactive run without --yes returns an error.
+func confirmBulkCleanupBranch(ctx context.Context, client repository.Client, opts repository.BulkCleanupOptions) (*repository.BulkCleanupResult, bool, error) {
 	previewOpts := opts
 	previewOpts.DryRun = true
 
 	preview, err := client.BulkCleanup(ctx, previewOpts)
 	if err != nil {
-		return false, fmt.Errorf("bulk cleanup preview failed: %w", err)
+		return nil, false, fmt.Errorf("bulk cleanup preview failed: %w", err)
 	}
 
 	branchCount := 0
@@ -379,12 +389,12 @@ func confirmBulkCleanupBranch(ctx context.Context, client repository.Client, opt
 		// Machine output still needs the empty JSON document from the real
 		// run; returning true lets BulkCleanup emit status=nothing-to-do.
 		if machine {
-			return true, nil
+			return preview, true, nil
 		}
 		if !quiet {
 			fmt.Println("\n✓ No branches to clean up")
 		}
-		return false, nil
+		return preview, false, nil
 	}
 
 	if !machine && !quiet {
@@ -396,7 +406,8 @@ func confirmBulkCleanupBranch(ctx context.Context, client repository.Client, opt
 		}
 	}
 
-	return confirmDestructiveBulk(cleanupBranchYes)
+	proceed, err := confirmDestructiveBulk(cleanupBranchYes)
+	return preview, proceed, err
 }
 
 // confirmationLines renders what a bulk run will actually delete, one entry per

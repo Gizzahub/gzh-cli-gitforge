@@ -165,6 +165,10 @@ func runClean(cmd *cobra.Command, args []string) error {
 				// since, without the confirmation it needs.
 				return reportCleanResults(preview, dryRun)
 			}
+			if cliutil.IsMachineFormat(cleanFlags.Format) {
+				// Declined: the preview says what was left in place.
+				return reportCleanResults(preview, true)
+			}
 			if shouldShowProgress(cleanFlags.Format, quiet) {
 				fmt.Println("Aborted. No files were deleted.")
 			}

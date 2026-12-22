@@ -294,7 +294,7 @@ reporting it as failed.
 ## A bulk command printed nothing
 
 `--quiet` hides the text report of bulk commands such as `status`, `fetch`,
-`pull` and `push`; a few commands, such as `info` and `worktree list`, still
+`pull` and `push`; a few commands, such as `info` and `tag list`, still
 print theirs. `--format json` and `--format llm` always print the result. If
 output is missing without `-q`, check the exit code before assuming the command
 was skipped:
