@@ -431,8 +431,12 @@ type WatchConfig struct {
 }
 
 // printScanningMessage prints the standard scanning message for bulk operations.
-// This centralizes the message format for consistency across all bulk commands.
-func printScanningMessage(directory string, depth, parallel int, dryRun bool) {
+// It takes the output format and quiet itself, so no command can put the line
+// into a machine-format document by forgetting to check.
+func printScanningMessage(format string, quiet bool, directory string, depth, parallel int, dryRun bool) {
+	if !shouldShowProgress(format, quiet) {
+		return
+	}
 	suffix := ""
 	if dryRun {
 		suffix = " [DRY-RUN]"
@@ -502,9 +506,9 @@ func displayStatusResultsStructured(result *repository.BulkStatusResult, format 
 // RunBulkWatch runs a bulk operation in watch mode with proper signal handling.
 // This centralizes the watch loop logic used by fetch, pull, push, and status commands.
 func RunBulkWatch(cfg WatchConfig, executor WatchExecutor) error {
-	if !cfg.Quiet {
+	if shouldShowProgress(cfg.Format, cfg.Quiet) {
 		fmt.Printf("Starting watch mode: %s every %s\n", cfg.OperationName, cfg.Interval)
-		printScanningMessage(cfg.Directory, cfg.MaxDepth, cfg.Parallel, false)
+		printScanningMessage(cfg.Format, cfg.Quiet, cfg.Directory, cfg.MaxDepth, cfg.Parallel, false)
 		fmt.Println("Press Ctrl+C to stop...")
 		fmt.Println()
 	}
@@ -527,7 +531,7 @@ func RunBulkWatch(cfg WatchConfig, executor WatchExecutor) error {
 	for {
 		select {
 		case <-sigChan:
-			if !cfg.Quiet {
+			if shouldShowProgress(cfg.Format, cfg.Quiet) {
 				fmt.Println("\nStopping watch...")
 			}
 			return nil

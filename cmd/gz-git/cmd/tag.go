@@ -219,9 +219,7 @@ func runBulkTagCreate(ctx context.Context, directory, tagName string) error {
 		Logger:         repository.NewNoopLogger(),
 	}
 
-	if shouldShowProgress(tagCreateBulkFlags.Format, quiet) {
-		printScanningMessage(directory, tagCreateBulkFlags.Depth, tagCreateBulkFlags.Parallel, tagCreateBulkFlags.DryRun)
-	}
+	printScanningMessage(tagCreateBulkFlags.Format, quiet, directory, tagCreateBulkFlags.Depth, tagCreateBulkFlags.Parallel, tagCreateBulkFlags.DryRun)
 
 	result, err := client.BulkTag(ctx, opts)
 	if err != nil {
@@ -305,9 +303,7 @@ func runBulkTagList(ctx context.Context, directory string) error {
 		Logger:         repository.NewNoopLogger(),
 	}
 
-	if shouldShowProgress(tagListBulkFlags.Format, quiet) {
-		printScanningMessage(directory, tagListBulkFlags.Depth, tagListBulkFlags.Parallel, false)
-	}
+	printScanningMessage(tagListBulkFlags.Format, quiet, directory, tagListBulkFlags.Depth, tagListBulkFlags.Parallel, false)
 
 	result, err := client.BulkTag(ctx, opts)
 	if err != nil {
@@ -386,9 +382,7 @@ func runBulkTagPush(ctx context.Context, directory string) error {
 		Logger:         repository.NewNoopLogger(),
 	}
 
-	if shouldShowProgress(tagPushBulkFlags.Format, quiet) {
-		printScanningMessage(directory, tagPushBulkFlags.Depth, tagPushBulkFlags.Parallel, tagPushBulkFlags.DryRun)
-	}
+	printScanningMessage(tagPushBulkFlags.Format, quiet, directory, tagPushBulkFlags.Depth, tagPushBulkFlags.Parallel, tagPushBulkFlags.DryRun)
 
 	result, err := client.BulkTag(ctx, opts)
 	if err != nil {
@@ -428,9 +422,7 @@ func runTagStatus(cmd *cobra.Command, args []string) error {
 		Logger:         repository.NewNoopLogger(),
 	}
 
-	if shouldShowProgress(tagStatusBulkFlags.Format, quiet) {
-		printScanningMessage(directory, tagStatusBulkFlags.Depth, tagStatusBulkFlags.Parallel, false)
-	}
+	printScanningMessage(tagStatusBulkFlags.Format, quiet, directory, tagStatusBulkFlags.Depth, tagStatusBulkFlags.Parallel, false)
 
 	result, err := client.BulkTag(cmdContext(cmd), opts)
 	if err != nil {

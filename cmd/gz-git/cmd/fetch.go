@@ -133,9 +133,7 @@ func runFetch(cmd *cobra.Command, args []string) error {
 	}
 
 	// One-time fetch
-	if shouldShowProgress(fetchFlags.Format, quiet) {
-		printScanningMessage(directory, fetchFlags.Depth, fetchFlags.Parallel, fetchFlags.DryRun)
-	}
+	printScanningMessage(fetchFlags.Format, quiet, directory, fetchFlags.Depth, fetchFlags.Parallel, fetchFlags.DryRun)
 
 	result, err := client.BulkFetch(ctx, opts)
 	if err != nil {

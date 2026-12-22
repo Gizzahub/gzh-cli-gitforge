@@ -160,9 +160,7 @@ func runBulkStashSave(ctx context.Context, directory string) error {
 		Logger:           repository.NewNoopLogger(),
 	}
 
-	if shouldShowProgress(stashSaveBulkFlags.Format, quiet) {
-		printScanningMessage(directory, stashSaveBulkFlags.Depth, stashSaveBulkFlags.Parallel, stashSaveBulkFlags.DryRun)
-	}
+	printScanningMessage(stashSaveBulkFlags.Format, quiet, directory, stashSaveBulkFlags.Depth, stashSaveBulkFlags.Parallel, stashSaveBulkFlags.DryRun)
 
 	result, err := client.BulkStash(ctx, opts)
 	if err != nil {
@@ -205,9 +203,7 @@ func runBulkStashList(ctx context.Context, directory string) error {
 		Logger:         repository.NewNoopLogger(),
 	}
 
-	if shouldShowProgress(stashListBulkFlags.Format, quiet) {
-		printScanningMessage(directory, stashListBulkFlags.Depth, stashListBulkFlags.Parallel, false)
-	}
+	printScanningMessage(stashListBulkFlags.Format, quiet, directory, stashListBulkFlags.Depth, stashListBulkFlags.Parallel, false)
 
 	result, err := client.BulkStash(ctx, opts)
 	if err != nil {
@@ -251,9 +247,7 @@ func runBulkStashPop(ctx context.Context, directory string) error {
 		Logger:         repository.NewNoopLogger(),
 	}
 
-	if shouldShowProgress(stashPopBulkFlags.Format, quiet) {
-		printScanningMessage(directory, stashPopBulkFlags.Depth, stashPopBulkFlags.Parallel, stashPopBulkFlags.DryRun)
-	}
+	printScanningMessage(stashPopBulkFlags.Format, quiet, directory, stashPopBulkFlags.Depth, stashPopBulkFlags.Parallel, stashPopBulkFlags.DryRun)
 
 	result, err := client.BulkStash(ctx, opts)
 	if err != nil {
@@ -297,9 +291,7 @@ func runBulkStashApply(ctx context.Context, directory string) error {
 		Logger:         repository.NewNoopLogger(),
 	}
 
-	if shouldShowProgress(stashApplyBulkFlags.Format, quiet) {
-		printScanningMessage(directory, stashApplyBulkFlags.Depth, stashApplyBulkFlags.Parallel, stashApplyBulkFlags.DryRun)
-	}
+	printScanningMessage(stashApplyBulkFlags.Format, quiet, directory, stashApplyBulkFlags.Depth, stashApplyBulkFlags.Parallel, stashApplyBulkFlags.DryRun)
 
 	result, err := client.BulkStash(ctx, opts)
 	if err != nil {

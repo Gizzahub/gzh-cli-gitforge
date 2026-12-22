@@ -148,9 +148,7 @@ func runWorktreeList(cmd *cobra.Command, args []string) error {
 func runBulkWorktreeList(ctx context.Context, directory string) error {
 	client := repository.NewClient()
 
-	if shouldShowProgress(worktreeListFlags.Format, quiet) {
-		printScanningMessage(directory, worktreeListFlags.Depth, worktreeListFlags.Parallel, false)
-	}
+	printScanningMessage(worktreeListFlags.Format, quiet, directory, worktreeListFlags.Depth, worktreeListFlags.Parallel, false)
 
 	repoSelection, err := resolveBulkSelection(directory, &worktreeListFlags)
 	if err != nil {

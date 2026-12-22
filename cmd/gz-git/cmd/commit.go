@@ -99,9 +99,7 @@ func runCommit(cmd *cobra.Command, args []string) error {
 	client := repository.NewClient()
 
 	// Scanning phase
-	if shouldShowProgress(commitFlags.Format, quiet) {
-		printScanningMessage(config.directory, commitFlags.Depth, commitFlags.Parallel, commitFlags.DryRun)
-	}
+	printScanningMessage(commitFlags.Format, quiet, config.directory, commitFlags.Depth, commitFlags.Parallel, commitFlags.DryRun)
 
 	// An explicit message map must name real repositories. Verify that on a
 	// dry run before any commit is made.
@@ -145,6 +143,10 @@ func runCommit(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	if canceled {
+		// Nothing was committed; a machine caller still gets the preview.
+		if cliutil.IsMachineFormat(commitFlags.Format) {
+			return displayCommitResults(result)
+		}
 		return nil
 	}
 

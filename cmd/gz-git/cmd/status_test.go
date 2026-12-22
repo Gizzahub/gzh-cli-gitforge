@@ -257,12 +257,22 @@ func TestWriteSummaryAndHealthLines(t *testing.T) {
 }
 
 func TestPrintScanningMessage(t *testing.T) {
-	out := captureStdout(t, func() {
-		printScanningMessage("/tmp/x", 2, 4, true)
-		printScanningMessage("/tmp/x", 2, 4, false)
-	})
-	if !strings.Contains(out, "Scanning") && !strings.Contains(out, "/tmp/x") {
-		t.Logf("scan msg: %q", out)
+	for _, tc := range []struct {
+		format string
+		quiet  bool
+		want   bool
+	}{
+		{"default", false, true},
+		{"compact", false, true},
+		{"default", true, false},
+		{"json", false, false},
+		{"llm", false, false},
+		{"json", true, false},
+	} {
+		out := captureStdout(t, func() { printScanningMessage(tc.format, tc.quiet, "/tmp/x", 2, 4, true) })
+		if got := strings.Contains(out, "/tmp/x"); got != tc.want || (!tc.want && out != "") {
+			t.Errorf("format=%s quiet=%t: stdout = %q, want message %t", tc.format, tc.quiet, out, tc.want)
+		}
 	}
 }
 

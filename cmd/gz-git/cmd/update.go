@@ -139,9 +139,7 @@ func runUpdate(cmd *cobra.Command, args []string) error {
 	}
 
 	// One-time update
-	if shouldShowProgress(updateFlags.Format, quiet) {
-		printScanningMessage(directory, updateFlags.Depth, updateFlags.Parallel, updateFlags.DryRun)
-	}
+	printScanningMessage(updateFlags.Format, quiet, directory, updateFlags.Depth, updateFlags.Parallel, updateFlags.DryRun)
 
 	result, err := client.BulkUpdate(ctx, opts)
 	if err != nil {

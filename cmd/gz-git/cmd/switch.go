@@ -112,9 +112,7 @@ func runSwitch(cmd *cobra.Command, args []string) error {
 	}
 
 	// Print header
-	if !quiet {
-		printScanningMessage(directory, switchFlags.Depth, switchFlags.Parallel, switchFlags.DryRun)
-	}
+	printScanningMessage(switchFlags.Format, quiet, directory, switchFlags.Depth, switchFlags.Parallel, switchFlags.DryRun)
 
 	// Execute bulk switch
 	result, err := client.BulkSwitch(ctx, opts)

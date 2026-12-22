@@ -155,9 +155,7 @@ func runPull(cmd *cobra.Command, args []string) error {
 	}
 
 	// One-time pull
-	if shouldShowProgress(pullFlags.Format, quiet) {
-		printScanningMessage(directory, pullFlags.Depth, pullFlags.Parallel, pullFlags.DryRun)
-	}
+	printScanningMessage(pullFlags.Format, quiet, directory, pullFlags.Depth, pullFlags.Parallel, pullFlags.DryRun)
 
 	result, err := client.BulkPull(ctx, opts)
 	if err != nil {

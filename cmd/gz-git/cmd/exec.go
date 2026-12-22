@@ -120,9 +120,7 @@ func runExec(cmd *cobra.Command, args []string) error {
 		ProgressCallback:  createProgressCallback("Exec", execFlags.Format, quiet),
 	}
 
-	if shouldShowProgress(execFlags.Format, quiet) {
-		printScanningMessage(directory, execFlags.Depth, execFlags.Parallel, execFlags.DryRun)
-	}
+	printScanningMessage(execFlags.Format, quiet, directory, execFlags.Depth, execFlags.Parallel, execFlags.DryRun)
 
 	result, err := client.BulkExec(ctx, opts)
 	if err != nil {

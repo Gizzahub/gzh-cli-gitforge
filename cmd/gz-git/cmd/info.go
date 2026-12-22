@@ -118,8 +118,8 @@ func runInfo(cmd *cobra.Command, args []string) error {
 
 	// The progress line goes to stdout, which in audit mode carries the JSON
 	// document; a caller piping it into a parser must not receive prose.
-	if !infoAudit && shouldShowProgress(infoFlags.Format, quiet) {
-		printScanningMessage(directory, infoFlags.Depth, infoFlags.Parallel, false)
+	if !infoAudit {
+		printScanningMessage(infoFlags.Format, quiet, directory, infoFlags.Depth, infoFlags.Parallel, false)
 	}
 
 	// Setup bulk scan options

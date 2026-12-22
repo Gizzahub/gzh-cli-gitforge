@@ -32,7 +32,7 @@ func commitEditorResult(ctx context.Context, client repository.Client, result *r
 		return nil, false, fmt.Errorf("editor failed: %w", err)
 	}
 	if editedMessages == nil {
-		fmt.Println("Canceled (empty file).")
+		fmt.Fprintln(os.Stderr, "Canceled (empty file).")
 		return result, true, nil
 	}
 	applyCustomMessages(result, editedMessages)

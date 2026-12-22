@@ -137,9 +137,7 @@ func runDiffWatch(_ context.Context, client repository.Client, opts repository.B
 
 func executeDiff(ctx context.Context, client repository.Client, opts repository.BulkDiffOptions) error {
 	// Scanning phase
-	if shouldShowProgress(diffFlags.Format, quiet) {
-		printScanningMessage(opts.Directory, opts.MaxDepth, opts.Parallel, false)
-	}
+	printScanningMessage(diffFlags.Format, quiet, opts.Directory, opts.MaxDepth, opts.Parallel, false)
 
 	// Execute bulk diff
 	result, err := client.BulkDiff(ctx, opts)

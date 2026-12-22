@@ -106,9 +106,7 @@ func runStatus(cmd *cobra.Command, args []string) error {
 	}
 
 	// One-time status check with diagnostic
-	if shouldShowProgress(statusFlags.Format, quiet) {
-		printScanningMessage(directory, statusFlags.Depth, statusFlags.Parallel, false)
-	}
+	printScanningMessage(statusFlags.Format, quiet, directory, statusFlags.Depth, statusFlags.Parallel, false)
 
 	result, err := runDiagnosticStatus(ctx, client, directory, logger)
 	if err != nil {

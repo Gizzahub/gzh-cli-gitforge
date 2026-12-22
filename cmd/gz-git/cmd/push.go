@@ -167,9 +167,7 @@ func runPush(cmd *cobra.Command, args []string) error {
 	}
 
 	// One-time push
-	if shouldShowProgress(pushFlags.Format, quiet) {
-		printScanningMessage(directory, pushFlags.Depth, pushFlags.Parallel, pushFlags.DryRun)
-	}
+	printScanningMessage(pushFlags.Format, quiet, directory, pushFlags.Depth, pushFlags.Parallel, pushFlags.DryRun)
 
 	result, err := client.BulkPush(ctx, opts)
 	if err != nil {

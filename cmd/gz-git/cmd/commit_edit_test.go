@@ -4,6 +4,7 @@
 package cmd
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -43,6 +44,36 @@ func TestCommitEditCanceledCommitsNothing(t *testing.T) {
 				t.Errorf("a commit was created: HEAD %q, was %q", after, before)
 			}
 		})
+	}
+}
+
+// A machine caller that cancels the editor still receives one document, the
+// preview, and the notice stays out of it.
+func TestCommitEditCanceledMachineFormatWritesPreview(t *testing.T) {
+	setCommitTestGlobals(t)
+	isolateConfigHome(t)
+	commitYes, commitEdit = false, true
+	commitFlags.Format = "json"
+	useCommitEditor(t, `: > "$1"`)
+
+	parent := t.TempDir()
+	repo := makeDirtyRepoUnder(t, parent, "r1")
+	before := headSubject(t, repo)
+
+	var err error
+	out := captureStdout(t, func() { err = runCommit(commitCmd, []string{parent}) })
+	if err != nil {
+		t.Fatalf("runCommit: %v", err)
+	}
+	var document CommitJSONOutput
+	if jsonErr := json.Unmarshal([]byte(out), &document); jsonErr != nil {
+		t.Fatalf("stdout is not one document: %v\n%s", jsonErr, out)
+	}
+	if document.TotalDirty != 1 || document.TotalCommitted != 0 {
+		t.Errorf("dirty = %d, committed = %d; want 1 and 0", document.TotalDirty, document.TotalCommitted)
+	}
+	if after := headSubject(t, repo); after != before {
+		t.Errorf("a commit was created: HEAD %q, was %q", after, before)
 	}
 }
 

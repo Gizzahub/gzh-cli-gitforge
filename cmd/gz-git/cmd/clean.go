@@ -173,9 +173,7 @@ func runClean(cmd *cobra.Command, args []string) error {
 	}
 
 	// One-time clean
-	if shouldShowProgress(cleanFlags.Format, quiet) {
-		printScanningMessage(directory, cleanFlags.Depth, cleanFlags.Parallel, dryRun)
-	}
+	printScanningMessage(cleanFlags.Format, quiet, directory, cleanFlags.Depth, cleanFlags.Parallel, dryRun)
 
 	result, err := client.BulkClean(ctx, opts)
 	if err != nil {

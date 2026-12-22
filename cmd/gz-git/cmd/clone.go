@@ -112,7 +112,7 @@ func runClone(cmd *cobra.Command, args []string) error {
 	go func() {
 		<-sigChan
 		if !quiet {
-			fmt.Println("\nInterrupted, canceling...")
+			fmt.Fprintln(os.Stderr, "\nInterrupted, canceling...")
 		}
 		cancel()
 	}()
