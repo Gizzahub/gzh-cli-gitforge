@@ -53,13 +53,19 @@ type RunProtocol struct {
 	// gz-git no longer waits for a host slot or runs a readiness runner,
 	// plan, or preparation profile. IntegrationDurationMS is revalidation
 	// through the target push. All render even when zero.
-	ResourceWaitDurationMS int    `json:"resource_wait_duration_ms"`
-	ValidationDurationMS   int    `json:"validation_duration_ms"`
-	PlanDurationMS         int    `json:"plan_duration_ms"`
-	PreparationDurationMS  int    `json:"preparation_duration_ms"`
-	IntegrationDurationMS  int    `json:"integration_duration_ms"`
-	ExitCode               int    `json:"exit_code"`
-	Error                  string `json:"error,omitempty"`
+	ResourceWaitDurationMS int `json:"resource_wait_duration_ms"`
+	ValidationDurationMS   int `json:"validation_duration_ms"`
+	PlanDurationMS         int `json:"plan_duration_ms"`
+	PreparationDurationMS  int `json:"preparation_duration_ms"`
+	IntegrationDurationMS  int `json:"integration_duration_ms"`
+	// CheckDurationMS and ReclaimDurationMS are the Check and
+	// finishRunReclaim calls of this run. They are omitted when that call
+	// did not run. A finished call of zero milliseconds is 0. Neither value
+	// is added to IntegrationDurationMS. Older readers ignore the keys.
+	CheckDurationMS   *int   `json:"check_duration_ms,omitempty"`
+	ReclaimDurationMS *int   `json:"reclaim_duration_ms,omitempty"`
+	ExitCode          int    `json:"exit_code"`
+	Error             string `json:"error,omitempty"`
 }
 
 // BuildRunProtocol renders a run result. A nil report with an error is still
@@ -82,6 +88,8 @@ func BuildRunProtocol(report *RunReport, err error, exitCode int) *RunProtocol {
 		p.TargetWorktrees = report.TargetWorktrees
 		p.TargetWorktreesError = report.TargetWorktreesError
 		p.IntegrationDurationMS = int(report.IntegrationDuration.Milliseconds())
+		p.CheckDurationMS = measuredDurationMS(report.checkDurationMeasured, report.CheckDuration)
+		p.ReclaimDurationMS = measuredDurationMS(report.reclaimDurationMeasured, report.ReclaimDuration)
 		if report.Check != nil {
 			p.TargetRef = "refs/heads/" + targetBranchName(report.Check.Plan.Target, report.Check.Plan.Remote)
 			if report.Check.Plan.Hotfix {

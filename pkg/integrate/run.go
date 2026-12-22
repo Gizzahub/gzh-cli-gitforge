@@ -57,8 +57,14 @@ type RunReport struct {
 	Receipt *Receipt
 	// IntegrationDuration spans revalidation, the target push and the local
 	// target step (fast-forward or report) of a ready check. Reclaim is
-	// outside it.
-	IntegrationDuration time.Duration
+	// outside it. CheckDuration and ReclaimDuration are those two calls
+	// alone. The measured flags stay false when the call did not run, so a
+	// finished call of zero is distinct from a call that was skipped.
+	IntegrationDuration     time.Duration
+	CheckDuration           time.Duration
+	checkDurationMeasured   bool
+	ReclaimDuration         time.Duration
+	reclaimDurationMeasured bool
 	// pastIntent marks that the run crossed its intent boundary, after which
 	// cancellation no longer applies.
 	pastIntent bool
@@ -158,15 +164,25 @@ func run(ctx context.Context, exec *gitcmd.Executor, opts RunOptions) (*RunRepor
 	// Nothing holds the target: a concurrent integration of it is detected
 	// by revalidation and the exact lease push, and refused, never awaited.
 	opts.requireConfirmedTarget = true
+	checkStarted := time.Now()
 	check, err := Check(ctx, exec, opts.CheckOptions)
+	checkElapsed := time.Since(checkStarted)
 	if canceledByCaller(ctx) {
 		// An interrupted check is neither ready nor rejected.
-		return &RunReport{Check: check}, interruptedBeforePush(ctx, err)
+		report := &RunReport{Check: check}
+		report.recordCheckDuration(checkElapsed)
+		return report, interruptedBeforePush(ctx, err)
 	}
 	if err != nil {
-		return &RunReport{Check: check}, err
+		report := &RunReport{Check: check}
+		report.recordCheckDuration(checkElapsed)
+		return report, err
 	}
 	report, err := runChecked(ctx, exec, opts, check)
+	if report == nil {
+		report = &RunReport{Check: check}
+	}
+	report.recordCheckDuration(checkElapsed)
 	return report, err
 }
 
@@ -345,7 +361,12 @@ func runCheckedWithPush(ctx context.Context, exec *gitcmd.Executor, opts RunOpti
 		return report, ffErr
 	}
 	stopIntegration()
-	return finishRunReclaim(ctx, exec, g, root, common, targetName, report, opts.NoFetch)
+	reclaimStarted := time.Now()
+	report, err = finishRunReclaim(ctx, exec, g, root, common, targetName, report, opts.NoFetch)
+	if report != nil {
+		report.recordReclaimDuration(time.Since(reclaimStarted))
+	}
+	return report, err
 }
 
 func ffTargetWorktrees(ctx context.Context, exec *gitcmd.Executor, g gitRepo, targetName, sourceSHA string) error {

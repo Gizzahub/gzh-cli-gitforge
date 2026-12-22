@@ -211,6 +211,16 @@ func TestRun_DirtyTargetCheckoutLeavesDefaultReclaimIncomplete(t *testing.T) {
 	if _, statErr := os.Stat(fx.Worktree); statErr != nil {
 		t.Fatalf("task worktree = %v; reclaim must not have run", statErr)
 	}
+	if !report.checkDurationMeasured || report.reclaimDurationMeasured {
+		t.Fatalf("measured check %t reclaim %t, want only Check", report.checkDurationMeasured, report.reclaimDurationMeasured)
+	}
+	protocol := BuildRunProtocol(report, err, RunExitReclaimIncomplete)
+	if protocol.CheckDurationMS == nil || protocol.ReclaimDurationMS != nil {
+		t.Fatalf("protocol check %v reclaim %v, want check only", protocol.CheckDurationMS, protocol.ReclaimDurationMS)
+	}
+	if protocol.IntegrationDurationMS != int(report.IntegrationDuration.Milliseconds()) {
+		t.Fatalf("integration_duration_ms = %d, want the integration clock %d", protocol.IntegrationDurationMS, report.IntegrationDuration.Milliseconds())
+	}
 }
 
 func TestObserveTargetWorktrees_RelatesEachTargetCheckout(t *testing.T) {

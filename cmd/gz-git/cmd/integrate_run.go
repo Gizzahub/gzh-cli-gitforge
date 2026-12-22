@@ -88,6 +88,10 @@ exit_code, error).
 resource_wait_duration_ms, validation_duration_ms, plan_duration_ms and
 preparation_duration_ms stay in the document as explicit zeros: gz-git runs
 no repository code, so nothing is admitted, validated or prepared.
+check_duration_ms and reclaim_duration_ms are optional. Each is present
+only when that call ran, including a call that finished in zero
+milliseconds, and is omitted when the call did not run. A missing field
+is not a zero. Neither value is added to integration_duration_ms.
 Without an execution context, source_pushed and the three *_removed fields
 report positive outcomes observed by this invocation; they do not create a
 durable receipt or owner identity. With a receipt, its fields are authoritative.
