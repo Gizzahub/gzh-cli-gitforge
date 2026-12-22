@@ -1,0 +1,168 @@
+// Copyright (c) 2025 Gizzahub
+// SPDX-License-Identifier: MIT
+
+package cmd
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// TestStatusAgentInterfaceProcess runs the real binary the way an agent does and
+// checks the contract in docs/commands/agent-interface.md: exit code, output
+// channel, and an explicit result when there is nothing to report.
+// Guarded by -short because it compiles the binary.
+func TestStatusAgentInterfaceProcess(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping: builds the gz-git binary")
+	}
+
+	bin := filepath.Join(t.TempDir(), "gz-git")
+	if out, err := exec.CommandContext(t.Context(), "go", "build", "-o", bin, "github.com/gizzahub/gzh-cli-gitforge/cmd/gz-git").CombinedOutput(); err != nil {
+		t.Fatalf("build gz-git: %v\n%s", err, out)
+	}
+
+	home := t.TempDir()
+	// An inherited GIT_DIR, as in a Git hook, would send the fixture commands to
+	// the developer's repository, so no GIT_* variable reaches a child.
+	env := slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, "GIT_") })
+	env = append(env,
+		"HOME="+home, "XDG_CONFIG_HOME="+filepath.Join(home, ".config"),
+		"GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1",
+		"GIT_AUTHOR_NAME=T", "GIT_AUTHOR_EMAIL=t@example.com",
+		"GIT_COMMITTER_NAME=T", "GIT_COMMITTER_EMAIL=t@example.com")
+	git := func(dir string, args ...string) error {
+		// Detached maintenance can outlive the test and break TempDir cleanup.
+		c := exec.CommandContext(t.Context(), "git", append([]string{"-c", "maintenance.auto=false", "-c", "gc.auto=0"}, args...)...)
+		c.Dir, c.Env = dir, env
+		return c.Run()
+	}
+	mustGit := func(dir string, args ...string) {
+		t.Helper()
+		if err := git(dir, args...); err != nil {
+			t.Fatalf("git %v: %v", args, err)
+		}
+	}
+	commitFile := func(dir, content string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, "f"), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		mustGit(dir, "add", "f")
+		mustGit(dir, "commit", "-m", content)
+	}
+	status := func(t *testing.T, args ...string) (stdout, stderr string, code int) {
+		t.Helper()
+		var o, e bytes.Buffer
+		c := exec.CommandContext(t.Context(), bin, append([]string{"status", "--skip-fetch"}, args...)...)
+		c.Dir, c.Env, c.Stdout, c.Stderr = home, env, &o, &e
+		var exit *exec.ExitError
+		if err := c.Run(); errors.As(err, &exit) {
+			code = exit.ExitCode()
+		} else if err != nil {
+			t.Fatalf("gz-git status %v: %v", args, err)
+		}
+		return o.String(), e.String(), code
+	}
+
+	empty := t.TempDir()
+	healthy := t.TempDir()
+	mustGit(healthy, "init", "-b", "main", "ok")
+	commitFile(filepath.Join(healthy, "ok"), "base")
+
+	// One healthy repository and one with an unresolved merge.
+	partial := t.TempDir()
+	mustGit(partial, "init", "-b", "main", "ok")
+	commitFile(filepath.Join(partial, "ok"), "base")
+	mustGit(partial, "init", "-b", "main", "conflict")
+	conflict := filepath.Join(partial, "conflict")
+	commitFile(conflict, "base")
+	mustGit(conflict, "switch", "-c", "other")
+	commitFile(conflict, "theirs")
+	mustGit(conflict, "switch", "main")
+	commitFile(conflict, "ours")
+	if err := git(conflict, "merge", "other"); err == nil {
+		t.Fatal("merge must stop on a conflict")
+	}
+
+	type report struct {
+		Total   int `json:"total_repositories"`
+		Summary struct {
+			Healthy int `json:"healthy"`
+			Error   int `json:"error"`
+			Total   int `json:"total"`
+		} `json:"summary"`
+		Repositories []struct {
+			Path string `json:"path"`
+		} `json:"repositories"`
+	}
+	jsonCases := []struct {
+		name, dir             string
+		code, healthy, failed int
+	}{
+		{"empty", empty, 0, 0, 0},
+		{"healthy", healthy, 0, 1, 0},
+		{"partial failure", partial, 2, 1, 1},
+	}
+	for _, tc := range jsonCases {
+		t.Run("json "+tc.name, func(t *testing.T) {
+			stdout, stderr, code := status(t, "--format", "json", tc.dir)
+			if code != tc.code {
+				t.Fatalf("exit code = %d, want %d; stderr %q", code, tc.code, stderr)
+			}
+			var got report
+			if err := json.Unmarshal([]byte(stdout), &got); err != nil {
+				t.Fatalf("stdout is not one JSON document: %v\n%s", err, stdout)
+			}
+			total := tc.healthy + tc.failed
+			if got.Total != total || got.Summary.Total != total || got.Repositories == nil || len(got.Repositories) != total ||
+				got.Summary.Healthy != tc.healthy || got.Summary.Error != tc.failed {
+				t.Errorf("unexpected report: %s", stdout)
+			}
+		})
+	}
+
+	llmCases := []struct {
+		name string
+		args []string
+		code int
+		want []string
+	}{
+		{"empty", []string{empty}, 0, []string{"RESULT: none\n"}},
+		{"healthy", []string{healthy}, 0, []string{"TOTAL_REPOSITORIES: 1\n", "HEALTHY: 1\n"}},
+		{"quiet keeps the result", []string{"--quiet", healthy}, 0, []string{"TOTAL_REPOSITORIES: 1\n"}},
+		{"partial failure", []string{partial}, 2, []string{"TOTAL_REPOSITORIES: 2\n", "ERROR: 1\n", conflict}},
+	}
+	for _, tc := range llmCases {
+		t.Run("llm "+tc.name, func(t *testing.T) {
+			stdout, stderr, code := status(t, append([]string{"--format", "llm"}, tc.args...)...)
+			if code != tc.code {
+				t.Fatalf("exit code = %d, want %d; stderr %q", code, tc.code, stderr)
+			}
+			for _, want := range tc.want {
+				if !strings.Contains(stdout, want) {
+					t.Errorf("stdout misses %q:\n%s", want, stdout)
+				}
+			}
+		})
+	}
+
+	for name, args := range map[string][]string{
+		"missing directory": {"--format", "json", filepath.Join(empty, "missing")},
+		"unknown format":    {"--format", "bogus", empty},
+	} {
+		t.Run(name, func(t *testing.T) {
+			stdout, stderr, code := status(t, args...)
+			if code != 1 || stdout != "" || stderr == "" {
+				t.Errorf("code %d, stdout %q, stderr %q; want 1, empty, a cause", code, stdout, stderr)
+			}
+		})
+	}
+}

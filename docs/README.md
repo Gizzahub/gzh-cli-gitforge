@@ -17,6 +17,7 @@ Root-level docs (`README.md`, `QUICK_START.md`, `CONTRIBUTING.md`, `ARCHITECTURE
 ### CLI (gz-git)
 
 - Command reference and examples: [docs/commands/README.md](commands/README.md)
+- Agent interface scope: [docs/commands/agent-interface.md](commands/agent-interface.md)
 - Watch command guide: [docs/commands/watch.md](commands/watch.md)
 - Watch output design notes: [docs/design/WATCH_OUTPUT_FORMATS.md](design/WATCH_OUTPUT_FORMATS.md)
 - Watch output improvement notes: [docs/design/WATCH_OUTPUT_IMPROVEMENTS.md](design/WATCH_OUTPUT_IMPROVEMENTS.md)

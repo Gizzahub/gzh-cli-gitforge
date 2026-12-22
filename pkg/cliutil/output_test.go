@@ -58,3 +58,16 @@ func TestWriteLLM(t *testing.T) {
 		t.Errorf("WriteLLM output didn't contain expected data: %q", str)
 	}
 }
+
+func TestWriteLLMMarksEmptyResult(t *testing.T) {
+	var buf bytes.Buffer
+	if err := cliutil.WriteLLM(&buf, struct {
+		Total int
+		Items []string
+	}{}); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if got, want := buf.String(), "RESULT: none\n"; got != want {
+		t.Errorf("WriteLLM(all zero) = %q, want %q", got, want)
+	}
+}

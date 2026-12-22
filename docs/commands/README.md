@@ -121,6 +121,10 @@ printf 'api\nweb\n' | gz-git status --select listed --repos-from -
 - `json`: machine-readable output (CI / scripting)
 - `llm`: prompt-friendly output for LLM tooling
 
+The `llm` format drops zero values and empty lists. A result with nothing left to
+print is written as `RESULT: none`. The [agent interface](agent-interface.md)
+defines how automation reads `status`.
+
 ## Core Operations (Bulk)
 
 ### status

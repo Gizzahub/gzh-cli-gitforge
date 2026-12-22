@@ -116,8 +116,8 @@ func runStatus(cmd *cobra.Command, args []string) error {
 		return nil
 	}
 
-	// Display results (always output for JSON format, otherwise respect quiet flag)
-	if statusFlags.Format == "json" || !quiet {
+	// Machine formats are the result itself; --quiet only drops human output.
+	if cliutil.IsMachineFormat(statusFlags.Format) || !quiet {
 		displayDiagnosticResults(result)
 	}
 
