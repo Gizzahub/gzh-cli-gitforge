@@ -322,8 +322,10 @@ func runBulkCleanupBranch(ctx context.Context, directory string, excludePatterns
 		}
 		if !proceed {
 			if cliutil.IsMachineFormat(cleanupBranchBulkFlags.Format) {
-				// Declined: the preview says what was left in place.
-				return reportBulkCleanupBranch(preview, true)
+				// The preview is the result of a declined run and of a run with
+				// nothing to delete. Running for real in the second case could
+				// delete a branch that became eligible since, unconfirmed.
+				return reportBulkCleanupBranch(preview, preview.Summary[repository.StatusWouldCleanup] > 0)
 			}
 			if shouldShowProgress(cleanupBranchBulkFlags.Format, quiet) {
 				fmt.Println("Aborted. No branches were deleted.")
@@ -386,12 +388,7 @@ func confirmBulkCleanupBranch(ctx context.Context, client repository.Client, opt
 
 	machine := cliutil.IsMachineFormat(cleanupBranchBulkFlags.Format)
 	if branchCount == 0 {
-		// Machine output still needs the empty JSON document from the real
-		// run; returning true lets BulkCleanup emit status=nothing-to-do.
-		if machine {
-			return preview, true, nil
-		}
-		if !quiet {
+		if !machine && !quiet {
 			fmt.Println("\n✓ No branches to clean up")
 		}
 		return preview, false, nil
