@@ -5,7 +5,6 @@ package cmd
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -140,6 +139,9 @@ func runWorktreeList(cmd *cobra.Command, args []string) error {
 	if err := resolveBulkDepth(cmd, directory, &worktreeListFlags.Depth); err != nil {
 		return err
 	}
+	if err := validateBulkFormat(worktreeListFlags.Format); err != nil {
+		return err
+	}
 	return runBulkWorktreeList(cmdContext(cmd), directory)
 }
 
@@ -165,7 +167,8 @@ func runBulkWorktreeList(ctx context.Context, directory string) error {
 		return fmt.Errorf("scan failed: %w", err)
 	}
 
-	if len(scanResult.Paths) == 0 {
+	machine := cliutil.IsMachineFormat(worktreeListFlags.Format)
+	if len(scanResult.Paths) == 0 && !machine {
 		if !quiet {
 			fmt.Printf("No repositories found in %s\n", directory)
 		}
@@ -195,8 +198,8 @@ func runBulkWorktreeList(ctx context.Context, directory string) error {
 		results = append(results, repoWorktreeResult{Path: repoPath, Worktrees: worktrees})
 	}
 
-	if worktreeListFlags.Format == "json" {
-		return printWorktreesJSON(results)
+	if machine {
+		return writeWorktrees(worktreeListFlags.Format, results)
 	}
 
 	for _, r := range results {
@@ -359,7 +362,7 @@ func printWorktreesTable(repoPath string, worktrees []*branch.Worktree) {
 	}
 }
 
-// worktreeListJSONOutput is the JSON output structure for worktree list.
+// worktreeListJSONOutput is the machine-format output structure for worktree list.
 type worktreeListJSONOutput struct {
 	Repositories []worktreeRepoJSON `json:"repositories"`
 }
@@ -381,7 +384,7 @@ type worktreeJSON struct {
 	IsDetached bool   `json:"is_detached,omitempty"`
 }
 
-func printWorktreesJSON(results []repoWorktreeResult) error {
+func writeWorktrees(format string, results []repoWorktreeResult) error {
 	output := worktreeListJSONOutput{
 		Repositories: make([]worktreeRepoJSON, 0, len(results)),
 	}
@@ -405,13 +408,7 @@ func printWorktreesJSON(results []repoWorktreeResult) error {
 		output.Repositories = append(output.Repositories, repo)
 	}
 
-	data, err := json.MarshalIndent(output, "", "  ")
-	if err != nil {
-		return fmt.Errorf("failed to marshal JSON: %w", err)
-	}
-
-	fmt.Println(string(data))
-	return nil
+	return writeBulkOutput(format, output)
 }
 
 // worktreeDefaultPath computes the default path for a new worktree.

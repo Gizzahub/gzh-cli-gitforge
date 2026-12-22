@@ -132,7 +132,7 @@ gz-git pull --merge-strategy rebase --push ~/projects
 - force push는 하지 않는다. rebase 뒤의 push는 fast-forward이며, 원격이 거부하면 실패로 보고되고 종료 코드에 반영된다.
 - 종료 코드: 동기화하려 했으나 못 한 repo(conflict, rebase/merge 진행 중, 인증 필요, 오류, 정책 차단)가 하나라도 있으면 2. remote·upstream이 없거나 제외된 repo는 실패로 세지 않는다. `--push` 없는 `pull`의 종료 코드는 그대로다.
 - `gz-git push`와 같은 push 정책(보호 브랜치 등)과 workspace push 권한을 그대로 적용한다.
-- `--merge-strategy rebase` 없이, 또는 `--format json`·`--watch`와 함께 쓰면 실행 전에 거부한다.
+- `--merge-strategy rebase` 없이, 또는 `--format json`·`--format llm`·`--watch`와 함께 쓰면 실행 전에 거부한다.
 - `--dry-run`과 함께 쓰면 pull과 push 모두 미리보기만 한다.
 
 ## 충돌 해결

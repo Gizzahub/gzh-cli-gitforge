@@ -124,8 +124,8 @@ func runHandoffStart(cmd *cobra.Command, args []string) error {
 		return cliutil.NewExitError(2, err)
 	}
 
-	if handoffStartFlags.Format == "json" {
-		if err := encodeJSON(report); err != nil {
+	if cliutil.IsMachineFormat(handoffStartFlags.Format) {
+		if err := writeBulkOutput(handoffStartFlags.Format, report); err != nil {
 			return cliutil.NewExitError(2, err)
 		}
 	} else if !quiet {

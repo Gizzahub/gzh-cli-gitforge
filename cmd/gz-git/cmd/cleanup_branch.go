@@ -321,7 +321,7 @@ func runBulkCleanupBranch(ctx context.Context, directory string, excludePatterns
 			return err
 		}
 		if !proceed {
-			if !quiet {
+			if shouldShowProgress(cleanupBranchBulkFlags.Format, quiet) {
 				fmt.Println("Aborted. No branches were deleted.")
 			}
 			return nil

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"path/filepath"
 
+	"github.com/gizzahub/gzh-cli-gitforge/pkg/cliutil"
 	"github.com/gizzahub/gzh-cli-gitforge/pkg/config"
 	"github.com/gizzahub/gzh-cli-gitforge/pkg/repository"
 )
@@ -18,8 +19,8 @@ func validatePullPush(strategy, format string, watch bool) error {
 	if strategy != "rebase" {
 		return fmt.Errorf("--push requires --merge-strategy rebase (got %q)", strategy)
 	}
-	if format == "json" {
-		return fmt.Errorf("--push does not support --format json: pull and push would emit two documents")
+	if cliutil.IsMachineFormat(format) {
+		return fmt.Errorf("--push does not support --format %s: pull and push would emit two documents", format)
 	}
 	if watch {
 		return fmt.Errorf("--push does not support --watch")

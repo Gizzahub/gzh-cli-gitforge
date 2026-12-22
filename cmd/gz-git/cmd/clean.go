@@ -154,12 +154,18 @@ func runClean(cmd *cobra.Command, args []string) error {
 	// Destructive execute path: preview what would be removed, then require
 	// confirmation (bulk × destructive) before actually deleting.
 	if !dryRun {
-		proceed, err := confirmBulkClean(ctx, client, opts)
+		preview, proceed, err := confirmBulkClean(ctx, client, opts)
 		if err != nil {
 			return err
 		}
 		if !proceed {
-			if !quiet {
+			if preview.TotalFiles == 0 && cliutil.IsMachineFormat(cleanFlags.Format) {
+				// The preview already is the result of a run with nothing to
+				// remove. Running for real instead could delete a file created
+				// since, without the confirmation it needs.
+				return reportCleanResults(preview, dryRun)
+			}
+			if shouldShowProgress(cleanFlags.Format, quiet) {
 				fmt.Println("Aborted. No files were deleted.")
 			}
 			return nil
@@ -180,6 +186,12 @@ func runClean(cmd *cobra.Command, args []string) error {
 		fmt.Printf("Scan complete: no repositories found\n")
 	}
 
+	return reportCleanResults(result, dryRun)
+}
+
+// reportCleanResults writes the result and turns per-repository failures into
+// the exit status.
+func reportCleanResults(result *repository.BulkCleanResult, dryRun bool) error {
 	var outputErr error
 	if shouldShowResults(cleanFlags.Format, quiet) {
 		outputErr = displayCleanResults(result, dryRun)
@@ -190,26 +202,27 @@ func runClean(cmd *cobra.Command, args []string) error {
 
 // confirmBulkClean runs a dry-run preview, prints the files that would be
 // removed, and asks the user to confirm before the real (destructive) clean.
-// It returns (proceed, err): proceed is false when nothing would be removed or
-// the user declines; a non-interactive run without --yes returns an error.
-func confirmBulkClean(ctx context.Context, client repository.Client, opts repository.BulkCleanOptions) (bool, error) {
+// It returns the preview and whether to proceed: proceed is false when nothing
+// would be removed or the user declines; a non-interactive run without --yes
+// returns an error.
+func confirmBulkClean(ctx context.Context, client repository.Client, opts repository.BulkCleanOptions) (*repository.BulkCleanResult, bool, error) {
 	previewOpts := opts
 	previewOpts.DryRun = true
 	previewOpts.ProgressCallback = nil
 
 	preview, err := client.BulkClean(ctx, previewOpts)
 	if err != nil {
-		return false, fmt.Errorf("clean preview failed: %w", err)
+		return nil, false, fmt.Errorf("clean preview failed: %w", err)
 	}
 
 	if preview.TotalFiles == 0 {
-		if !quiet {
+		if shouldShowProgress(cleanFlags.Format, quiet) {
 			fmt.Println("Nothing to clean.")
 		}
-		return false, nil
+		return preview, false, nil
 	}
 
-	if !quiet {
+	if shouldShowProgress(cleanFlags.Format, quiet) {
 		repoCount := 0
 		for _, repo := range preview.Repositories {
 			if repo.FilesCount > 0 {
@@ -224,7 +237,8 @@ func confirmBulkClean(ctx context.Context, client repository.Client, opts reposi
 		}
 	}
 
-	return confirmDestructiveBulk(cleanYes)
+	proceed, err := confirmDestructiveBulk(cleanYes)
+	return preview, proceed, err
 }
 
 func runCleanWatch(ctx context.Context, client repository.Client, opts repository.BulkCleanOptions) error {

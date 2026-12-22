@@ -74,7 +74,7 @@ func TestWorktreeList_SingleRepo(t *testing.T) {
 		t.Skipf("git worktree add not available or failed: %v", err)
 	}
 
-	worktreeListFlags = BulkCommandFlags{}
+	worktreeListFlags = BulkCommandFlags{Format: "default"}
 
 	cmd := &cobra.Command{}
 	err := runWorktreeList(cmd, nil)
@@ -87,7 +87,7 @@ func TestWorktreeList_NotARepo(t *testing.T) {
 	nonRepo := t.TempDir()
 	t.Chdir(nonRepo)
 
-	worktreeListFlags = BulkCommandFlags{}
+	worktreeListFlags = BulkCommandFlags{Format: "default"}
 
 	cmd := &cobra.Command{}
 	err := runWorktreeList(cmd, nil)
@@ -329,8 +329,8 @@ func TestPrintWorktreesJSON(t *testing.T) {
 	}
 
 	// Should not error.
-	err := printWorktreesJSON(results)
+	err := writeWorktrees("json", results)
 	if err != nil {
-		t.Errorf("printWorktreesJSON() error = %v", err)
+		t.Errorf("writeWorktrees() error = %v", err)
 	}
 }

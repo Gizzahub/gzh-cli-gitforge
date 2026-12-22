@@ -188,8 +188,8 @@ func runHandoffEnd(cmd *cobra.Command, args []string) error {
 // finishHandoffEnd renders the report and picks the exit code from the verdict
 // that describes the workspace now.
 func finishHandoffEnd(report *handoffEndReport, verdictSource *handoff.Assessment) error {
-	if handoffEndFlags.Format == "json" {
-		if err := encodeJSON(report); err != nil {
+	if cliutil.IsMachineFormat(handoffEndFlags.Format) {
+		if err := writeBulkOutput(handoffEndFlags.Format, report); err != nil {
 			return cliutil.NewExitError(2, err)
 		}
 	} else if !quiet {

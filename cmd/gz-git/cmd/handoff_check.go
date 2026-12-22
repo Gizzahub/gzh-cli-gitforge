@@ -71,8 +71,8 @@ func runHandoffCheck(cmd *cobra.Command, args []string) error {
 		return cliutil.NewExitError(2, err)
 	}
 
-	if handoffCheckFlags.Format == "json" {
-		if err := encodeJSON(assessment); err != nil {
+	if cliutil.IsMachineFormat(handoffCheckFlags.Format) {
+		if err := writeBulkOutput(handoffCheckFlags.Format, assessment); err != nil {
 			return cliutil.NewExitError(2, err)
 		}
 	} else if !quiet {

@@ -537,10 +537,9 @@ func RunBulkWatch(cfg WatchConfig, executor WatchExecutor) error {
 				fmt.Printf("\n[%s] Running scheduled %s...\n", time.Now().Format("15:04:05"), cfg.OperationName)
 			}
 			if err := executor(); err != nil {
-				if !cfg.Quiet {
-					fmt.Fprintf(os.Stderr, "%s error: %v\n", cfg.OperationName, err)
-				}
-				// Continue watching even on error
+				// Continue watching even on error. --quiet does not hide it:
+				// a watch that keeps running has no exit status to report it.
+				fmt.Fprintf(os.Stderr, "%s error: %v\n", cfg.OperationName, err)
 			}
 		}
 	}

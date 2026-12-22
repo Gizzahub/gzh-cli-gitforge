@@ -21,6 +21,7 @@ func TestValidatePullPush(t *testing.T) {
 		{"merge strategy refused", "merge", "default", false, true},
 		{"ff-only refused", "ff-only", "default", false, true},
 		{"json refused", "rebase", "json", false, true},
+		{"llm refused", "rebase", "llm", false, true},
 		{"watch refused", "rebase", "default", true, true},
 	}
 	for _, tt := range tests {
