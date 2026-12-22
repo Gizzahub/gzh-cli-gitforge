@@ -12,6 +12,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/gizzahub/gzh-cli-gitforge/internal/gitcmd"
 	"github.com/gizzahub/gzh-cli-gitforge/pkg/cliutil"
 	"github.com/gizzahub/gzh-cli-gitforge/pkg/repository"
 	"github.com/gizzahub/gzh-cli-gitforge/pkg/reposync"
@@ -85,8 +86,15 @@ func runStatus(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	// Create client
-	client := repository.NewClient()
+	// Create client. In a partial clone, reading the status can download missing
+	// objects; --skip-fetch promises local state only, so Git must not do that.
+	var clientOpts []repository.ClientOption
+	if statusFlags.SkipFetch {
+		clientOpts = append(clientOpts, repository.WithExecutor(
+			gitcmd.NewExecutor(gitcmd.WithEnv([]string{"GIT_NO_LAZY_FETCH=1"})),
+		))
+	}
+	client := repository.NewClient(clientOpts...)
 
 	// Create logger for verbose mode
 	logger := createBulkLogger(verbose)

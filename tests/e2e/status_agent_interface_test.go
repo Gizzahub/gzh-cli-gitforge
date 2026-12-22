@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Gizzahub
 // SPDX-License-Identifier: MIT
 
-package cmd
+package e2e
 
 import (
 	"bytes"
@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -18,17 +19,8 @@ import (
 // TestStatusAgentInterfaceProcess runs the real binary the way an agent does and
 // checks the contract in docs/commands/agent-interface.md: exit code, output
 // channel, and an explicit result when there is nothing to report.
-// Guarded by -short because it compiles the binary.
 func TestStatusAgentInterfaceProcess(t *testing.T) {
-	if testing.Short() {
-		t.Skip("skipping: builds the gz-git binary")
-	}
-
-	bin := filepath.Join(t.TempDir(), "gz-git")
-	if out, err := exec.CommandContext(t.Context(), "go", "build", "-o", bin, "github.com/gizzahub/gzh-cli-gitforge/cmd/gz-git").CombinedOutput(); err != nil {
-		t.Fatalf("build gz-git: %v\n%s", err, out)
-	}
-
+	bin := findOrBuildBinary(t)
 	home := t.TempDir()
 	// An inherited GIT_DIR, as in a Git hook, would send the fixture commands to
 	// the developer's repository, so no GIT_* variable reaches a child.
@@ -92,6 +84,24 @@ func TestStatusAgentInterfaceProcess(t *testing.T) {
 		t.Fatal("merge must stop on a conflict")
 	}
 
+	// A partial clone whose HEAD blob is missing and whose index makes status want
+	// it for rename detection. A lazy fetch would download it from the source.
+	lazy := t.TempDir()
+	source := filepath.Join(t.TempDir(), "source")
+	mustGit(lazy, "init", "-b", "main", source)
+	content := strings.Repeat("line\n", 200)
+	commitFile(source, content)
+	mustGit(source, "config", "uploadpack.allowFilter", "true")
+	mustGit(source, "config", "uploadpack.allowAnySHA1InWant", "true")
+	mustGit(lazy, "clone", "--no-checkout", "--filter=blob:none", "file://"+filepath.ToSlash(source), "clone")
+	clone := filepath.Join(lazy, "clone")
+	if err := os.WriteFile(filepath.Join(clone, "g"), []byte(content+"more\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	mustGit(clone, "read-tree", "HEAD")
+	mustGit(clone, "rm", "--cached", "f")
+	mustGit(clone, "add", "g")
+
 	type report struct {
 		Total   int `json:"total_repositories"`
 		Summary struct {
@@ -104,16 +114,19 @@ func TestStatusAgentInterfaceProcess(t *testing.T) {
 		} `json:"repositories"`
 	}
 	jsonCases := []struct {
-		name, dir             string
+		name                  string
+		args                  []string
 		code, healthy, failed int
 	}{
-		{"empty", empty, 0, 0, 0},
-		{"healthy", healthy, 0, 1, 0},
-		{"partial failure", partial, 2, 1, 1},
+		{"empty", []string{empty}, 0, 0, 0},
+		{"healthy", []string{healthy}, 0, 1, 0},
+		{"verbose keeps stdout clean", []string{"--verbose", healthy}, 0, 1, 0},
+		{"partial failure", []string{partial}, 2, 1, 1},
+		{"missing object is not fetched", []string{lazy}, 2, 0, 1},
 	}
 	for _, tc := range jsonCases {
 		t.Run("json "+tc.name, func(t *testing.T) {
-			stdout, stderr, code := status(t, "--format", "json", tc.dir)
+			stdout, stderr, code := status(t, append([]string{"--format", "json"}, tc.args...)...)
 			if code != tc.code {
 				t.Fatalf("exit code = %d, want %d; stderr %q", code, tc.code, stderr)
 			}
@@ -154,10 +167,25 @@ func TestStatusAgentInterfaceProcess(t *testing.T) {
 		})
 	}
 
-	for name, args := range map[string][]string{
+	file := filepath.Join(empty, "file")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	failures := map[string][]string{
 		"missing directory": {"--format", "json", filepath.Join(empty, "missing")},
+		"regular file":      {"--format", "json", file},
 		"unknown format":    {"--format", "bogus", empty},
-	} {
+		"verbose bad regex": {"--format", "json", "--verbose", "--include", "[", healthy},
+	}
+	// Root and Windows ignore the mode bits, so the case cannot be set up there.
+	if runtime.GOOS != "windows" && os.Geteuid() != 0 {
+		unreadable := filepath.Join(t.TempDir(), "unreadable")
+		if err := os.Mkdir(unreadable, 0o000); err != nil {
+			t.Fatal(err)
+		}
+		failures["unreadable directory"] = []string{"--format", "json", unreadable}
+	}
+	for name, args := range failures {
 		t.Run(name, func(t *testing.T) {
 			stdout, stderr, code := status(t, args...)
 			if code != 1 || stdout != "" || stderr == "" {

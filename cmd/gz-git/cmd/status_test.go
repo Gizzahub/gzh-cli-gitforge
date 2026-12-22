@@ -43,6 +43,13 @@ func TestValidateBulkDirectoryAndFormat(t *testing.T) {
 	if _, err := validateBulkDirectory([]string{"/no/such/path/xyz"}); err == nil {
 		t.Fatal("expected error for missing directory")
 	}
+	file := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := validateBulkDirectory([]string{file}); err == nil {
+		t.Fatal("expected error for a regular file")
+	}
 	dir := t.TempDir()
 	got, err := validateBulkDirectory([]string{dir})
 	if err != nil || got != dir {

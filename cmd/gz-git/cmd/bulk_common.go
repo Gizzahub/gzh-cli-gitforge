@@ -123,7 +123,9 @@ func addBulkFlags(cmd *cobra.Command, flags *BulkCommandFlags) {
 }
 
 // validateBulkDirectory parses and validates the directory argument
-// Returns the directory path (defaults to ".") or an error.
+// Returns the directory path (defaults to ".") or an error. A path that cannot be
+// listed is an error: scanning it would report "no repositories" for a directory
+// nobody looked into.
 func validateBulkDirectory(args []string) (string, error) {
 	directory := "."
 	if len(args) > 0 {
@@ -133,6 +135,14 @@ func validateBulkDirectory(args []string) (string, error) {
 	// Validate directory exists
 	if _, err := os.Stat(directory); err != nil {
 		return "", fmt.Errorf("directory does not exist: %s", directory)
+	}
+	dir, err := os.Open(directory) // #nosec G304 -- the operator names the directory to scan; only its entries are listed.
+	if err != nil {
+		return "", fmt.Errorf("cannot read directory: %w", err)
+	}
+	defer func() { _ = dir.Close() }()
+	if _, err := dir.Readdirnames(1); err != nil && !errors.Is(err, io.EOF) {
+		return "", fmt.Errorf("cannot read directory %s: %w", directory, err)
 	}
 
 	return directory, nil
@@ -206,10 +216,11 @@ func validateHistoryFormat(format string) error {
 }
 
 // createBulkLogger creates a logger for bulk operations
-// Returns a logger if verbose mode is enabled, nil otherwise.
+// Returns a logger if verbose mode is enabled, nil otherwise. It writes to
+// stderr so that --verbose never mixes log lines into a machine-format result.
 func createBulkLogger(verbose bool) repository.Logger {
 	if verbose {
-		return repository.NewWriterLogger(os.Stdout)
+		return repository.NewWriterLogger(os.Stderr)
 	}
 	return nil
 }
