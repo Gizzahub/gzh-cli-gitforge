@@ -302,11 +302,14 @@ func (c *client) processTagCreate(ctx context.Context, repoPath string, opts Bul
 		return result
 	}
 
-	// Existence probe: rev-parse --verify exits ≠0 when the ref is absent.
-	// That is a normal answer ("does not exist"), not "unreadable".
-	//nolint:errcheck // intentional: exit≠0 means tag missing
-	checkResult, _ := c.executor.Run(ctx, repoPath, "rev-parse", "--verify", "refs/tags/"+opts.TagName)
-	if checkResult.ExitCode == 0 && !opts.Force {
+	exists, err := c.executor.TagExists(ctx, repoPath, opts.TagName)
+	if err != nil {
+		result.Status = StatusError
+		result.Message = "Failed to read tags"
+		result.Error = err
+		return result
+	}
+	if exists && !opts.Force {
 		result.Status = StatusTagExists
 		result.Message = fmt.Sprintf("Tag %s already exists", opts.TagName)
 		return result
@@ -370,8 +373,8 @@ func (c *client) processTagPush(ctx context.Context, repoPath string, opts BulkT
 
 		// A repository without the named tag is a failure, not a skip: a
 		// mistyped name must not look like a completed push.
-		probe, err := c.executor.Run(ctx, repoPath, "rev-parse", "--verify", "--quiet", "refs/tags/"+name)
-		if err != nil || probe.ExitCode != 0 {
+		exists, err := c.executor.TagExists(ctx, repoPath, name)
+		if err != nil || !exists {
 			result.Status = StatusError
 			result.Message = fmt.Sprintf("Tag %s not found", opts.TagName)
 			result.Error = err

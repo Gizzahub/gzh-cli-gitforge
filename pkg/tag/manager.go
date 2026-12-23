@@ -273,11 +273,7 @@ func (m *manager) Exists(ctx context.Context, repo *repository.Repository, name 
 		return false, fmt.Errorf("repository cannot be nil")
 	}
 
-	result, err := m.executor.Run(ctx, repo.Path, "rev-parse", "--verify", "refs/tags/"+name)
-	if err != nil {
-		return false, fmt.Errorf("failed to check tag existence: %w", err)
-	}
-	return result.ExitCode == 0, nil
+	return m.executor.TagExists(ctx, repo.Path, name)
 }
 
 // Latest returns the latest tag by version.

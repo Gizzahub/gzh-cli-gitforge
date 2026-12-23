@@ -82,6 +82,39 @@ func TestTagPushNeverSendsABranch(t *testing.T) {
 	}
 }
 
+// Git resolves more than tags under refs/tags/NAME: a branch with that very
+// name, and what git describe prints. Neither is a tag.
+func TestTagNamesAreExact(t *testing.T) {
+	parent, remote := setupTaggedRepo(t, "v1.0.0")
+	repo := filepath.Join(parent, "r1")
+	runGit(t, repo, "branch", "refs/tags/odd")
+	runGit(t, repo, "commit", "--allow-empty", "-m", "after the tag")
+	out, err := exec.Command("git", "-C", repo, "describe", "--tags").Output() //nolint:noctx // test helper
+	if err != nil {
+		t.Fatal(err)
+	}
+	described := strings.TrimSpace(string(out))
+	t.Chdir(repo)
+
+	for _, name := range []string{"odd", described} {
+		for _, target := range []string{"", " " + parent} {
+			for _, suffix := range []string{" --dry-run", ""} {
+				line := "tag push " + name + target + suffix
+				if out, err := runMachineCommand(t, line, "", "", false); err == nil {
+					t.Errorf("%q succeeded; want an error:\n%s", line, out)
+				}
+			}
+			line := "tag create " + name + target + " --dry-run"
+			if out, err := runMachineCommand(t, line, "", "", false); err != nil || !strings.Contains(strings.ToLower(out), "would") {
+				t.Errorf("%q: error = %v, want a tag that would be created:\n%s", line, err, out)
+			}
+		}
+	}
+	if got := remoteRefs(t, remote); got != "" {
+		t.Errorf("names that are not tags pushed %q", got)
+	}
+}
+
 func TestTagMachineFormatOnCurrentRepository(t *testing.T) {
 	parent, _ := setupTaggedRepo(t)
 	t.Chdir(filepath.Join(parent, "r1"))

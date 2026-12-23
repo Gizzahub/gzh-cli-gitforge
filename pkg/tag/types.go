@@ -49,7 +49,8 @@ type CreateOptions struct {
 	// Ref is the commit to tag (default: HEAD)
 	Ref string
 
-	// DryRun makes the same checks and then creates nothing
+	// DryRun checks the name and that the tag does not exist yet, and creates
+	// nothing
 	DryRun bool
 }
 
@@ -82,8 +83,8 @@ type PushOptions struct {
 	// Force forces push (overwrites remote)
 	Force bool
 
-	// DryRun makes the same local checks and then pushes nothing. It does not
-	// contact the remote.
+	// DryRun checks the name and that the tag exists, and pushes nothing. It
+	// does not look at the remote.
 	DryRun bool
 }
 
