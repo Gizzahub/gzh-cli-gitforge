@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -73,7 +74,7 @@ var tagCreateCmd = &cobra.Command{
   # BULK: Create tag in all repos
   gz-git tag create v1.0.0 . -m "Release"`),
 	Example: ``,
-	Args:    cobra.MinimumNArgs(1),
+	Args:    cobra.RangeArgs(1, 2),
 	RunE:    runTagCreate,
 }
 
@@ -88,8 +89,12 @@ var tagAutoCmd = &cobra.Command{
   gz-git tag auto --bump=minor
 
   # Bump major version (v1.0.0 -> v2.0.0)
-  gz-git tag auto --bump=major`),
+  gz-git tag auto --bump=major
+
+  # Tag the repository in another directory (one repository, not a scan)
+  gz-git tag auto ~/projects/app`),
 	Example: ``,
+	Args:    cobra.MaximumNArgs(1),
 	RunE:    runTagAuto,
 }
 
@@ -164,9 +169,16 @@ func init() {
 func runTagCreate(cmd *cobra.Command, args []string) error {
 	ctx := context.Background()
 	tagName := args[0]
+	if err := validateBulkFormat(tagCreateBulkFlags.Format); err != nil {
+		return err
+	}
 
 	// Bulk mode
 	if len(args) > 1 {
+		// A mistyped directory would otherwise scan nothing and exit 0.
+		if _, err := validateBulkDirectory(args[1:]); err != nil {
+			return err
+		}
 		if err := resolveBulkDepth(cmd, args[1], &tagCreateBulkFlags.Depth); err != nil {
 			return err
 		}
@@ -188,16 +200,54 @@ func runSingleTagCreate(ctx context.Context, tagName string) error {
 		Name:    tagName,
 		Message: tagMessage,
 		Force:   tagForce,
+		DryRun:  tagCreateBulkFlags.DryRun,
 	}
 
 	if err := mgr.Create(ctx, repo, opts); err != nil {
 		return fmt.Errorf("failed to create tag: %w", err)
 	}
 
-	if !quiet {
-		fmt.Printf("✓ Created tag %s\n", tagName)
+	status, message := repository.StatusTagCreated, "Created tag "+tagName
+	if opts.DryRun {
+		status, message = repository.StatusWouldCreateTag, "Would create tag "+tagName
+	}
+	return printSingleTagResult(ctx, mgr, repo, "create", status, message, tagCreateBulkFlags.Format)
+}
+
+// printSingleTagResult reports a tag operation on the current repository. A
+// machine format gets the same document as a directory with one repository.
+func printSingleTagResult(ctx context.Context, mgr tag.Manager, repo *repository.Repository, operation, status, message, format string) error {
+	if cliutil.IsMachineFormat(format) {
+		tags, err := mgr.List(ctx, repo, tag.ListOptions{})
+		if err != nil {
+			return err
+		}
+		return displayTagResultsStructured(&repository.BulkTagResult{
+			TotalScanned:   1,
+			TotalProcessed: 1,
+			TotalTagCount:  len(tags),
+			Repositories: []repository.RepositoryTagResult{{
+				Path:         repo.Path,
+				RelativePath: filepath.Base(repo.Path),
+				Status:       status,
+				Message:      message,
+			}},
+		}, operation, format)
 	}
 
+	switch status {
+	case repository.StatusWouldCreateTag, repository.StatusWouldPushTag:
+		// The preview is the result that was asked for, so --quiet keeps it.
+		fmt.Println(message)
+	case repository.StatusNoTags:
+		if !quiet {
+			fmt.Println(message)
+		}
+	default:
+		if !quiet {
+			fmt.Printf("✓ %s\n", message)
+		}
+	}
 	return nil
 }
 
@@ -237,7 +287,11 @@ func runBulkTagCreate(ctx context.Context, directory, tagName string) error {
 func runTagAuto(cmd *cobra.Command, args []string) error {
 	ctx := context.Background()
 
-	repo, err := openCurrentRepo(ctx)
+	directory, err := validateBulkDirectory(args)
+	if err != nil {
+		return err
+	}
+	repo, err := openRepoAt(ctx, directory)
 	if err != nil {
 		return err
 	}
@@ -320,6 +374,9 @@ func runBulkTagList(ctx context.Context, directory string) error {
 
 func runTagPush(cmd *cobra.Command, args []string) error {
 	ctx := context.Background()
+	if err := validateBulkFormat(tagPushBulkFlags.Format); err != nil {
+		return err
+	}
 
 	if tagPushAll {
 		// All-tags mode. An optional directory arg selects bulk mode.
@@ -357,23 +414,32 @@ func runSingleTagPush(ctx context.Context, name string) error {
 
 	mgr := tag.NewManager()
 	opts := tag.PushOptions{
-		All:  tagPushAll,
-		Name: name,
+		All:    tagPushAll,
+		Name:   name,
+		DryRun: tagPushBulkFlags.DryRun,
+	}
+
+	pushed, planned := "Pushed tag "+name, "Would push tag "+name
+	if opts.All {
+		tags, err := mgr.List(ctx, repo, tag.ListOptions{})
+		if err != nil {
+			return err
+		}
+		if len(tags) == 0 {
+			return printSingleTagResult(ctx, mgr, repo, "push", repository.StatusNoTags, "No tags to push", tagPushBulkFlags.Format)
+		}
+		pushed, planned = "Tags pushed", fmt.Sprintf("Would push %d tag(s)", len(tags))
 	}
 
 	if err := mgr.Push(ctx, repo, opts); err != nil {
 		return fmt.Errorf("failed to push tags: %w", err)
 	}
 
-	if !quiet {
-		if name != "" {
-			fmt.Printf("✓ Pushed tag %s\n", name)
-		} else {
-			fmt.Println("✓ Tags pushed")
-		}
+	status, message := repository.StatusTagPushed, pushed
+	if opts.DryRun {
+		status, message = repository.StatusWouldPushTag, planned
 	}
-
-	return nil
+	return printSingleTagResult(ctx, mgr, repo, "push", status, message, tagPushBulkFlags.Format)
 }
 
 // runBulkTagPush pushes tagName, or every tag with --all, from each repository
@@ -381,9 +447,6 @@ func runSingleTagPush(ctx context.Context, name string) error {
 func runBulkTagPush(ctx context.Context, directory, tagName string) error {
 	// A mistyped directory would otherwise scan nothing and exit 0.
 	if _, err := validateBulkDirectory([]string{directory}); err != nil {
-		return err
-	}
-	if err := validateBulkFormat(tagPushBulkFlags.Format); err != nil {
 		return err
 	}
 

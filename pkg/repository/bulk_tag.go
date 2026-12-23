@@ -351,20 +351,26 @@ func (c *client) processTagCreate(ctx context.Context, repoPath string, opts Bul
 
 // processTagPush handles tag push operation.
 func (c *client) processTagPush(ctx context.Context, repoPath string, opts BulkTagOptions, result RepositoryTagResult, logger Logger) RepositoryTagResult {
-	args := []string{"push", "origin", "--tags"}
+	name := opts.TagName
+	if opts.PushAll {
+		name = ""
+	}
+	args, err := gitcmd.TagPushArgs("origin", name)
+	if err != nil {
+		result.Status = StatusError
+		result.Message = err.Error()
+		result.Error = err
+		return result
+	}
 	what := fmt.Sprintf("%d tag(s)", result.TagCount)
 	pushed := "Tags pushed"
-	if opts.TagName != "" && !opts.PushAll {
-		// The full ref never pushes a branch that has the same name, and
-		// push.followTags must not add other tags.
-		ref := "refs/tags/" + opts.TagName
-		args = []string{"push", "--no-follow-tags", "origin", ref}
-		what = "tag " + opts.TagName
-		pushed = "Pushed tag " + opts.TagName
+	if name != "" {
+		what = "tag " + name
+		pushed = "Pushed tag " + name
 
 		// A repository without the named tag is a failure, not a skip: a
 		// mistyped name must not look like a completed push.
-		probe, err := c.executor.Run(ctx, repoPath, "rev-parse", "--verify", "--quiet", ref)
+		probe, err := c.executor.Run(ctx, repoPath, "rev-parse", "--verify", "--quiet", "refs/tags/"+name)
 		if err != nil || probe.ExitCode != 0 {
 			result.Status = StatusError
 			result.Message = fmt.Sprintf("Tag %s not found", opts.TagName)

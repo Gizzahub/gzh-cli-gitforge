@@ -409,10 +409,14 @@ gz-git stash pop [directory]
 gz-git tag list [directory]
 gz-git tag status [directory]
 gz-git tag create v1.0.0 [directory] -m "Release 1.0.0"
-gz-git tag auto [directory] --bump=patch
+gz-git tag auto [directory] --bump=patch   # the one repository in directory, not a scan
 gz-git tag push v1.0.0 [directory]     # one tag; fails for a repository without it
 gz-git tag push --all [directory]      # every tag
 ```
+
+Without a directory, `create` and `push` act on the current repository and take
+the same `--dry-run` and `--format`. A dry run checks the tag locally and does
+not contact the remote. `push` sends only tags, never a branch of the same name.
 
 ## Info (Bulk)
 

@@ -48,6 +48,9 @@ type CreateOptions struct {
 
 	// Ref is the commit to tag (default: HEAD)
 	Ref string
+
+	// DryRun makes the same checks and then creates nothing
+	DryRun bool
 }
 
 // ListOptions configures tag listing.
@@ -78,6 +81,10 @@ type PushOptions struct {
 
 	// Force forces push (overwrites remote)
 	Force bool
+
+	// DryRun makes the same local checks and then pushes nothing. It does not
+	// contact the remote.
+	DryRun bool
 }
 
 // DeleteOptions configures tag deletion.

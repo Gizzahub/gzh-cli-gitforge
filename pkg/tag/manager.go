@@ -73,6 +73,20 @@ func (m *manager) Create(ctx context.Context, repo *repository.Repository, opts 
 		return fmt.Errorf("invalid tag name: %w", err)
 	}
 
+	if opts.DryRun {
+		if opts.Force {
+			return nil
+		}
+		exists, err := m.Exists(ctx, repo, opts.Name)
+		if err != nil {
+			return err
+		}
+		if exists {
+			return fmt.Errorf("tag %s already exists", opts.Name)
+		}
+		return nil
+	}
+
 	args := []string{"tag"}
 
 	if opts.Message != "" {
@@ -181,15 +195,30 @@ func (m *manager) Push(ctx context.Context, repo *repository.Repository, opts Pu
 		remote = "origin"
 	}
 
-	args := []string{"push", remote}
-
-	switch {
-	case opts.All:
-		args = append(args, "--tags")
-	case opts.Name != "":
-		args = append(args, opts.Name)
-	default:
+	name := opts.Name
+	if opts.All {
+		name = ""
+	} else if name == "" {
 		return fmt.Errorf("either --all or tag name is required")
+	}
+
+	args, err := gitcmd.TagPushArgs(remote, name)
+	if err != nil {
+		return err
+	}
+
+	if name != "" {
+		exists, err := m.Exists(ctx, repo, name)
+		if err != nil {
+			return err
+		}
+		if !exists {
+			return fmt.Errorf("tag %s not found", name)
+		}
+	}
+
+	if opts.DryRun {
+		return nil
 	}
 
 	if opts.Force {
