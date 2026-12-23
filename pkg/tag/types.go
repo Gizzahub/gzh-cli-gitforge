@@ -49,8 +49,8 @@ type CreateOptions struct {
 	// Ref is the commit to tag (default: HEAD)
 	Ref string
 
-	// DryRun checks the name and that the tag does not exist yet, and creates
-	// nothing
+	// DryRun checks the name and, without Force, that the tag does not exist
+	// yet. It creates nothing.
 	DryRun bool
 }
 

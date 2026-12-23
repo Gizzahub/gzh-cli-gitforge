@@ -5,6 +5,7 @@ package cmd
 
 import (
 	"encoding/json"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -46,8 +47,8 @@ func TestTagDryRunOnCurrentRepository(t *testing.T) {
 	}
 }
 
-// A dry run reports the failure the real run would have.
-func TestTagDryRunFailsLikeTheRealRun(t *testing.T) {
+// A dry run checks the name and whether the tag exists, as the real run does.
+func TestTagDryRunChecksTheTag(t *testing.T) {
 	parent, _ := setupTaggedRepo(t, "v1.0.0")
 	t.Chdir(filepath.Join(parent, "r1"))
 	for _, line := range []string{"tag create v1.0.0", "tag push v9.9.9", "tag push v1.0.0:refs/heads/x", "tag create a..b"} {
@@ -83,7 +84,8 @@ func TestTagPushNeverSendsABranch(t *testing.T) {
 }
 
 // Git resolves more than tags under refs/tags/NAME: a branch with that very
-// name, and what git describe prints. Neither is a tag.
+// name, what git describe prints, and another case on some file systems. None
+// of them is a tag.
 func TestTagNamesAreExact(t *testing.T) {
 	parent, remote := setupTaggedRepo(t, "v1.0.0")
 	repo := filepath.Join(parent, "r1")
@@ -96,7 +98,7 @@ func TestTagNamesAreExact(t *testing.T) {
 	described := strings.TrimSpace(string(out))
 	t.Chdir(repo)
 
-	for _, name := range []string{"odd", described} {
+	for _, name := range []string{"odd", described, "V1.0.0"} {
 		for _, target := range []string{"", " " + parent} {
 			for _, suffix := range []string{" --dry-run", ""} {
 				line := "tag push " + name + target + suffix
@@ -113,6 +115,40 @@ func TestTagNamesAreExact(t *testing.T) {
 	if got := remoteRefs(t, remote); got != "" {
 		t.Errorf("names that are not tags pushed %q", got)
 	}
+}
+
+// A repository whose tags cannot be read is not one without the tag.
+func TestTagReportsUnreadableTags(t *testing.T) {
+	parent, _ := setupTaggedRepo(t, "v1.0.0")
+	repo := filepath.Join(parent, "r1")
+	if err := os.WriteFile(filepath.Join(repo, ".git", "packed-refs"), []byte("garbage\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(repo)
+	for _, line := range []string{"tag push v1.0.0", "tag push v1.0.0 " + parent, "tag create v2.0.0 --dry-run"} {
+		out, err := runMachineCommand(t, line, "", "", false)
+		if err == nil || strings.Contains(out+err.Error(), "not found") {
+			t.Errorf("%q: error = %v, want one that does not call the tag missing:\n%s", line, err, out)
+		}
+	}
+}
+
+// Force replaces a tag whose object is gone, which git cannot resolve.
+func TestTagForceReplacesDamagedTag(t *testing.T) {
+	parent, _ := setupTaggedRepo(t, "v1.0.0")
+	repo := filepath.Join(parent, "r1")
+	missing := strings.Repeat("1", 40) + "\n"
+	if err := os.WriteFile(filepath.Join(repo, ".git", "refs", "tags", "v1.0.0"), []byte(missing), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(repo)
+	if out, err := runMachineCommand(t, "tag create v1.0.0 "+parent, "", "", false); err == nil && !strings.Contains(out, "exists") {
+		t.Errorf("the damaged tag was not reported as existing:\n%s", out)
+	}
+	if out, err := runMachineCommand(t, "tag create v1.0.0 --force "+parent, "", "", false); err != nil {
+		t.Errorf("force did not replace the damaged tag: %v\n%s", err, out)
+	}
+	runGit(t, repo, "rev-parse", "--verify", "v1.0.0^{commit}")
 }
 
 func TestTagMachineFormatOnCurrentRepository(t *testing.T) {

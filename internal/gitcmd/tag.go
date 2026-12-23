@@ -6,24 +6,23 @@ package gitcmd
 import (
 	"context"
 	"fmt"
+	"slices"
+	"strings"
 )
 
-// TagExists reports whether dir has a tag with exactly this name. rev-parse
-// would guess: it also accepts git describe output and a branch that is itself
-// named refs/tags/NAME.
+// TagExists reports whether dir has a tag with exactly this name. It compares
+// the name with the list of tags, because git does not look a name up exactly:
+// rev-parse also accepts git describe output, and show-ref ignores case where
+// the file system does.
 func (e *Executor) TagExists(ctx context.Context, dir, name string) (bool, error) {
-	result, err := e.Run(ctx, dir, "show-ref", "--verify", "--quiet", "refs/tags/"+name)
+	result, err := e.Run(ctx, dir, "for-each-ref", "--format=%(refname)", "refs/tags/")
 	if err != nil {
 		return false, fmt.Errorf("failed to check tag existence: %w", err)
 	}
-	switch result.ExitCode {
-	case 0:
-		return true, nil
-	case 1:
-		return false, nil
-	default:
+	if result.ExitCode != 0 {
 		return false, fmt.Errorf("failed to check tag existence: exit code %d: %s", result.ExitCode, result.Stderr)
 	}
+	return slices.Contains(strings.Split(result.Stdout, "\n"), "refs/tags/"+name), nil
 }
 
 // TagPushArgs returns the git arguments that push one tag to remote, or every

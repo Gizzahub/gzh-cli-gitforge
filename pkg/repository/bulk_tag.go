@@ -302,17 +302,19 @@ func (c *client) processTagCreate(ctx context.Context, repoPath string, opts Bul
 		return result
 	}
 
-	exists, err := c.executor.TagExists(ctx, repoPath, opts.TagName)
-	if err != nil {
-		result.Status = StatusError
-		result.Message = "Failed to read tags"
-		result.Error = err
-		return result
-	}
-	if exists && !opts.Force {
-		result.Status = StatusTagExists
-		result.Message = fmt.Sprintf("Tag %s already exists", opts.TagName)
-		return result
+	if !opts.Force {
+		exists, err := c.executor.TagExists(ctx, repoPath, opts.TagName)
+		if err != nil {
+			result.Status = StatusError
+			result.Message = "Failed to read tags"
+			result.Error = err
+			return result
+		}
+		if exists {
+			result.Status = StatusTagExists
+			result.Message = fmt.Sprintf("Tag %s already exists", opts.TagName)
+			return result
+		}
 	}
 
 	// Dry run - just report
@@ -374,10 +376,15 @@ func (c *client) processTagPush(ctx context.Context, repoPath string, opts BulkT
 		// A repository without the named tag is a failure, not a skip: a
 		// mistyped name must not look like a completed push.
 		exists, err := c.executor.TagExists(ctx, repoPath, name)
-		if err != nil || !exists {
+		if err != nil {
+			result.Status = StatusError
+			result.Message = "Failed to read tags"
+			result.Error = err
+			return result
+		}
+		if !exists {
 			result.Status = StatusError
 			result.Message = fmt.Sprintf("Tag %s not found", opts.TagName)
-			result.Error = err
 			return result
 		}
 	} else if result.TagCount == 0 {
