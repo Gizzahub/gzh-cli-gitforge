@@ -119,16 +119,38 @@ func TestTagNamesAreExact(t *testing.T) {
 
 // A repository whose tags cannot be read is not one without the tag.
 func TestTagReportsUnreadableTags(t *testing.T) {
-	parent, _ := setupTaggedRepo(t, "v1.0.0")
-	repo := filepath.Join(parent, "r1")
-	if err := os.WriteFile(filepath.Join(repo, ".git", "packed-refs"), []byte("garbage\n"), 0o600); err != nil {
-		t.Fatal(err)
+	for _, damaged := range []string{"packed-refs", "refs/tags/v1.0.0"} {
+		t.Run(damaged, func(t *testing.T) {
+			parent, _ := setupTaggedRepo(t, "v1.0.0")
+			repo := filepath.Join(parent, "r1")
+			if err := os.WriteFile(filepath.Join(repo, ".git", filepath.FromSlash(damaged)), []byte("garbage\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			t.Chdir(repo)
+			for _, line := range []string{"tag push v1.0.0", "tag push v1.0.0 " + parent, "tag create v1.0.0 --dry-run"} {
+				out, err := runMachineCommand(t, line, "", "", false)
+				if err == nil || strings.Contains(out+err.Error(), "not found") {
+					t.Errorf("%q: error = %v, want one that does not call the tag missing:\n%s", line, err, out)
+				}
+			}
+		})
 	}
-	t.Chdir(repo)
-	for _, line := range []string{"tag push v1.0.0", "tag push v1.0.0 " + parent, "tag create v2.0.0 --dry-run"} {
-		out, err := runMachineCommand(t, line, "", "", false)
-		if err == nil || strings.Contains(out+err.Error(), "not found") {
-			t.Errorf("%q: error = %v, want one that does not call the tag missing:\n%s", line, err, out)
+}
+
+// On macOS git stores this name in another Unicode form than the one given.
+func TestTagFindsDecomposedName(t *testing.T) {
+	const name = "cafe\u0301-1.0"
+	parent, _ := setupTaggedRepo(t)
+	t.Chdir(filepath.Join(parent, "r1"))
+	if out, err := runMachineCommand(t, "tag create "+name, "", "", false); err != nil {
+		t.Fatalf("create: %v\n%s", err, out)
+	}
+	if out, err := runMachineCommand(t, "tag create "+name+" --dry-run", "", "", false); err == nil {
+		t.Errorf("the dry run did not find the tag:\n%s", out)
+	}
+	for _, target := range []string{"", " " + parent} {
+		if out, err := runMachineCommand(t, "tag push "+name+target, "", "", false); err != nil {
+			t.Errorf("push%s: %v\n%s", target, err, out)
 		}
 	}
 }
@@ -142,8 +164,8 @@ func TestTagForceReplacesDamagedTag(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Chdir(repo)
-	if out, err := runMachineCommand(t, "tag create v1.0.0 "+parent, "", "", false); err == nil && !strings.Contains(out, "exists") {
-		t.Errorf("the damaged tag was not reported as existing:\n%s", out)
+	if out, err := runMachineCommand(t, "tag create v1.0.0 "+parent, "", "", false); err != nil || !strings.Contains(out, "exists") {
+		t.Errorf("the damaged tag was not reported as existing: %v\n%s", err, out)
 	}
 	if out, err := runMachineCommand(t, "tag create v1.0.0 --force "+parent, "", "", false); err != nil {
 		t.Errorf("force did not replace the damaged tag: %v\n%s", err, out)
