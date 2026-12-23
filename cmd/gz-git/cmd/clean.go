@@ -5,6 +5,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -193,6 +194,9 @@ func cleanOnce(ctx context.Context, client repository.Client, opts repository.Bu
 			// says what was left in place.
 			return preview, showCleanResults(preview, declined)
 		}
+		if !cleanYes {
+			opts.Confirmed = preview
+		}
 	}
 
 	result, err := client.BulkClean(ctx, opts)
@@ -220,11 +224,9 @@ func showCleanResults(result *repository.BulkCleanResult, dryRun bool) error {
 // would be removed or the user declines; a non-interactive run without --yes
 // returns an error.
 func confirmBulkClean(ctx context.Context, client repository.Client, opts repository.BulkCleanOptions) (*repository.BulkCleanResult, bool, error) {
-	previewOpts := opts
-	previewOpts.DryRun = true
-	previewOpts.ProgressCallback = nil
-
-	preview, err := client.BulkClean(ctx, previewOpts)
+	opts.DryRun = true
+	opts.ProgressCallback = nil
+	preview, err := client.BulkClean(ctx, opts)
 	if err != nil {
 		return nil, false, fmt.Errorf("clean preview failed: %w", err)
 	}
@@ -235,24 +237,30 @@ func confirmBulkClean(ctx context.Context, client repository.Client, opts reposi
 		}
 		return preview, false, nil
 	}
-
 	if shouldShowProgress(cleanFlags.Format, quiet) {
-		repoCount := 0
-		for _, repo := range preview.Repositories {
-			if repo.FilesCount > 0 {
-				repoCount++
-			}
-		}
-		fmt.Printf("About to remove %d file(s) across %d repositor(ies):\n", preview.TotalFiles, repoCount)
-		for _, repo := range preview.Repositories {
-			if repo.FilesCount > 0 {
-				fmt.Printf("  %s: %d file(s)\n", repo.RelativePath, repo.FilesCount)
-			}
-		}
+		printCleanPreview(preview)
 	}
 
-	proceed, err := confirmDestructiveBulk(cleanYes)
+	proceed, err := confirmDestructiveBulk(ctx, cleanYes)
 	return preview, proceed, err
+}
+
+func printCleanPreview(preview *repository.BulkCleanResult) {
+	repoCount := 0
+	for _, repo := range preview.Repositories {
+		if repo.FilesCount > 0 {
+			repoCount++
+		}
+	}
+	fmt.Printf("About to remove %d file(s) across %d repositor(ies):\n", preview.TotalFiles, repoCount)
+	for _, repo := range preview.Repositories {
+		switch {
+		case repo.Status == repository.StatusError:
+			displayCleanRepositoryResult(repo)
+		case repo.FilesCount > 0:
+			fmt.Printf("  %s: %d file(s)\n", repo.RelativePath, repo.FilesCount)
+		}
+	}
 }
 
 func runCleanWatch(ctx context.Context, client repository.Client, opts repository.BulkCleanOptions) error {
@@ -268,6 +276,10 @@ func runCleanWatch(ctx context.Context, client repository.Client, opts repositor
 
 	return RunBulkWatch(cfg, func() error {
 		_, err := cleanOnce(ctx, client, opts)
+		if errors.Is(err, context.Canceled) {
+			// Ctrl+C is how a watch ends; the loop sees the same signal.
+			return nil
+		}
 		return err
 	})
 }

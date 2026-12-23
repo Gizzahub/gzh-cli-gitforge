@@ -601,15 +601,39 @@ var errUnconfirmedDeletion = errors.New("refusing to run a destructive bulk oper
 // already printed the deletion summary. On an interactive terminal it asks y/N;
 // in a non-interactive environment it refuses unless assumeYes (the --yes flag)
 // is set, so piped/CI invocations cannot delete without explicitly opting in.
-func confirmDestructiveBulk(assumeYes bool) (bool, error) {
+// Canceling ctx ends a prompt nobody has answered.
+func confirmDestructiveBulk(ctx context.Context, assumeYes bool) (bool, error) {
 	if assumeYes {
 		return true, nil
 	}
 	if !stdinIsInteractive() {
 		return false, errUnconfirmedDeletion
 	}
+	// A line typed before the question was asked is not an answer to it. This
+	// fails only where stdin is not a console, which has no such buffer.
+	_ = discardPendingInput(os.Stdin)
 	fmt.Fprint(os.Stderr, "Proceed with deletion? [y/N]: ")
-	return readYesNo(os.Stdin)
+	return awaitYesNo(ctx, os.Stdin)
+}
+
+// awaitYesNo is readYesNo that gives up when ctx is canceled. A signal does not
+// wake a blocked read, so the read then stays behind until the process exits.
+func awaitYesNo(ctx context.Context, r io.Reader) (bool, error) {
+	type reply struct {
+		yes bool
+		err error
+	}
+	replies := make(chan reply, 1)
+	go func() {
+		yes, err := readYesNo(r)
+		replies <- reply{yes, err}
+	}()
+	select {
+	case <-ctx.Done():
+		return false, fmt.Errorf("confirmation interrupted: %w", ctx.Err())
+	case got := <-replies:
+		return got.yes, got.err
+	}
 }
 
 // readYesNo reads a single line and reports whether it is an affirmative answer.

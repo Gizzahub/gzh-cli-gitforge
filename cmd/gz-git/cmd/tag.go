@@ -43,7 +43,7 @@ var tagCmd = &cobra.Command{
   gz-git tag list
 
   # Push tags
-  gz-git tag push
+  gz-git tag push --all
 
   # BULK: Create same tag across all repos
   gz-git tag create v1.0.0 . -m "Release"

@@ -12,7 +12,7 @@ import (
 )
 
 func TestConfirmDestructiveAndInterrupt(t *testing.T) {
-	ok, err := confirmDestructiveBulk(true)
+	ok, err := confirmDestructiveBulk(context.Background(), true)
 	if err != nil || !ok {
 		t.Fatalf("assumeYes: ok=%v err=%v", ok, err)
 	}

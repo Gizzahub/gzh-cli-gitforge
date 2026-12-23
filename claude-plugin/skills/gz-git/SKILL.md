@@ -143,7 +143,7 @@ gz-git stash pop .
 gz-git tag list .
 gz-git tag create v1.0.0 . -m "Release 1.0.0"
 gz-git tag auto . --bump=patch
-gz-git tag push .
+gz-git tag push --all .
 ```
 
 ## Push with Refspec

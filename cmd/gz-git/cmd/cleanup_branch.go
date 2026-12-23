@@ -403,7 +403,7 @@ func confirmBulkCleanupBranch(ctx context.Context, client repository.Client, opt
 		}
 	}
 
-	proceed, err := confirmDestructiveBulk(cleanupBranchYes)
+	proceed, err := confirmDestructiveBulk(ctx, cleanupBranchYes)
 	return preview, proceed, err
 }
 

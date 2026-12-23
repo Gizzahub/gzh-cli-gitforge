@@ -10,8 +10,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/gizzahub/gzh-cli-gitforge/pkg/cliutil"
 )
 
 // interruptSelf stops a running watch the way Ctrl+C does.
@@ -145,5 +148,107 @@ func TestCleanWatchRefusesWithoutTerminal(t *testing.T) {
 		if _, statErr := os.Stat(file); untracked && statErr != nil {
 			t.Errorf("untracked file is gone: %v", statErr)
 		}
+	}
+}
+
+// stubPipe makes stdin a pipe that blocks until the test writes to it.
+func stubPipe(t *testing.T, interactive func(answers *os.File) bool) *os.File {
+	t.Helper()
+	stdin, answers, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	prevInteractive, prevStdin := stdinIsInteractive, os.Stdin
+	stdinIsInteractive, os.Stdin = func() bool { return interactive(answers) }, stdin
+	t.Cleanup(func() {
+		stdinIsInteractive, os.Stdin = prevInteractive, prevStdin
+		_ = answers.Close()
+		_ = stdin.Close()
+	})
+	return answers
+}
+
+// An interrupt must end the watch while the question is open, although nobody
+// answers it.
+func TestCleanWatchStopsAtPrompt(t *testing.T) {
+	resetMachineCommandState(t)
+	parent := setupBulkParent(t)
+	file := filepath.Join(parent, "r1", "untracked.txt")
+	if err := os.WriteFile(file, []byte("keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(parent)
+
+	checks := 0
+	answers := stubPipe(t, func(*os.File) bool {
+		checks++
+		if checks == 2 {
+			interruptSelf(t)
+		}
+		return true
+	})
+	var stuck atomic.Bool
+	timeout := time.AfterFunc(20*time.Second, func() {
+		stuck.Store(true)
+		_ = answers.Close()
+	})
+	defer timeout.Stop()
+
+	if _, err := runMachineCommand(t, "clean --force --watch --interval 1h DIR", parent, "json", false); err != nil {
+		t.Errorf("interrupted watch failed: %v", err)
+	}
+	if stuck.Load() {
+		t.Error("the interrupt did not end the open question")
+	}
+	if _, statErr := os.Stat(file); statErr != nil {
+		t.Errorf("untracked file is gone: %v", statErr)
+	}
+}
+
+// A file that appears while the question is open was not part of the question,
+// so the repository is left alone.
+func TestCleanKeepsFilesThatWereNotConfirmed(t *testing.T) {
+	resetMachineCommandState(t)
+	parent := setupBulkParent(t)
+	first := filepath.Join(parent, "r1", "first.txt")
+	second := filepath.Join(parent, "r1", "second.txt")
+	if err := os.WriteFile(first, []byte("1"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(parent)
+
+	stubPipe(t, func(answers *os.File) bool {
+		if err := os.WriteFile(second, []byte("2"), 0o600); err != nil {
+			t.Error(err)
+		}
+		if _, err := answers.WriteString("y\n"); err != nil {
+			t.Error(err)
+		}
+		return true
+	})
+	out, err := runMachineCommand(t, "clean --force DIR", parent, "json", false)
+	var exit *cliutil.ExitError
+	if !errors.As(err, &exit) || !strings.Contains(out, "confirmed") {
+		t.Errorf("error = %v, want a partial failure with the reason:\n%s", err, out)
+	}
+	for _, file := range []string{first, second} {
+		if _, err := os.Stat(file); err != nil {
+			t.Errorf("file is gone without a valid confirmation: %v", err)
+		}
+	}
+}
+
+// A repository that could not be read is not one with nothing to clean.
+func TestCleanTextReportsUnreadableRepository(t *testing.T) {
+	resetMachineCommandState(t)
+	parent := setupBulkParent(t)
+	if err := os.WriteFile(filepath.Join(parent, "r1", ".git", "config"), []byte("[broken"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(parent)
+	out, err := runMachineCommand(t, "clean --force DIR", parent, "default", false)
+	var exit *cliutil.ExitError
+	if !errors.As(err, &exit) || !strings.Contains(out, "failed") {
+		t.Errorf("error = %v, want a partial failure naming the repository:\n%s", err, out)
 	}
 }

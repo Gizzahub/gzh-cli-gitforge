@@ -40,6 +40,8 @@ func remoteRefs(t *testing.T, remote string) string {
 func TestTagPushNamedTagUsesDirectory(t *testing.T) {
 	parent, remote := setupTaggedRepo(t, "v1.0.0", "v2.0.0")
 	runGit(t, filepath.Join(parent, "r1"), "branch", "v1.0.0")
+	runGit(t, filepath.Join(parent, "r1"), "tag", "-a", "-m", "annotated", "v3.0.0")
+	runGit(t, filepath.Join(parent, "r1"), "config", "push.followTags", "true")
 	here, hereRemote := setupTaggedRepo(t, "v1.0.0")
 	t.Chdir(filepath.Join(here, "r1"))
 

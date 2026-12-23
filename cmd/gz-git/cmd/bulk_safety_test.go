@@ -49,7 +49,7 @@ func TestReadYesNo(t *testing.T) {
 // TestConfirmDestructiveBulk_AssumeYes verifies that --yes short-circuits the
 // gate and proceeds without touching stdin.
 func TestConfirmDestructiveBulk_AssumeYes(t *testing.T) {
-	proceed, err := confirmDestructiveBulk(true)
+	proceed, err := confirmDestructiveBulk(context.Background(), true)
 	if err != nil {
 		t.Fatalf("confirmDestructiveBulk(true) error = %v", err)
 	}
@@ -74,7 +74,7 @@ func TestConfirmDestructiveBulk_NonInteractiveRefuses(t *testing.T) {
 	os.Stdin = r
 	t.Cleanup(func() { os.Stdin = orig })
 
-	proceed, err := confirmDestructiveBulk(false)
+	proceed, err := confirmDestructiveBulk(context.Background(), false)
 	if err == nil {
 		t.Fatal("confirmDestructiveBulk(false) on non-interactive stdin: expected refusal error, got nil")
 	}

@@ -5,7 +5,9 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -25,6 +27,10 @@ type BulkCleanOptions struct {
 
 	// DryRun performs simulation without actual deletion (default: true)
 	DryRun bool
+
+	// Confirmed is the dry-run result the user agreed to. When set, a
+	// repository whose files to remove differ from it is left alone.
+	Confirmed *BulkCleanResult
 
 	// RemoveDirectories also removes untracked directories (-d flag)
 	RemoveDirectories bool
@@ -177,6 +183,18 @@ func (c *client) BulkClean(ctx context.Context, opts BulkCleanOptions) (*BulkCle
 	}, nil
 }
 
+var errCleanFilesChanged = errors.New("the files to remove are not the ones that were confirmed")
+
+// filesIn returns the files listed for one repository.
+func (r *BulkCleanResult) filesIn(repoPath string) []string {
+	for i := range r.Repositories {
+		if r.Repositories[i].Path == repoPath {
+			return r.Repositories[i].FilesRemoved
+		}
+	}
+	return nil
+}
+
 // processCleanRepositories processes repositories in parallel for cleaning.
 func (c *client) processCleanRepositories(ctx context.Context, rootDir string, repos []string, opts BulkCleanOptions, logger Logger) ([]RepositoryCleanResult, error) {
 	results := make([]RepositoryCleanResult, len(repos))
@@ -230,49 +248,40 @@ func (c *client) processCleanRepository(ctx context.Context, rootDir, repoPath s
 		result.Branch = info.Branch
 	}
 
-	// Build git clean arguments
-	args := []string{"clean"}
-	if opts.DryRun {
-		args = append(args, "-n")
-	} else {
-		args = append(args, "-f")
-	}
-
-	if opts.RemoveDirectories {
-		args = append(args, "-d")
-	}
-
-	if opts.OnlyIgnored {
-		args = append(args, "-X")
-	} else if opts.RemoveIgnored {
-		args = append(args, "-x")
-	}
-
-	for _, pattern := range opts.ExcludePatterns {
-		args = append(args, "-e", pattern)
-	}
-
-	// Execute git clean with forced English locale for parseable output
-	cleanEnv := []string{"LC_ALL=C"}
-	cleanResult, err := c.executor.RunWithEnv(ctx, repoPath, cleanEnv, args...)
-	if err != nil {
+	fail := func(message string, err error) RepositoryCleanResult {
 		result.Status = StatusError
-		result.Message = "Failed to run git clean"
+		result.Message = message
 		result.Error = err
 		result.Duration = time.Since(startTime)
 		return result
 	}
 
-	if cleanResult.ExitCode != 0 {
-		result.Status = StatusError
-		result.Message = "git clean failed"
-		result.Error = fmt.Errorf("exit code %d: %s", cleanResult.ExitCode, cleanResult.Stderr)
-		result.Duration = time.Since(startTime)
-		return result
+	if !opts.DryRun && opts.Confirmed != nil {
+		// Checked per repository, right before its deletion: the prompt may
+		// have been open for hours, and a bulk run takes a while too.
+		listed, err := c.gitClean(ctx, repoPath, "-n", opts)
+		if err != nil {
+			return fail("git clean failed", err)
+		}
+		if !slices.Equal(listed, opts.Confirmed.filesIn(repoPath)) {
+			return fail("Files changed since the confirmation", errCleanFilesChanged)
+		}
+		if len(listed) == 0 {
+			result.Status = StatusNothingToClean
+			result.Message = "Nothing to clean"
+			result.Duration = time.Since(startTime)
+			return result
+		}
 	}
 
-	// Parse output: "Would remove ..." or "Removing ..."
-	files := parseCleanOutput(cleanResult.Stdout)
+	mode := "-f"
+	if opts.DryRun {
+		mode = "-n"
+	}
+	files, err := c.gitClean(ctx, repoPath, mode, opts)
+	if err != nil {
+		return fail("git clean failed", err)
+	}
 	result.FilesRemoved = files
 	result.FilesCount = len(files)
 
@@ -299,6 +308,34 @@ func (c *client) processCleanRepository(ctx context.Context, rootDir, repoPath s
 	}
 
 	return result
+}
+
+// gitClean runs git clean with mode -n or -f and returns the files it names.
+func (c *client) gitClean(ctx context.Context, repoPath, mode string, opts BulkCleanOptions) ([]string, error) {
+	args := []string{"clean", mode}
+	if opts.RemoveDirectories {
+		args = append(args, "-d")
+	}
+
+	if opts.OnlyIgnored {
+		args = append(args, "-X")
+	} else if opts.RemoveIgnored {
+		args = append(args, "-x")
+	}
+
+	for _, pattern := range opts.ExcludePatterns {
+		args = append(args, "-e", pattern)
+	}
+
+	// Forced English locale for parseable output.
+	result, err := c.executor.RunWithEnv(ctx, repoPath, []string{"LC_ALL=C"}, args...)
+	if err != nil {
+		return nil, err
+	}
+	if result.ExitCode != 0 {
+		return nil, fmt.Errorf("exit code %d: %s", result.ExitCode, result.Stderr)
+	}
+	return parseCleanOutput(result.Stdout), nil
 }
 
 // parseCleanOutput extracts file names from git clean output.

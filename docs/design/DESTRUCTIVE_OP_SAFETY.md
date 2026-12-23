@@ -23,8 +23,11 @@ making the guard proportional to the blast radius.
    confirmation.** On an interactive terminal the command prints the deletion
    summary and asks `y/N`. In a non-interactive environment (pipe / CI) it
    refuses unless `--yes` is also given. `--yes` never substitutes for `--force`.
-   Under `--watch` every cycle asks again, because an answer covers only the files
-   that were listed.
+   Input typed before the question does not answer it, and an interrupt ends it.
+   Under `--watch` every cycle asks again. After a yes, `clean` lists each repository
+   once more right before deleting there. If that list differs from the confirmed one,
+   it deletes nothing in that repository and reports it as failed. An untracked
+   directory counts as one entry, whatever it contains.
 
 1. **Every destructive command offers `--dry-run` (`-n`).** Even single-target
    commands (e.g. `worktree remove`) must let the user preview without acting.
@@ -53,7 +56,7 @@ identically. Reuse them — do not reimplement:
 
 - `withInterruptCancel(ctx)` — derives a context cancelled on SIGINT/SIGTERM
   (policy point 4). Defer the returned cancel func.
-- `confirmDestructiveBulk(assumeYes)` — the confirm gate (policy point 2). The
+- `confirmDestructiveBulk(ctx, assumeYes)` — the confirm gate (policy point 2). The
   caller prints the summary first; this asks `y/N` on a TTY and refuses a
   non-interactive run unless `assumeYes` (the `--yes` flag) is set.
 - `stdinIsInteractive()` / `readYesNo(r)` — TTY detection and answer parsing.
