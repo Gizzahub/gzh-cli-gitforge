@@ -46,6 +46,7 @@ var machineCommands = []string{
 	"tag create v0.0.1 DIR",
 	"tag list DIR",
 	"tag push --all DIR",
+	"tag push v0.0.1 DIR",
 	"tag status DIR",
 	"update DIR",
 	"worktree list DIR",

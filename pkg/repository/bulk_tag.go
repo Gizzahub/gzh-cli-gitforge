@@ -32,7 +32,7 @@ type BulkTagOptions struct {
 	// Operation is the tag operation: "create", "list", "push", "status"
 	Operation string
 
-	// TagName is the tag name (for create operation)
+	// TagName is the tag to create, or the one tag to push
 	TagName string
 
 	// Message is the tag message (creates annotated tag)
@@ -41,7 +41,7 @@ type BulkTagOptions struct {
 	// Force overwrites existing tags
 	Force bool
 
-	// PushAll pushes all tags (for push operation)
+	// PushAll pushes all tags and ignores TagName (for push operation)
 	PushAll bool
 
 	// IncludeSubmodules includes git submodules in the scan
@@ -351,7 +351,25 @@ func (c *client) processTagCreate(ctx context.Context, repoPath string, opts Bul
 
 // processTagPush handles tag push operation.
 func (c *client) processTagPush(ctx context.Context, repoPath string, opts BulkTagOptions, result RepositoryTagResult, logger Logger) RepositoryTagResult {
-	if result.TagCount == 0 {
+	refs := "--tags"
+	what := fmt.Sprintf("%d tag(s)", result.TagCount)
+	pushed := "Tags pushed"
+	if opts.TagName != "" && !opts.PushAll {
+		// The full ref never pushes a branch that has the same name.
+		refs = "refs/tags/" + opts.TagName
+		what = "tag " + opts.TagName
+		pushed = "Pushed tag " + opts.TagName
+
+		// A repository without the named tag is a failure, not a skip: a
+		// mistyped name must not look like a completed push.
+		probe, err := c.executor.Run(ctx, repoPath, "rev-parse", "--verify", "--quiet", refs)
+		if err != nil || probe.ExitCode != 0 {
+			result.Status = StatusError
+			result.Message = fmt.Sprintf("Tag %s not found", opts.TagName)
+			result.Error = err
+			return result
+		}
+	} else if result.TagCount == 0 {
 		result.Status = StatusNoTags
 		result.Message = "No tags to push"
 		return result
@@ -360,22 +378,12 @@ func (c *client) processTagPush(ctx context.Context, repoPath string, opts BulkT
 	// Dry run - just report
 	if opts.DryRun {
 		result.Status = StatusWouldPushTag
-		result.Message = fmt.Sprintf("Would push %d tag(s)", result.TagCount)
+		result.Message = "Would push " + what
 		return result
 	}
 
 	// Execute tag push
-	args := []string{"push", "origin"}
-	switch {
-	case opts.PushAll:
-		args = append(args, "--tags")
-	case opts.TagName != "":
-		args = append(args, opts.TagName)
-	default:
-		args = append(args, "--tags")
-	}
-
-	pushResult, err := c.executor.Run(ctx, repoPath, args...)
+	pushResult, err := c.executor.Run(ctx, repoPath, "push", "origin", refs)
 	if err != nil || pushResult.ExitCode != 0 {
 		result.Status = StatusError
 		result.Message = "Failed to push tags"
@@ -386,7 +394,7 @@ func (c *client) processTagPush(ctx context.Context, repoPath string, opts BulkT
 	}
 
 	result.Status = StatusTagPushed
-	result.Message = "Tags pushed"
+	result.Message = pushed
 
 	logger.Info("tags pushed", "path", result.RelativePath)
 	return result

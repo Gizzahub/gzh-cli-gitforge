@@ -594,6 +594,9 @@ var stdinIsInteractive = func() bool {
 	return cliutil.IsTerminal(os.Stdin.Fd())
 }
 
+// errUnconfirmedDeletion refuses a deletion nobody can confirm.
+var errUnconfirmedDeletion = errors.New("refusing to run a destructive bulk operation without confirmation; re-run with --yes to proceed in a non-interactive environment")
+
 // confirmDestructiveBulk gates a destructive bulk operation. The caller must have
 // already printed the deletion summary. On an interactive terminal it asks y/N;
 // in a non-interactive environment it refuses unless assumeYes (the --yes flag)
@@ -603,7 +606,7 @@ func confirmDestructiveBulk(assumeYes bool) (bool, error) {
 		return true, nil
 	}
 	if !stdinIsInteractive() {
-		return false, errors.New("refusing to run a destructive bulk operation without confirmation; re-run with --yes to proceed in a non-interactive environment")
+		return false, errUnconfirmedDeletion
 	}
 	fmt.Fprint(os.Stderr, "Proceed with deletion? [y/N]: ")
 	return readYesNo(os.Stdin)

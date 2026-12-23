@@ -23,6 +23,8 @@ making the guard proportional to the blast radius.
    confirmation.** On an interactive terminal the command prints the deletion
    summary and asks `y/N`. In a non-interactive environment (pipe / CI) it
    refuses unless `--yes` is also given. `--yes` never substitutes for `--force`.
+   Under `--watch` every cycle asks again, because an answer covers only the files
+   that were listed.
 
 1. **Every destructive command offers `--dry-run` (`-n`).** Even single-target
    commands (e.g. `worktree remove`) must let the user preview without acting.

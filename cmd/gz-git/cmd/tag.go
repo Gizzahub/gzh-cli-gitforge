@@ -116,9 +116,13 @@ var tagPushCmd = &cobra.Command{
   # Push all tags (current repo)
   gz-git tag push --all
 
+  # BULK: Push a single tag from every repo under a directory
+  gz-git tag push v1.2.3 .
+
   # BULK: Push all tags from every repo under a directory
   gz-git tag push --all .`),
 	Example: ``,
+	Args:    cobra.MaximumNArgs(2),
 	RunE:    runTagPush,
 }
 
@@ -148,7 +152,7 @@ func init() {
 	tagAutoCmd.Flags().BoolVarP(&tagAutoBulkFlags.DryRun, "dry-run", "n", false, "show what would be done without doing it")
 
 	// Push flags
-	tagPushCmd.Flags().BoolVar(&tagPushAll, "all", false, "push all tags (required for bulk/directory mode)")
+	tagPushCmd.Flags().BoolVar(&tagPushAll, "all", false, "push all tags instead of a named one")
 
 	// Bulk flags for subcommands (using shared addBulkFlags)
 	addBulkFlags(tagCreateCmd, &tagCreateBulkFlags)
@@ -319,18 +323,28 @@ func runTagPush(cmd *cobra.Command, args []string) error {
 
 	if tagPushAll {
 		// All-tags mode. An optional directory arg selects bulk mode.
+		if len(args) > 1 {
+			return fmt.Errorf("--all pushes every tag and takes only a directory; got %q", args)
+		}
 		if len(args) > 0 {
 			if err := resolveBulkDepth(cmd, args[0], &tagPushBulkFlags.Depth); err != nil {
 				return err
 			}
-			return runBulkTagPush(ctx, args[0])
+			return runBulkTagPush(ctx, args[0], "")
 		}
 		return runSingleTagPush(ctx, "")
 	}
 
-	// Without --all, a tag name is required (single-repo, single-tag push).
+	// Without --all, a tag name is required. A directory after it selects bulk
+	// mode, as in tag create.
 	if len(args) == 0 {
 		return fmt.Errorf("either --all or a tag name is required (e.g. 'gz-git tag push v1.2.3' or 'gz-git tag push --all')")
+	}
+	if len(args) > 1 {
+		if err := resolveBulkDepth(cmd, args[1], &tagPushBulkFlags.Depth); err != nil {
+			return err
+		}
+		return runBulkTagPush(ctx, args[1], args[0])
 	}
 	return runSingleTagPush(ctx, args[0])
 }
@@ -362,7 +376,17 @@ func runSingleTagPush(ctx context.Context, name string) error {
 	return nil
 }
 
-func runBulkTagPush(ctx context.Context, directory string) error {
+// runBulkTagPush pushes tagName, or every tag with --all, from each repository
+// under directory.
+func runBulkTagPush(ctx context.Context, directory, tagName string) error {
+	// A mistyped directory would otherwise scan nothing and exit 0.
+	if _, err := validateBulkDirectory([]string{directory}); err != nil {
+		return err
+	}
+	if err := validateBulkFormat(tagPushBulkFlags.Format); err != nil {
+		return err
+	}
+
 	client := repository.NewClient()
 
 	repoSelection, err := resolveBulkSelection(directory, &tagPushBulkFlags)
@@ -375,6 +399,7 @@ func runBulkTagPush(ctx context.Context, directory string) error {
 		MaxDepth:       tagPushBulkFlags.Depth,
 		DryRun:         tagPushBulkFlags.DryRun,
 		Operation:      "push",
+		TagName:        tagName,
 		PushAll:        tagPushAll,
 		IncludePattern: tagPushBulkFlags.Include,
 		ExcludePattern: resolveScanExclude(directory, tagPushBulkFlags.Exclude),

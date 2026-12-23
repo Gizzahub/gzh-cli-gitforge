@@ -5,7 +5,6 @@ package cmd
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -37,6 +36,9 @@ var cleanCmd = &cobra.Command{
 
   # Delete without a prompt (required in scripts / CI)
   gz-git clean --force --yes
+
+  # Repeat every 10 minutes, asking before each deletion (--yes skips the prompt)
+  gz-git clean --force --watch --interval 10m
 
   # Also remove untracked directories
   gz-git clean --force --dirs
@@ -148,58 +150,68 @@ func runClean(cmd *cobra.Command, args []string) error {
 
 	// Watch mode
 	if cleanFlags.Watch {
+		if !dryRun && !cleanYes && !stdinIsInteractive() {
+			// No cycle could ever delete anything, so say so now instead of
+			// when the first untracked file appears.
+			return errUnconfirmedDeletion
+		}
 		return runCleanWatch(ctx, client, opts)
-	}
-
-	// Destructive execute path: preview what would be removed, then require
-	// confirmation (bulk × destructive) before actually deleting.
-	if !dryRun {
-		preview, proceed, err := confirmBulkClean(ctx, client, opts)
-		if err != nil {
-			return err
-		}
-		if !proceed {
-			if preview.TotalFiles == 0 && cliutil.IsMachineFormat(cleanFlags.Format) {
-				// The preview already is the result of a run with nothing to
-				// remove. Running for real instead could delete a file created
-				// since, without the confirmation it needs.
-				return reportCleanResults(preview, dryRun)
-			}
-			if cliutil.IsMachineFormat(cleanFlags.Format) {
-				// Declined: the preview says what was left in place.
-				return reportCleanResults(preview, true)
-			}
-			if shouldShowProgress(cleanFlags.Format, quiet) {
-				fmt.Println("Aborted. No files were deleted.")
-			}
-			return nil
-		}
 	}
 
 	// One-time clean
 	printScanningMessage(cleanFlags.Format, quiet, directory, cleanFlags.Depth, cleanFlags.Parallel, dryRun)
 
+	result, err := cleanOnce(ctx, client, opts)
+	if err != nil {
+		return err
+	}
+	return errPartialFailure(result.Summary[repository.StatusError], result.TotalProcessed)
+}
+
+// cleanOnce runs one clean and writes its result. The one-time command and
+// every watch cycle go through it, so neither can delete without the
+// confirmation. It returns the preview when nothing was deleted.
+func cleanOnce(ctx context.Context, client repository.Client, opts repository.BulkCleanOptions) (*repository.BulkCleanResult, error) {
+	// Destructive execute path: preview what would be removed, then require
+	// confirmation (bulk × destructive) before actually deleting.
+	if !opts.DryRun {
+		preview, proceed, err := confirmBulkClean(ctx, client, opts)
+		if err != nil {
+			return nil, err
+		}
+		if !proceed {
+			declined := preview.TotalFiles > 0
+			if declined && !cliutil.IsMachineFormat(cleanFlags.Format) {
+				if shouldShowProgress(cleanFlags.Format, quiet) {
+					fmt.Println("Aborted. No files were deleted.")
+				}
+				return preview, nil
+			}
+			// With nothing to remove, the preview already is the result.
+			// Running for real instead could delete a file created since,
+			// without the confirmation it needs. When declined, the preview
+			// says what was left in place.
+			return preview, showCleanResults(preview, declined)
+		}
+	}
+
 	result, err := client.BulkClean(ctx, opts)
 	if err != nil {
-		return fmt.Errorf("bulk clean failed: %w", err)
+		return nil, fmt.Errorf("bulk clean failed: %w", err)
 	}
 
 	if shouldShowProgress(cleanFlags.Format, quiet) && result.TotalScanned == 0 {
 		fmt.Printf("Scan complete: no repositories found\n")
 	}
 
-	return reportCleanResults(result, dryRun)
+	return result, showCleanResults(result, opts.DryRun)
 }
 
-// reportCleanResults writes the result and turns per-repository failures into
-// the exit status.
-func reportCleanResults(result *repository.BulkCleanResult, dryRun bool) error {
-	var outputErr error
-	if shouldShowResults(cleanFlags.Format, quiet) {
-		outputErr = displayCleanResults(result, dryRun)
+func showCleanResults(result *repository.BulkCleanResult, dryRun bool) error {
+	if !shouldShowResults(cleanFlags.Format, quiet) {
+		return nil
 	}
-
-	return errors.Join(outputErr, errPartialFailure(result.Summary[repository.StatusError], result.TotalProcessed))
+	return displayCleanResults(result, dryRun)
 }
 
 // confirmBulkClean runs a dry-run preview, prints the files that would be
@@ -255,16 +267,8 @@ func runCleanWatch(ctx context.Context, client repository.Client, opts repositor
 	}
 
 	return RunBulkWatch(cfg, func() error {
-		result, err := client.BulkClean(ctx, opts)
-		if err != nil {
-			return fmt.Errorf("bulk clean failed: %w", err)
-		}
-		if shouldShowResults(cleanFlags.Format, quiet) {
-			if err := displayCleanResults(result, opts.DryRun); err != nil {
-				return err
-			}
-		}
-		return nil
+		_, err := cleanOnce(ctx, client, opts)
+		return err
 	})
 }
 

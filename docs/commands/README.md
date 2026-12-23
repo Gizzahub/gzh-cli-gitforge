@@ -410,7 +410,8 @@ gz-git tag list [directory]
 gz-git tag status [directory]
 gz-git tag create v1.0.0 [directory] -m "Release 1.0.0"
 gz-git tag auto [directory] --bump=patch
-gz-git tag push [directory]
+gz-git tag push v1.0.0 [directory]     # one tag; fails for a repository without it
+gz-git tag push --all [directory]      # every tag
 ```
 
 ## Info (Bulk)
