@@ -5,9 +5,14 @@ package repository
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
+	"io/fs"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -29,7 +34,8 @@ type BulkCleanOptions struct {
 	DryRun bool
 
 	// Confirmed is the dry-run result the user agreed to. When set, a
-	// repository whose files to remove differ from it is left alone.
+	// repository whose files to remove differ from it is left alone. That
+	// includes the files inside the directories it lists.
 	Confirmed *BulkCleanResult
 
 	// RemoveDirectories also removes untracked directories (-d flag)
@@ -113,6 +119,9 @@ type RepositoryCleanResult struct {
 
 	// FilesCount is the number of files removed or would be removed
 	FilesCount int
+
+	// state identifies what a dry run found on disk under FilesRemoved.
+	state [sha256.Size]byte
 }
 
 // GetStatus returns the status for summary calculation.
@@ -185,14 +194,14 @@ func (c *client) BulkClean(ctx context.Context, opts BulkCleanOptions) (*BulkCle
 
 var errCleanFilesChanged = errors.New("the files to remove are not the ones that were confirmed")
 
-// filesIn returns the files listed for one repository.
-func (r *BulkCleanResult) filesIn(repoPath string) []string {
+// covers reports whether this result found the same files for one repository.
+func (r *BulkCleanResult) covers(repoPath string, files []string, state [sha256.Size]byte) bool {
 	for i := range r.Repositories {
-		if r.Repositories[i].Path == repoPath {
-			return r.Repositories[i].FilesRemoved
+		if repo := &r.Repositories[i]; repo.Path == repoPath {
+			return slices.Equal(files, repo.FilesRemoved) && state == repo.state
 		}
 	}
-	return nil
+	return len(files) == 0
 }
 
 // processCleanRepositories processes repositories in parallel for cleaning.
@@ -259,11 +268,11 @@ func (c *client) processCleanRepository(ctx context.Context, rootDir, repoPath s
 	if !opts.DryRun && opts.Confirmed != nil {
 		// Checked per repository, right before its deletion: the prompt may
 		// have been open for hours, and a bulk run takes a while too.
-		listed, err := c.gitClean(ctx, repoPath, "-n", opts)
+		listed, state, err := c.listCleanable(ctx, repoPath, opts)
 		if err != nil {
 			return fail("git clean failed", err)
 		}
-		if !slices.Equal(listed, opts.Confirmed.filesIn(repoPath)) {
+		if !opts.Confirmed.covers(repoPath, listed, state) {
 			return fail("Files changed since the confirmation", errCleanFilesChanged)
 		}
 		if len(listed) == 0 {
@@ -274,11 +283,12 @@ func (c *client) processCleanRepository(ctx context.Context, rootDir, repoPath s
 		}
 	}
 
-	mode := "-f"
+	var files []string
 	if opts.DryRun {
-		mode = "-n"
+		files, result.state, err = c.listCleanable(ctx, repoPath, opts)
+	} else {
+		files, err = c.gitClean(ctx, repoPath, "-f", opts)
 	}
-	files, err := c.gitClean(ctx, repoPath, mode, opts)
 	if err != nil {
 		return fail("git clean failed", err)
 	}
@@ -308,6 +318,58 @@ func (c *client) processCleanRepository(ctx context.Context, rootDir, repoPath s
 	}
 
 	return result
+}
+
+// listCleanable returns what git clean would remove and a digest of its state.
+func (c *client) listCleanable(ctx context.Context, repoPath string, opts BulkCleanOptions) (files []string, state [sha256.Size]byte, err error) {
+	files, err = c.gitClean(ctx, repoPath, "-n", opts)
+	if err != nil || len(files) == 0 {
+		return files, state, err
+	}
+	digest := sha256.New()
+	for _, file := range files {
+		if err := writeFileState(ctx, digest, repoPath, file); err != nil {
+			return nil, state, fmt.Errorf("read the files to remove: %w", err)
+		}
+	}
+	digest.Sum(state[:0])
+	return files, state, nil
+}
+
+// writeFileState writes the name, type and mode of everything under a path that
+// git clean named, and the size and modification time of what is no directory.
+// Git names a directory only when it removes all of it, so nothing is left out.
+func writeFileState(ctx context.Context, w io.Writer, repoPath, name string) error {
+	if strings.HasPrefix(name, `"`) {
+		// Git quotes unusual names like a C string.
+		unquoted, err := strconv.Unquote(name)
+		if err != nil {
+			return fmt.Errorf("unquote %s: %w", name, err)
+		}
+		name = unquoted
+	}
+	root := filepath.Join(repoPath, filepath.FromSlash(name))
+	return filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		var info fs.FileInfo
+		if err == nil {
+			info, err = entry.Info()
+		}
+		if errors.Is(err, fs.ErrNotExist) && path != root {
+			return nil // Removed since its directory was read.
+		}
+		if err != nil {
+			return err
+		}
+		var size, modified int64
+		if !info.IsDir() {
+			size, modified = info.Size(), info.ModTime().UnixNano()
+		}
+		_, err = fmt.Fprintf(w, "%s\x00%v %d %d\x00", path, info.Mode(), size, modified)
+		return err
+	})
 }
 
 // gitClean runs git clean with mode -n or -f and returns the files it names.
@@ -342,17 +404,13 @@ func (c *client) gitClean(ctx context.Context, repoPath, mode string, opts BulkC
 // Lines are formatted as "Would remove X" (dry-run) or "Removing X" (force).
 func parseCleanOutput(output string) []string {
 	var files []string
-	lines := strings.SplitSeq(strings.TrimSpace(output), "\n")
+	lines := strings.SplitSeq(output, "\n")
 	for line := range lines {
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
-		}
-		// git clean outputs "Would remove X" or "Removing X"
+		// A name can start or end with a space.
 		if after, ok := strings.CutPrefix(line, "Would remove "); ok {
-			files = append(files, strings.TrimSpace(after))
+			files = append(files, after)
 		} else if after, ok := strings.CutPrefix(line, "Removing "); ok {
-			files = append(files, strings.TrimSpace(after))
+			files = append(files, after)
 		}
 	}
 	return files

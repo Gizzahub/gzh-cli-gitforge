@@ -25,9 +25,11 @@ making the guard proportional to the blast radius.
    refuses unless `--yes` is also given. `--yes` never substitutes for `--force`.
    Input typed before the question does not answer it, and an interrupt ends it.
    Under `--watch` every cycle asks again. After a yes, `clean` lists each repository
-   once more right before deleting there. If that list differs from the confirmed one,
-   it deletes nothing in that repository and reports it as failed. An untracked
-   directory counts as one entry, whatever it contains.
+   once more right before deleting there, and reads the listed paths, including
+   everything inside a listed directory. If a name, type, mode, size or file
+   modification time differs from the confirmed state, it deletes nothing in that
+   repository and reports it as failed. This does not lock the files: a change after
+   that last reading, or one that keeps all of these values, goes unnoticed.
 
 1. **Every destructive command offers `--dry-run` (`-n`).** Even single-target
    commands (e.g. `worktree remove`) must let the user preview without acting.

@@ -238,6 +238,73 @@ func TestCleanKeepsFilesThatWereNotConfirmed(t *testing.T) {
 	}
 }
 
+// The question names a directory only, but a yes covers just what was in it.
+func TestCleanKeepsDirectoryThatChanged(t *testing.T) {
+	for _, tc := range []struct {
+		flags     string
+		added     string
+		wantClean bool
+	}{
+		{"--dirs", "build/sub/late.txt", false},
+		{"--dirs --ignored", "build/late.log", false},
+		{"--dirs --only-ignored", "cache/late.txt", false},
+		{"--dirs --ignored --exclude-pattern *.log", "build/late.txt", false},
+		{"--dirs", "", true},
+		{"--dirs --ignored", "", true},
+		{"--dirs --only-ignored", "", true},
+		{"--dirs --ignored --exclude-pattern *.log", "", true},
+	} {
+		t.Run(tc.flags+" "+tc.added, func(t *testing.T) {
+			resetMachineCommandState(t)
+			parent := setupBulkParent(t)
+			repo := filepath.Join(parent, "r1")
+			write := func(name string) {
+				path := filepath.Join(repo, filepath.FromSlash(name))
+				if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+					t.Error(err)
+				}
+				if err := os.WriteFile(path, []byte("x"), 0o600); err != nil {
+					t.Error(err)
+				}
+			}
+			if err := os.WriteFile(filepath.Join(repo, ".gitignore"), []byte("cache/\n*.log\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			runGit(t, repo, "add", ".gitignore")
+			runGit(t, repo, "commit", "-m", "ignore")
+			write("build/sub/first.txt")
+			write("cache/first.txt")
+			t.Chdir(parent)
+
+			stubPipe(t, func(answers *os.File) bool {
+				if tc.added != "" {
+					write(tc.added)
+				}
+				if _, err := answers.WriteString("y\n"); err != nil {
+					t.Error(err)
+				}
+				return true
+			})
+			out, err := runMachineCommand(t, "clean --force "+tc.flags+" DIR", parent, "json", false)
+			if tc.wantClean {
+				if err != nil || !strings.Contains(out, `"cleaned"`) {
+					t.Errorf("unchanged directory was not cleaned: %v\n%s", err, out)
+				}
+				return
+			}
+			var exit *cliutil.ExitError
+			if !errors.As(err, &exit) || !strings.Contains(out, "confirmed") {
+				t.Errorf("error = %v, want a partial failure with the reason:\n%s", err, out)
+			}
+			for _, name := range []string{"build/sub/first.txt", "cache/first.txt", tc.added} {
+				if _, err := os.Stat(filepath.Join(repo, filepath.FromSlash(name))); err != nil {
+					t.Errorf("file is gone without a valid confirmation: %v", err)
+				}
+			}
+		})
+	}
+}
+
 // A repository that could not be read is not one with nothing to clean.
 func TestCleanTextReportsUnreadableRepository(t *testing.T) {
 	resetMachineCommandState(t)

@@ -8,7 +8,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
+	"time"
 
 	"github.com/gizzahub/gzh-cli-gitforge/internal/testutil"
 )
@@ -359,5 +361,109 @@ func TestParseCleanOutput(t *testing.T) {
 				t.Errorf("parseCleanOutput() returned %d files, want %d", len(files), tt.want)
 			}
 		})
+	}
+}
+
+// A yes covers what was on disk when the files were listed.
+func TestBulkCleanConfirmedState(t *testing.T) {
+	past := time.Now().Add(-time.Hour)
+	for _, tt := range []struct {
+		name   string
+		opts   BulkCleanOptions
+		change func(write func(name, content string)) // nil: nothing changes
+	}{
+		{"unchanged", BulkCleanOptions{RemoveDirectories: true}, nil},
+		{"unchanged file only", BulkCleanOptions{}, nil},
+		{"new content", BulkCleanOptions{RemoveDirectories: true}, func(write func(name, content string)) {
+			write("out/late0", "y")
+		}},
+		{"new content of a file", BulkCleanOptions{}, func(write func(name, content string)) {
+			write("top", "y")
+		}},
+		{"git file", BulkCleanOptions{RemoveDirectories: true}, func(write func(name, content string)) {
+			write("out/.git", "x")
+		}},
+		{"broken git directory", BulkCleanOptions{RemoveDirectories: true}, func(write func(name, content string)) {
+			write("out/clone/.git/objects/pack", "x")
+		}},
+		{"pattern with a space", BulkCleanOptions{RemoveDirectories: true, OnlyIgnored: true, ExcludePatterns: []string{"*.o", " late*"}}, func(write func(name, content string)) {
+			write("out/late1", "x")
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			repoDir := testutil.TempGitRepoWithCommit(t)
+			write := func(name, content string) {
+				path := filepath.Join(repoDir, filepath.FromSlash(name))
+				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			names := []string{"top", "out/late0"}
+			for _, name := range names {
+				write(name, "x")
+				if err := os.Chtimes(filepath.Join(repoDir, filepath.FromSlash(name)), past, past); err != nil {
+					t.Fatal(err)
+				}
+			}
+			opts := tt.opts
+			opts.Directory, opts.DryRun = repoDir, true
+			client := NewClient()
+			preview, err := client.BulkClean(t.Context(), opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := StatusCleaned
+			if tt.change != nil {
+				want = StatusError
+				tt.change(write)
+			}
+			opts.DryRun, opts.Confirmed = false, preview
+			result, err := client.BulkClean(t.Context(), opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(result.Repositories) != 1 || result.Repositories[0].Status != want {
+				t.Fatalf("repositories = %+v, want one with status %s", result.Repositories, want)
+			}
+			if tt.change == nil {
+				return
+			}
+			for _, name := range names {
+				if _, err := os.Stat(filepath.Join(repoDir, filepath.FromSlash(name))); err != nil {
+					t.Errorf("file is gone without a valid confirmation: %v", err)
+				}
+			}
+		})
+	}
+}
+
+// Git quotes some names and prints others as they are, spaces included.
+func TestBulkCleanConfirmedUnusualNames(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows does not allow these names")
+	}
+	repoDir := testutil.TempGitRepoWithCommit(t)
+	names := []string{" both ", "caf\u00e9", "a\tb", "a\nb", `a"b`, `a\b`}
+	for _, name := range names {
+		if err := os.WriteFile(filepath.Join(repoDir, name), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	client := NewClient()
+	opts := BulkCleanOptions{Directory: repoDir, DryRun: true}
+	preview, err := client.BulkClean(t.Context(), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts.DryRun, opts.Confirmed = false, preview
+	result, err := client.BulkClean(t.Context(), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Repositories) != 1 || result.Repositories[0].FilesCount != len(names) {
+		t.Errorf("repositories = %+v, want one with %d files removed", result.Repositories, len(names))
 	}
 }
