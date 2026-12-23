@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"testing"
 	"time"
 
@@ -425,8 +426,12 @@ func TestBulkCleanConfirmedState(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(result.Repositories) != 1 || result.Repositories[0].Status != want {
-				t.Fatalf("repositories = %+v, want one with status %s", result.Repositories, want)
+			// A new .git makes its directory a repository of its own.
+			index := slices.IndexFunc(result.Repositories, func(r RepositoryCleanResult) bool {
+				return r.RelativePath == "."
+			})
+			if index < 0 || result.Repositories[index].Status != want {
+				t.Fatalf("repositories = %+v, want . with status %s", result.Repositories, want)
 			}
 			if tt.change == nil {
 				return
@@ -465,5 +470,91 @@ func TestBulkCleanConfirmedUnusualNames(t *testing.T) {
 	}
 	if len(result.Repositories) != 1 || result.Repositories[0].FilesCount != len(names) {
 		t.Errorf("repositories = %+v, want one with %d files removed", result.Repositories, len(names))
+	}
+}
+
+// Only a confirmed deletion compares files, so only that one needs to read them.
+func TestBulkCleanUnreadableDirectory(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs a directory that this user cannot read")
+	}
+	repoDir := testutil.TempGitRepoWithCommit(t)
+	file, locked := filepath.Join(repoDir, "top"), filepath.Join(repoDir, "locked")
+	if err := os.WriteFile(file, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(locked, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	client := NewClient()
+	clean := func(dryRun bool, confirmed *BulkCleanResult) *BulkCleanResult {
+		t.Helper()
+		result, err := client.BulkClean(t.Context(), BulkCleanOptions{
+			Directory: repoDir, RemoveDirectories: true, DryRun: dryRun, Confirmed: confirmed,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(result.Repositories) != 1 {
+			t.Fatalf("repositories = %+v, want one", result.Repositories)
+		}
+		return result
+	}
+	preview := clean(true, nil)
+	if got := preview.Repositories[0]; got.Status != StatusWouldClean || got.FilesCount != 2 {
+		t.Errorf("dry run = %+v, want 2 files to remove", got)
+	}
+	if got := clean(false, preview).Repositories[0]; got.Status != StatusError {
+		t.Errorf("confirmed deletion = %+v, want an error", got)
+	}
+	if _, err := os.Stat(file); err != nil {
+		t.Errorf("file is gone although the files could not be compared: %v", err)
+	}
+	if got := clean(false, nil).Repositories[0]; got.Status != StatusCleaned || got.FilesCount != 2 {
+		t.Errorf("deletion without a comparison = %+v, want 2 files removed", got)
+	}
+}
+
+// With core.worktree git names files from the top of that work tree.
+func TestBulkCleanConfirmedSeparateWorkTree(t *testing.T) {
+	repoDir, workTree := testutil.TempGitRepoWithCommit(t), t.TempDir()
+	for _, dir := range []string{repoDir, workTree} {
+		if err := os.Mkdir(filepath.Join(dir, "out"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "out", "a"), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if out, err := exec.CommandContext(t.Context(), "git", "-C", repoDir, "config", "core.worktree", workTree).CombinedOutput(); err != nil {
+		t.Fatalf("git config: %v: %s", err, out)
+	}
+	client := NewClient()
+	clean := func(dryRun bool, confirmed *BulkCleanResult) *BulkCleanResult {
+		t.Helper()
+		result, err := client.BulkClean(t.Context(), BulkCleanOptions{
+			Directory: repoDir, RemoveDirectories: true, DryRun: dryRun, Confirmed: confirmed,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(result.Repositories) != 1 {
+			t.Fatalf("repositories = %+v, want one", result.Repositories)
+		}
+		return result
+	}
+	preview := clean(true, nil)
+	late := filepath.Join(workTree, "out", "late")
+	if err := os.WriteFile(late, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := clean(false, preview).Repositories[0]; got.Status != StatusError {
+		t.Errorf("deletion after a change = %+v, want an error", got)
+	}
+	if _, err := os.Stat(late); err != nil {
+		t.Errorf("file is gone without a confirmation: %v", err)
+	}
+	if got := clean(false, clean(true, nil)).Repositories[0]; got.Status != StatusCleaned {
+		t.Errorf("deletion of an unchanged tree = %+v, want it cleaned", got)
 	}
 }

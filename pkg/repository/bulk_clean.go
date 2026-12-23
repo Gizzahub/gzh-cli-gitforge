@@ -121,7 +121,9 @@ type RepositoryCleanResult struct {
 	FilesCount int
 
 	// state identifies what a dry run found on disk under FilesRemoved.
-	state [sha256.Size]byte
+	// stateErr says why it is unknown; only a confirmed deletion needs it.
+	state    [sha256.Size]byte
+	stateErr error
 }
 
 // GetStatus returns the status for summary calculation.
@@ -194,14 +196,22 @@ func (c *client) BulkClean(ctx context.Context, opts BulkCleanOptions) (*BulkCle
 
 var errCleanFilesChanged = errors.New("the files to remove are not the ones that were confirmed")
 
-// covers reports whether this result found the same files for one repository.
-func (r *BulkCleanResult) covers(repoPath string, files []string, state [sha256.Size]byte) bool {
+// covers returns an error unless this result found the same files for one
+// repository.
+func (r *BulkCleanResult) covers(repoPath string, files []string, state [sha256.Size]byte) error {
+	var confirmed RepositoryCleanResult
 	for i := range r.Repositories {
-		if repo := &r.Repositories[i]; repo.Path == repoPath {
-			return slices.Equal(files, repo.FilesRemoved) && state == repo.state
+		if r.Repositories[i].Path == repoPath {
+			confirmed = r.Repositories[i]
 		}
 	}
-	return len(files) == 0
+	if confirmed.stateErr != nil {
+		return confirmed.stateErr
+	}
+	if !slices.Equal(files, confirmed.FilesRemoved) || state != confirmed.state {
+		return errCleanFilesChanged
+	}
+	return nil
 }
 
 // processCleanRepositories processes repositories in parallel for cleaning.
@@ -268,12 +278,19 @@ func (c *client) processCleanRepository(ctx context.Context, rootDir, repoPath s
 	if !opts.DryRun && opts.Confirmed != nil {
 		// Checked per repository, right before its deletion: the prompt may
 		// have been open for hours, and a bulk run takes a while too.
-		listed, state, err := c.listCleanable(ctx, repoPath, opts)
+		listed, err := c.gitClean(ctx, repoPath, "-n", opts)
 		if err != nil {
 			return fail("git clean failed", err)
 		}
-		if !opts.Confirmed.covers(repoPath, listed, state) {
-			return fail("Files changed since the confirmation", errCleanFilesChanged)
+		state, err := c.readFileState(ctx, repoPath, listed)
+		if err == nil {
+			err = opts.Confirmed.covers(repoPath, listed, state)
+		}
+		if errors.Is(err, errCleanFilesChanged) {
+			return fail("Files changed since the confirmation", err)
+		}
+		if err != nil {
+			return fail("Files cannot be compared with the confirmed ones", err)
 		}
 		if len(listed) == 0 {
 			result.Status = StatusNothingToClean
@@ -283,14 +300,16 @@ func (c *client) processCleanRepository(ctx context.Context, rootDir, repoPath s
 		}
 	}
 
-	var files []string
+	mode := "-f"
 	if opts.DryRun {
-		files, result.state, err = c.listCleanable(ctx, repoPath, opts)
-	} else {
-		files, err = c.gitClean(ctx, repoPath, "-f", opts)
+		mode = "-n"
 	}
+	files, err := c.gitClean(ctx, repoPath, mode, opts)
 	if err != nil {
 		return fail("git clean failed", err)
+	}
+	if opts.DryRun {
+		result.state, result.stateErr = c.readFileState(ctx, repoPath, files)
 	}
 	result.FilesRemoved = files
 	result.FilesCount = len(files)
@@ -320,26 +339,48 @@ func (c *client) processCleanRepository(ctx context.Context, rootDir, repoPath s
 	return result
 }
 
-// listCleanable returns what git clean would remove and a digest of its state.
-func (c *client) listCleanable(ctx context.Context, repoPath string, opts BulkCleanOptions) (files []string, state [sha256.Size]byte, err error) {
-	files, err = c.gitClean(ctx, repoPath, "-n", opts)
-	if err != nil || len(files) == 0 {
-		return files, state, err
+// readFileState returns a digest of what is on disk under the paths that git
+// clean named.
+func (c *client) readFileState(ctx context.Context, repoPath string, files []string) (state [sha256.Size]byte, err error) {
+	if len(files) == 0 {
+		return state, nil
+	}
+	base, err := c.cleanBase(ctx, repoPath)
+	if err != nil {
+		return state, err
 	}
 	digest := sha256.New()
 	for _, file := range files {
-		if err := writeFileState(ctx, digest, repoPath, file); err != nil {
-			return nil, state, fmt.Errorf("read the files to remove: %w", err)
+		if err := writeFileState(ctx, digest, base, file); err != nil {
+			return state, fmt.Errorf("read the files to remove: %w", err)
 		}
 	}
 	digest.Sum(state[:0])
-	return files, state, nil
+	return state, nil
+}
+
+// cleanBase returns the directory that the names git clean prints start from.
+// With core.worktree the work tree can be somewhere else; git then works from
+// its top.
+func (c *client) cleanBase(ctx context.Context, repoPath string) (string, error) {
+	result, err := c.executor.Run(ctx, repoPath, "rev-parse", "--is-inside-work-tree", "--show-toplevel")
+	if err != nil {
+		return "", err
+	}
+	inside, top, ok := strings.Cut(result.Stdout, "\n")
+	if result.ExitCode != 0 || !ok {
+		return "", fmt.Errorf("find the work tree: exit code %d: %s", result.ExitCode, result.Stderr)
+	}
+	if strings.TrimSpace(inside) == "true" {
+		return repoPath, nil
+	}
+	return filepath.FromSlash(strings.TrimRight(top, "\r\n")), nil
 }
 
 // writeFileState writes the name, type and mode of everything under a path that
 // git clean named, and the size and modification time of what is no directory.
 // Git names a directory only when it removes all of it, so nothing is left out.
-func writeFileState(ctx context.Context, w io.Writer, repoPath, name string) error {
+func writeFileState(ctx context.Context, w io.Writer, base, name string) error {
 	if strings.HasPrefix(name, `"`) {
 		// Git quotes unusual names like a C string.
 		unquoted, err := strconv.Unquote(name)
@@ -348,7 +389,7 @@ func writeFileState(ctx context.Context, w io.Writer, repoPath, name string) err
 		}
 		name = unquoted
 	}
-	root := filepath.Join(repoPath, filepath.FromSlash(name))
+	root := filepath.Join(base, filepath.FromSlash(name))
 	return filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
