@@ -201,7 +201,7 @@ func TestBulkCleanup_KeepsBranchOnRemoteThatWasNotConfirmed(t *testing.T) {
 
 // The branch does not move, but main no longer contains it: deleting it would
 // lose the commit the operator was told is merged.
-func TestBulkCleanup_KeepsBranchConfirmedForAnotherReason(t *testing.T) {
+func TestBulkCleanup_KeepsBranchThatIsNoLongerMerged(t *testing.T) {
 	dir := testutil.TempGitRepoWithCommit(t)
 	runGit(t, dir, "checkout", "-B", "main")
 	runGit(t, dir, "commit", "--allow-empty", "-m", "work")
@@ -224,9 +224,10 @@ func TestBulkCleanup_KeepsBranchConfirmedForAnotherReason(t *testing.T) {
 	gitOut(t, dir, "rev-parse", "--verify", "refs/heads/topic")
 }
 
-// The preview itself fetches for --gone. A merge it brings in has to count for
-// the preview too, or the unchanged run would refuse what was just confirmed.
-func TestBulkCleanup_PreviewFetchDoesNotChangeTheReason(t *testing.T) {
+// topicMergedOnServer returns a clone that has not yet fetched the merge of its
+// branch topic into the remote's main.
+func topicMergedOnServer(t *testing.T) string {
+	t.Helper()
 	remote := t.TempDir()
 	runGit(t, remote, "init", "--bare")
 	dir := testutil.TempGitRepoWithCommit(t)
@@ -237,20 +238,59 @@ func TestBulkCleanup_PreviewFetchDoesNotChangeTheReason(t *testing.T) {
 	runGit(t, dir, "checkout", "main")
 	runGit(t, dir, "push", "-u", "origin", "main", "topic")
 	runGit(t, remote, "update-ref", "refs/heads/main", "refs/heads/topic")
+	return dir
+}
 
+// The preview itself fetches for --gone. A merge it brings in has to count for
+// the preview too, or the operator is shown an outdated reason.
+func TestBulkCleanup_PreviewShowsWhatItsFetchBroughtIn(t *testing.T) {
 	opts := BulkCleanupOptions{
-		Directory: dir, IncludeMerged: true, IncludeGone: true, BaseBranch: "origin/main", DryRun: true,
+		Directory: topicMergedOnServer(t), BaseBranch: "origin/main",
+		IncludeMerged: true, IncludeGone: true, DryRun: true,
 	}
 	preview := cleanupStale(t, opts)
 	if b := preview.Branches; len(b) != 1 || b[0].Reason != "merged" {
 		t.Fatalf("preview = %+v, want topic as merged", b)
 	}
+}
+
+// A fetch after the confirmation shows topic to be merged. The operator agreed
+// to lose it as stale, so learning that nothing is lost is no reason to refuse.
+func TestBulkCleanup_DeletesConfirmedStaleBranchFoundMerged(t *testing.T) {
+	dir := topicMergedOnServer(t)
+	opts := BulkCleanupOptions{Directory: dir, IncludeMerged: true, BaseBranch: "origin/main", DryRun: true}
+	preview := cleanupStale(t, opts)
+	if b := preview.Branches; len(b) != 1 || b[0].Reason != "stale" {
+		t.Fatalf("preview = %+v, want topic as stale", b)
+	}
+
+	runGit(t, dir, "fetch")
 
 	opts.DryRun = false
 	opts.Confirmed = map[string][]CleanupBranchEntry{preview.Path: preview.Branches}
 	got := cleanupStale(t, opts)
 	if !slices.Equal(got.DeletedBranches, []string{"topic"}) || len(got.FailedBranches) != 0 {
 		t.Errorf("deleted %v, failed %+v, want topic deleted", got.DeletedBranches, got.FailedBranches)
+	}
+}
+
+func TestKeepConfirmed_RefusesOnlyALostMerge(t *testing.T) {
+	reasons := []string{"merged", nonCanonicalReason, "stale", "gone", "superseded"}
+	refused := map[[2]string]bool{
+		{"merged", "stale"}: true, {"merged", "gone"}: true, {"merged", "superseded"}: true,
+		{nonCanonicalReason, "stale"}: true, {nonCanonicalReason, "gone"}: true, {nonCanonicalReason, "superseded"}: true,
+	}
+	for _, was := range reasons {
+		for _, now := range reasons {
+			kept, moved, _ := keepConfirmed(
+				[]branchInfo{{name: "topic", location: branchLocationLocal, sha: "a", reason: now}},
+				[]CleanupBranchEntry{{Name: "topic", Location: branchLocationLocal, Tip: "a", Reason: was}},
+				"origin",
+			)
+			if want := refused[[2]string{was, now}]; want != (len(moved) == 1) || want == (len(kept) == 1) {
+				t.Errorf("%s -> %s: kept %d, refused %d, want refused %v", was, now, len(kept), len(moved), want)
+			}
+		}
 	}
 }
 

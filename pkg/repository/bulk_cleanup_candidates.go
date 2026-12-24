@@ -528,12 +528,20 @@ func (c *client) withLocalTips(ctx context.Context, repoPath string, branches []
 	return branches
 }
 
+// landedReason reports whether a cleanup reason says the branch's commits are on
+// another branch. Losing that between confirmation and deletion is what makes a
+// changed reason dangerous. Any other change, such as a stale branch that a fetch
+// shows to be merged, deletes nothing the operator did not agree to lose.
+func landedReason(reason string) bool {
+	return reason == "merged" || reason == nonCanonicalReason
+}
+
 // keepConfirmed reduces candidates to those the operator approved. The run
 // classifies branches again after the confirmation, and a branch that became
 // eligible in between was never shown. A confirmed branch that is no longer what
 // was shown is a failure rather than a silent skip: its deletion was asked for,
 // but a moved tip holds commits the operator did not know about, a branch shown
-// as merged may now be deleted as stale, and another remote is another branch.
+// as merged may no longer be, and another remote is another branch.
 func keepConfirmed(candidates []branchInfo, confirmed []CleanupBranchEntry, remote string) (kept []branchInfo, moved []CleanupFailureEntry, unconfirmed int) {
 	type ref struct{ name, location string }
 	shown := make(map[ref]CleanupBranchEntry, len(confirmed))
@@ -552,7 +560,7 @@ func keepConfirmed(candidates []branchInfo, confirmed []CleanupBranchEntry, remo
 			change = fmt.Sprintf("confirmed on remote %q, now on %q", e.Remote, remote)
 		case e.Tip == "" || e.Tip != b.sha:
 			change = "changed since it was confirmed"
-		case e.Reason != b.reason:
+		case landedReason(e.Reason) && !landedReason(b.reason):
 			change = fmt.Sprintf("confirmed as %s, now %s", e.Reason, b.reason)
 		default:
 			kept = append(kept, b)
