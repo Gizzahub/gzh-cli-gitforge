@@ -379,10 +379,7 @@ func (c *client) analyzeRepositoryForCommit(ctx context.Context, rootDir, repoPa
 	}
 
 	// Get branch
-	branchResult, err := c.executor.Run(ctx, repoPath, "rev-parse", "--abbrev-ref", "HEAD")
-	if err == nil {
-		result.Branch = strings.TrimSpace(branchResult.Stdout)
-	}
+	result.Branch = c.displayBranch(ctx, repoPath)
 
 	// Collect the change set at the scope the stage mode records: HEAD scope
 	// for `git add -A`, tracked files for `git add -u`, the index for staged.
@@ -547,12 +544,12 @@ func (c *client) executeCommit(ctx context.Context, repoPath, message string, st
 	}
 
 	// Get commit hash
-	hashResult, err := c.executor.Run(ctx, repoPath, "rev-parse", "--short", "HEAD")
+	hash, err := c.runGit(ctx, repoPath, "rev-parse", "--short", "HEAD")
 	if err != nil {
 		return "", nil //nolint:nilerr // commit succeeded; hash retrieval is best-effort, empty string is acceptable
 	}
 
-	return strings.TrimSpace(hashResult.Stdout), nil
+	return strings.TrimSpace(hash), nil
 }
 
 // generateSimpleCommitMessage generates a simple commit message from file changes.

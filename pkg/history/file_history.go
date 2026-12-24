@@ -62,13 +62,13 @@ func (f *fileHistoryTracker) GetHistory(ctx context.Context, repo *repository.Re
 	args = append(args, "--", path)
 
 	// Execute git log
-	result, err := f.executor.Run(ctx, repo.Path, args...)
+	output, err := gitOutput(ctx, f.executor, repo.Path, args...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get file history: %w", err)
 	}
 
 	// Parse output
-	commits, err := f.parseFileHistory(result.Stdout, path)
+	commits, err := f.parseFileHistory(output, path)
 	if err != nil {
 		return nil, err
 	}
@@ -90,13 +90,13 @@ func (f *fileHistoryTracker) GetBlame(ctx context.Context, repo *repository.Repo
 	args := []string{"blame", "-e", "--date=iso", path}
 
 	// Execute git blame
-	result, err := f.executor.Run(ctx, repo.Path, args...)
+	output, err := gitOutput(ctx, f.executor, repo.Path, args...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get file blame: %w", err)
 	}
 
 	// Parse output
-	blameInfo, err := f.parseBlame(result.Stdout, path)
+	blameInfo, err := f.parseBlame(output, path)
 	if err != nil {
 		return nil, err
 	}

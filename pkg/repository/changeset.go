@@ -257,6 +257,41 @@ func (c *client) runGit(ctx context.Context, repoPath string, args ...string) (s
 	return res.Stdout, nil
 }
 
+// displayBranch names the checked-out branch for output, "HEAD" when detached,
+// and "" when git cannot tell. symbolic-ref is used because rev-parse
+// --abbrev-ref fails in a repository without commits, where a branch is still
+// checked out.
+func (c *client) displayBranch(ctx context.Context, repoPath string) string {
+	res, err := c.executor.Run(ctx, repoPath, "symbolic-ref", "--quiet", "--short", "HEAD")
+	if err != nil {
+		return ""
+	}
+	switch res.ExitCode {
+	case 0:
+		return strings.TrimSpace(res.Stdout)
+	case 1: // --quiet: HEAD is not a symbolic ref
+		return "HEAD"
+	default:
+		return ""
+	}
+}
+
+// listBranches runs a `git branch` listing. Filters such as --merged fail in a
+// repository without commits because they need a commit to compare with; there
+// the honest answer is an empty list, so only that case is not an error.
+func (c *client) listBranches(ctx context.Context, repoPath string, args ...string) (string, error) {
+	out, err := c.runGit(ctx, repoPath, args...)
+	if err == nil {
+		return out, nil
+	}
+	refs, refsErr := c.runGit(ctx, repoPath, "for-each-ref", "--count=1", "refs/heads/", "refs/remotes/")
+	if refsErr == nil && strings.TrimSpace(refs) == "" {
+		return "", nil
+	}
+
+	return "", err
+}
+
 // concat joins argument slices without aliasing either one. Appending directly
 // to a shared prefix would let the retry in runScopedDiff overwrite the first
 // attempt's backing array.

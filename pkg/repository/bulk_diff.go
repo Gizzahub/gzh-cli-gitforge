@@ -271,10 +271,7 @@ func (c *client) getRepositoryDiff(ctx context.Context, rootDir, repoPath string
 	}
 
 	// Get branch
-	branchResult, err := c.executor.Run(ctx, repoPath, "rev-parse", "--abbrev-ref", "HEAD")
-	if err == nil {
-		result.Branch = strings.TrimSpace(branchResult.Stdout)
-	}
+	result.Branch = c.displayBranch(ctx, repoPath)
 
 	// Collect the change set. Default scope is HEAD → worktree (untracked
 	// included), which is the set `commit` actually records; --staged narrows it

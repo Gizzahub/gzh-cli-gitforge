@@ -262,7 +262,7 @@ func (c *client) processBranchListRepository(ctx context.Context, rootDir, repoP
 	}
 
 	// Execute git branch command
-	branchResult, err := c.executor.Run(ctx, repoPath, args...)
+	branchOutput, err := c.listBranches(ctx, repoPath, args...)
 	if err != nil {
 		result.Status = StatusError
 		result.Message = "Failed to list branches"
@@ -272,7 +272,7 @@ func (c *client) processBranchListRepository(ctx context.Context, rootDir, repoP
 	}
 
 	// Parse branch output
-	branches := parseBranchListOutput(branchResult.Stdout)
+	branches := parseBranchListOutput(branchOutput)
 
 	// Count local and remote branches
 	localCount := 0

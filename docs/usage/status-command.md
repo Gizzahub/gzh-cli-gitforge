@@ -37,6 +37,13 @@ Summary: 1 clean, 1 warning, 1 dirty, 1 unreachable
 | `✗`    | dirty/error | 수정된 파일 있음, 충돌 가능      |
 | `⊘`    | unreachable | Remote fetch 실패                |
 
+원격을 확인하지 못하면 마지막 fetch 기록으로 정상이라고 표시하지 않는다.
+
+- 접속 실패, 시간 초과, 없는 원격은 `unreachable`이다.
+- 인증 거부는 `warning`이다.
+- 오프라인에서 로컬 상태만 보려면 `--skip-fetch`를 쓴다.
+- 두 상태만으로는 종료 코드가 바뀌지 않는다. JSON에서는 `health_status`와 `network_status`를 읽는다.
+
 ## Working Tree 표시
 
 | 표시 | 의미               |

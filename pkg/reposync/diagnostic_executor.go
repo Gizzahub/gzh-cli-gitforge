@@ -5,7 +5,9 @@ package reposync
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -213,35 +215,58 @@ func (e DiagnosticExecutor) fetchWithTimeout(ctx context.Context, r *repo.Reposi
 	fetchCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	// Execute git fetch --all --prune with timeout
+	// LC_ALL=C because the failure is classified by git's English messages.
+	// Prompts are off: several repositories are fetched at once, and a prompt
+	// nobody answers would only surface as a timeout.
+	env := append(repo.NonInteractiveEnv(), "LC_ALL=C")
 	executor := gitcmd.NewExecutor(gitcmd.WithTimeout(timeout))
-	result, err := executor.Run(fetchCtx, r.Path, "fetch", "--all", "--prune")
+	result, err := executor.RunWithEnv(fetchCtx, r.Path, env, "fetch", "--all", "--prune")
 	if err != nil {
-		// Check for timeout
-		if fetchCtx.Err() == context.DeadlineExceeded {
-			return NetworkTimeout, fmt.Errorf("fetch timeout after %v", timeout)
-		}
-
-		// Check for network errors in stderr
-		stderrLower := strings.ToLower(result.Stderr)
-		if strings.Contains(stderrLower, "could not resolve host") ||
-			strings.Contains(stderrLower, "connection refused") ||
-			strings.Contains(stderrLower, "network is unreachable") {
-			return NetworkUnreachable, fmt.Errorf("remote unreachable: %w", err)
-		}
-
-		// Check for authentication errors
-		if strings.Contains(stderrLower, "authentication failed") ||
-			strings.Contains(stderrLower, "permission denied") ||
-			strings.Contains(stderrLower, "could not read from remote") {
-			return NetworkAuthFailed, fmt.Errorf("authentication failed: %w", err)
-		}
-
-		// Unknown error
 		return NetworkUnreachable, fmt.Errorf("fetch failed: %w", err)
 	}
+	if result.ExitCode == 0 {
+		return NetworkOK, nil
+	}
+	if errors.Is(fetchCtx.Err(), context.DeadlineExceeded) {
+		return NetworkTimeout, fmt.Errorf("fetch timeout after %v", timeout)
+	}
 
-	return NetworkOK, nil
+	detail := strings.TrimSpace(urlUserInfo.ReplaceAllString(result.Stderr, "://***@"))
+	if detail == "" && result.Error != nil {
+		detail = result.Error.Error()
+	}
+	if isFetchAuthFailure(result.Stderr) {
+		return NetworkAuthFailed, fmt.Errorf("authentication failed: %s", detail)
+	}
+
+	return NetworkUnreachable, fmt.Errorf("fetch failed: %s", detail)
+}
+
+// urlUserInfo matches the credentials part of a URL. Git masks it in current
+// versions; the error text goes to logs and JSON, so it is masked here as well.
+var urlUserInfo = regexp.MustCompile(`://[^/\s@]+@`)
+
+// isFetchAuthFailure reports whether a failed fetch reached the server and was
+// refused. "Could not read from remote repository" is deliberately not listed:
+// ssh ends every failure with it, including a refused connection. "permission
+// denied" needs ssh's parenthesis because a read-only .git says it too.
+func isFetchAuthFailure(stderr string) bool {
+	lower := strings.ToLower(stderr)
+	for _, pattern := range []string{
+		"authentication failed",
+		"permission denied (",
+		"could not read username",
+		"could not read password",
+		"terminal prompts disabled",
+		"http basic: access denied",
+		"returned error: 403",
+	} {
+		if strings.Contains(lower, pattern) {
+			return true
+		}
+	}
+
+	return false
 }
 
 func classifyDivergence(health RepoHealth) DivergenceType {

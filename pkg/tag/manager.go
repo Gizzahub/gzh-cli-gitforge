@@ -260,6 +260,9 @@ func (m *manager) Delete(ctx context.Context, repo *repository.Repository, opts 
 		if err != nil {
 			return fmt.Errorf("failed to delete remote tag: %w", err)
 		}
+		if result.ExitCode != 0 {
+			return fmt.Errorf("git remote tag delete failed: %s", result.Stderr)
+		}
 	}
 
 	return nil

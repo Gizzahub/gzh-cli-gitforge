@@ -201,6 +201,7 @@ func (c *client) appendNonCanonicalLocals(
 ) []branchInfo {
 	names, err := c.getMergedBranches(ctx, repoPath, target)
 	if err != nil {
+		result.addListError("non-canonical branches", err)
 		return toDelete
 	}
 
@@ -242,6 +243,7 @@ func (c *client) appendNonCanonicalRemotes(
 ) []branchInfo {
 	names, err := c.listRemoteTrackingNames(ctx, repoPath, remote)
 	if err != nil {
+		result.addListError("non-canonical remote branches", err)
 		return toDelete
 	}
 

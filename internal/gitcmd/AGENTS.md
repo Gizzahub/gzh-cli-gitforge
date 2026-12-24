@@ -82,6 +82,9 @@ ______________________________________________________________________
 ## DO / DON'T
 
 - **DO** always pass args as separate strings to `Run()`
+- **DO** read `result.ExitCode` or `result.Error` after `Run`/`RunWithEnv`: `err` stays nil when git
+  fails. Use `RunOutput`/`RunLines` when any failure is an error. `exitcheck_test.go` rejects a call
+  that reads neither. To ignore a failure on purpose, write `_, _ =` with a comment giving the reason
 - **DO** call `SanitizeInput()` on any user-supplied URLs, branch names, paths
 - **DON'T** use `sh -c` or string concatenation
 - **DON'T** log `result.Stderr` if it might contain auth tokens (strip first)

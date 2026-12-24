@@ -67,13 +67,13 @@ func (h *historyAnalyzer) Analyze(ctx context.Context, repo *repository.Reposito
 	}
 
 	// Execute git log
-	result, err := h.executor.Run(ctx, repo.Path, args...)
+	output, err := gitOutput(ctx, h.executor, repo.Path, args...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get commit log: %w", err)
 	}
 
 	// Parse output
-	stats, err := h.parseCommitStats(result.Stdout)
+	stats, err := h.parseCommitStats(output)
 	if err != nil {
 		return nil, err
 	}
@@ -99,13 +99,13 @@ func (h *historyAnalyzer) GetTrends(ctx context.Context, repo *repository.Reposi
 	}
 
 	// Execute git log
-	result, err := h.executor.Run(ctx, repo.Path, args...)
+	output, err := gitOutput(ctx, h.executor, repo.Path, args...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get commit log: %w", err)
 	}
 
 	// Parse output
-	trends, err := h.parseCommitTrends(result.Stdout)
+	trends, err := h.parseCommitTrends(output)
 	if err != nil {
 		return nil, err
 	}

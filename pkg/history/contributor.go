@@ -34,12 +34,12 @@ func NewContributorAnalyzer(executor GitExecutor) ContributorAnalyzer {
 // Analyze analyzes contributor activity and returns detailed statistics.
 func (c *contributorAnalyzer) Analyze(ctx context.Context, repo *repository.Repository, opts ContributorOptions) ([]*Contributor, error) {
 	// Get basic contributor stats from shortlog
-	result, err := c.executor.Run(ctx, repo.Path, "shortlog", "-s", "-n", "-e", "--all")
+	output, err := gitOutput(ctx, c.executor, repo.Path, "shortlog", "-s", "-n", "-e", "--all")
 	if err != nil {
 		return nil, fmt.Errorf("failed to get shortlog: %w", err)
 	}
 
-	contributors := c.parseShortlog(result.Stdout)
+	contributors := c.parseShortlog(output)
 
 	// Filter by minimum commits if specified
 	if opts.MinCommits > 0 {
@@ -55,8 +55,9 @@ func (c *contributorAnalyzer) Analyze(ctx context.Context, repo *repository.Repo
 	// Enrich with detailed stats for each contributor
 	for _, contributor := range contributors {
 		if err := c.enrichContributor(ctx, repo, contributor, opts); err != nil {
-			// Log error but continue with other contributors
-			continue
+			// Without these numbers the contributor would be listed with zero
+			// additions and deletions, which reads as a measurement.
+			return nil, fmt.Errorf("contributor %s: %w", contributor.Email, err)
 		}
 	}
 
@@ -170,13 +171,13 @@ func (c *contributorAnalyzer) enrichContributor(ctx context.Context, repo *repos
 		args = append(args, fmt.Sprintf("--until=%s", opts.Until.Format(time.RFC3339)))
 	}
 
-	result, err := c.executor.Run(ctx, repo.Path, args...)
+	output, err := gitOutput(ctx, c.executor, repo.Path, args...)
 	if err != nil {
 		return fmt.Errorf("failed to get contributor stats: %w", err)
 	}
 
 	// Parse detailed stats
-	c.parseContributorStats(contributor, result.Stdout)
+	c.parseContributorStats(contributor, output)
 
 	return nil
 }

@@ -5,6 +5,7 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -320,8 +321,9 @@ func (c *client) syncResolvedBase(
 		// to mirror the remote, and that is precisely what the default fetch
 		// refspec does.
 		refspec := fmt.Sprintf("+refs/heads/%s:refs/remotes/%s/%s", base.Name, remote, base.Name)
-		if _, err := c.executor.RunWithEnv(ctx, repoPath, nonInteractiveEnv, "fetch", remote, refspec); err != nil {
-			c.logger.Debug("SyncBase: fetch of %s failed for %s: %v", refspec, repoPath, err)
+		res, err := c.executor.RunWithEnv(ctx, repoPath, nonInteractiveEnv, "fetch", remote, refspec)
+		if err != nil || res.ExitCode != 0 {
+			c.logger.Debug("SyncBase: fetch of %s failed for %s: %v", refspec, repoPath, errors.Join(err, res.Error))
 			// A failed fetch is not fatal. Fall through and compare against
 			// whatever remote-tracking ref is already present; the worst case is
 			// that we conclude "up-to-date" against slightly old data, which is

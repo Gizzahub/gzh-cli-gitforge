@@ -186,6 +186,10 @@ func (d *conflictDetector) getChangedFiles(ctx context.Context, repo *repository
 	if err != nil {
 		return nil, err
 	}
+	if result.ExitCode != 0 {
+		return nil, fmt.Errorf("git diff %s..%s exited %d: %s",
+			base, head, result.ExitCode, strings.TrimSpace(result.Stderr))
+	}
 
 	var changes []*FileChange
 	lines := strings.SplitSeq(strings.TrimSpace(result.Stdout), "\n")

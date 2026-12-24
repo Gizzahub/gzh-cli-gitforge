@@ -1,0 +1,87 @@
+// Copyright (c) 2026 Gizzahub
+// SPDX-License-Identifier: MIT
+
+package history
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/gizzahub/gzh-cli-gitforge/internal/gitcmd"
+	"github.com/gizzahub/gzh-cli-gitforge/internal/testutil"
+	"github.com/gizzahub/gzh-cli-gitforge/pkg/repository"
+)
+
+// These run real git because the defect was in how its exit code reached the
+// callers; a mock that returns ExitCode 0 cannot show it.
+func TestGitFailureIsReported(t *testing.T) {
+	ctx := context.Background()
+	repo := &repository.Repository{Path: testutil.TempGitRepoWithCommit(t)}
+	executor := gitcmd.NewExecutor()
+
+	tests := []struct {
+		name string
+		run  func() error
+		want string
+	}{
+		{"blame of a missing file", func() error {
+			_, err := NewFileHistoryTracker(executor).GetBlame(ctx, repo, "no-such-file")
+			return err
+		}, "no-such-file"},
+		{"stats of a missing branch", func() error {
+			_, err := NewHistoryAnalyzer(executor).Analyze(ctx, repo, AnalyzeOptions{Branch: "no-such-branch"})
+			return err
+		}, "no-such-branch"},
+		{"trends of a missing branch", func() error {
+			_, err := NewHistoryAnalyzer(executor).GetTrends(ctx, repo, TrendOptions{Branch: "no-such-branch"})
+			return err
+		}, "no-such-branch"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := tt.run()
+			if err == nil {
+				t.Fatal("error = nil, want the git failure")
+			}
+			if errors.Is(err, ErrEmptyHistory) || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("error = %v, want git's message naming %s", err, tt.want)
+			}
+		})
+	}
+}
+
+// git log exits non-zero in a repository without commits. That is still an
+// empty history, not a failed command.
+func TestEmptyRepositoryIsEmptyHistory(t *testing.T) {
+	ctx := context.Background()
+	repo := &repository.Repository{Path: testutil.TempGitRepo(t)}
+	executor := gitcmd.NewExecutor()
+
+	if _, err := NewHistoryAnalyzer(executor).Analyze(ctx, repo, AnalyzeOptions{}); !errors.Is(err, ErrEmptyHistory) {
+		t.Errorf("Analyze() error = %v, want ErrEmptyHistory", err)
+	}
+	if _, err := NewHistoryAnalyzer(executor).GetTrends(ctx, repo, TrendOptions{}); !errors.Is(err, ErrEmptyHistory) {
+		t.Errorf("GetTrends() error = %v, want ErrEmptyHistory", err)
+	}
+	contributors, err := NewContributorAnalyzer(executor).Analyze(ctx, repo, ContributorOptions{})
+	if err != nil || len(contributors) != 0 {
+		t.Errorf("contributors = %v, %v, want none and no error", contributors, err)
+	}
+}
+
+func TestContributorStatsFailureIsReported(t *testing.T) {
+	executor := &mockExecutor{runFunc: func(_ context.Context, _ string, args ...string) (*gitcmd.Result, error) {
+		if args[0] == "shortlog" {
+			return &gitcmd.Result{Stdout: "     3\tA <a@example.com>\n"}, nil
+		}
+		return &gitcmd.Result{ExitCode: 128, Stderr: "fatal: bad object"}, nil
+	}}
+
+	_, err := NewContributorAnalyzer(executor).Analyze(context.Background(), &repository.Repository{Path: "/r"}, ContributorOptions{})
+	if err == nil || !strings.Contains(err.Error(), "bad object") {
+		t.Errorf("Analyze() error = %v, want the failed log reported", err)
+	}
+}

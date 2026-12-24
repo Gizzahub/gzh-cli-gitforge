@@ -5,6 +5,7 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 )
@@ -31,7 +32,9 @@ func (c *client) collectCleanupCandidates(
 
 	if opts.IncludeMerged {
 		merged, err := c.getMergedBranches(ctx, repoPath, baseBranch)
-		if err == nil {
+		if err != nil {
+			result.addListError("merged branches", err)
+		} else {
 			for _, b := range merged {
 				if c.isProtectedBranch(b, currentBranch, opts.ProtectPatterns) {
 					result.ProtectedCount++
@@ -48,7 +51,9 @@ func (c *client) collectCleanupCandidates(
 
 	if opts.IncludeStale {
 		stale, err := c.getStaleBranches(ctx, repoPath, opts.StaleThreshold)
-		if err == nil {
+		if err != nil {
+			result.addListError("stale branches", err)
+		} else {
 			for _, b := range stale {
 				if c.isProtectedBranch(b, currentBranch, opts.ProtectPatterns) {
 					if !containsBranch(toDelete, b, branchLocationLocal) {
@@ -70,7 +75,9 @@ func (c *client) collectCleanupCandidates(
 
 	if opts.IncludeGone {
 		gone, err := c.getGoneBranches(ctx, repoPath)
-		if err == nil {
+		if err != nil {
+			result.addListError("gone branches", err)
+		} else {
 			for _, b := range gone {
 				if c.isProtectedBranch(b, currentBranch, opts.ProtectPatterns) {
 					if !containsBranch(toDelete, b, branchLocationLocal) {
@@ -105,6 +112,12 @@ func (c *client) collectCleanupCandidates(
 	return toDelete
 }
 
+// addListError records a branch listing that failed. Collection goes on with the
+// other listings; processCleanupRepository turns the record into the status.
+func (r *RepositoryCleanupResult) addListError(what string, err error) {
+	r.Error = errors.Join(r.Error, fmt.Errorf("failed to list %s: %w", what, err))
+}
+
 // firstExistingRef returns the first candidate git can resolve, or "".
 func (c *client) firstExistingRef(ctx context.Context, repoPath string, candidates ...string) string {
 	for _, candidate := range candidates {
@@ -136,6 +149,7 @@ func (c *client) appendRemoteMerged(
 ) []branchInfo {
 	remoteNames, err := c.listRemoteTrackingNames(ctx, repoPath, remote)
 	if err != nil {
+		result.addListError("remote branches", err)
 		return toDelete
 	}
 	remoteSet := make(map[string]bool, len(remoteNames))
@@ -204,6 +218,7 @@ func (c *client) appendRemoteSuperseded(
 	repo := &Repository{Path: repoPath}
 	_, superseded, _, err := c.BotRemoteBranches(ctx, repo, baseBranch)
 	if err != nil {
+		result.addListError("superseded branches", err)
 		return toDelete
 	}
 	for _, name := range superseded {

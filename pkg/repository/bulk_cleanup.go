@@ -351,8 +351,20 @@ func (c *client) processCleanupRepositories(ctx context.Context, rootDir string,
 	return results, nil
 }
 
-// processCleanupRepository processes a single repository cleanup.
+// processCleanupRepository processes a single repository cleanup. A run that
+// could not read every listing it needed is an error even if it deleted what it
+// did find: the branches it never saw would otherwise count as already clean.
 func (c *client) processCleanupRepository(ctx context.Context, rootDir, repoPath string, opts BulkCleanupOptions, logger Logger) RepositoryCleanupResult {
+	result := c.cleanupRepository(ctx, rootDir, repoPath, opts, logger)
+	if result.Error != nil && result.Status != StatusError {
+		result.Status = StatusError
+		result.Message = fmt.Sprintf("%s; incomplete: %v", result.Message, result.Error)
+	}
+
+	return result
+}
+
+func (c *client) cleanupRepository(ctx context.Context, rootDir, repoPath string, opts BulkCleanupOptions, logger Logger) RepositoryCleanupResult {
 	startTime := time.Now()
 
 	result := RepositoryCleanupResult{
@@ -496,13 +508,13 @@ func (c *client) detectBaseBranch(ctx context.Context, repoPath string) string {
 
 // getMergedBranches returns branches merged into base.
 func (c *client) getMergedBranches(ctx context.Context, repoPath, baseBranch string) ([]string, error) {
-	result, err := c.executor.Run(ctx, repoPath, "branch", "--merged", baseBranch)
+	output, err := c.listBranches(ctx, repoPath, "branch", "--merged", baseBranch)
 	if err != nil {
 		return nil, err
 	}
 
 	var branches []string
-	lines := strings.SplitSeq(strings.TrimSpace(result.Stdout), "\n")
+	lines := strings.SplitSeq(strings.TrimSpace(output), "\n")
 	for line := range lines {
 		line = strings.TrimSpace(line)
 		line = strings.TrimPrefix(line, "* ")
@@ -516,13 +528,13 @@ func (c *client) getMergedBranches(ctx context.Context, repoPath, baseBranch str
 // getStaleBranches returns branches with no recent activity.
 func (c *client) getStaleBranches(ctx context.Context, repoPath string, threshold time.Duration) ([]string, error) {
 	// Get all branches with last commit date
-	result, err := c.executor.Run(ctx, repoPath, "for-each-ref", "--format=%(refname:short) %(committerdate:unix)", "refs/heads/")
+	output, err := c.runGit(ctx, repoPath, "for-each-ref", "--format=%(refname:short) %(committerdate:unix)", "refs/heads/")
 	if err != nil {
 		return nil, err
 	}
 
 	var stale []string
-	lines := strings.SplitSeq(strings.TrimSpace(result.Stdout), "\n")
+	lines := strings.SplitSeq(strings.TrimSpace(output), "\n")
 	for line := range lines {
 		parts := strings.Fields(line)
 		if len(parts) >= 2 {
@@ -545,13 +557,13 @@ func (c *client) getGoneBranches(ctx context.Context, repoPath string) ([]string
 	_, _ = c.executor.RunWithEnv(ctx, repoPath, nonInteractiveEnv, "fetch", "--prune") //nolint:errcheck // best-effort prune; subsequent for-each-ref handles missing tracking info gracefully
 
 	// Find branches with gone upstream
-	result, err := c.executor.Run(ctx, repoPath, "for-each-ref", "--format=%(refname:short) %(upstream:track)", "refs/heads/")
+	output, err := c.runGit(ctx, repoPath, "for-each-ref", "--format=%(refname:short) %(upstream:track)", "refs/heads/")
 	if err != nil {
 		return nil, err
 	}
 
 	var gone []string
-	lines := strings.SplitSeq(strings.TrimSpace(result.Stdout), "\n")
+	lines := strings.SplitSeq(strings.TrimSpace(output), "\n")
 	for line := range lines {
 		if strings.Contains(line, "[gone]") {
 			parts := strings.Fields(line)
