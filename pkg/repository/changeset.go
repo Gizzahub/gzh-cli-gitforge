@@ -276,7 +276,7 @@ func (c *client) displayBranch(ctx context.Context, repoPath string) string {
 	}
 }
 
-// listBranches runs a `git branch` listing. Filters such as --merged fail in a
+// listBranches runs a `git branch` or `git for-each-ref` listing. Filters such as --merged fail in a
 // repository without commits because they need a commit to compare with; there
 // the honest answer is an empty list, so only that case is not an error.
 func (c *client) listBranches(ctx context.Context, repoPath string, args ...string) (string, error) {

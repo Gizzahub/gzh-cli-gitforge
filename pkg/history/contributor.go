@@ -151,8 +151,11 @@ var refusedInArgs = regexp.MustCompile("[;&|<>$`/]")
 // Note: We only escape brackets since they cause matching failures with bot emails.
 // Characters like +, . work fine without escaping in git's author matching.
 func escapeRegexChars(s string) string {
+	// A backslash in the email itself would start an escape: "\1" is an invalid
+	// back-reference and fails git. "." matches it; do this before adding ours.
+	result := strings.ReplaceAll(s, "\\", ".")
 	// Only escape brackets - the main issue with bot emails like dependabot[bot]
-	result := strings.ReplaceAll(s, "[", "\\[")
+	result = strings.ReplaceAll(result, "[", "\\[")
 	result = strings.ReplaceAll(result, "]", "\\]")
 	// The executor refuses these characters in any argument, although all of
 	// them are valid in an email. "." matches them without spelling them out.

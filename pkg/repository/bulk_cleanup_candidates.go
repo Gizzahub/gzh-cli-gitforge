@@ -473,7 +473,7 @@ type branchInfo struct {
 	name     string
 	reason   string // "merged", "stale", "gone", "superseded", "non-canonical"
 	location string // "local", "remote"
-	sha      string // full classified tip; required to lease a remote delete
+	sha      string // full classified tip; leases a remote delete, pins a confirmed one
 
 	// canonical and canonicalSHA record what a non-canonical retirement was
 	// justified by: the declared branch, and the cached tip the ancestry was
@@ -501,7 +501,55 @@ func (b branchInfo) entry() CleanupBranchEntry {
 		Kind:      BotKind(b.name),
 		TargetRef: b.targetRef,
 		TargetSHA: b.targetSHA,
+		Tip:       b.sha,
 	}
+}
+
+// withLocalTips records where each local candidate points. Remote candidates
+// already carry the tip their delete is leased against.
+func (c *client) withLocalTips(ctx context.Context, repoPath string, branches []branchInfo) []branchInfo {
+	for i := range branches {
+		if branches[i].location == branchLocationLocal {
+			branches[i].sha = c.fullRefSHA(ctx, repoPath, "refs/heads/"+branches[i].name)
+		}
+	}
+	return branches
+}
+
+// keepConfirmed reduces candidates to those the operator approved. The run
+// classifies branches again after the confirmation, and a branch that became
+// eligible in between was never shown. A confirmed branch whose tip moved is a
+// failure rather than a silent skip: its deletion was asked for, but -D would
+// take commits the operator did not know about.
+func keepConfirmed(candidates []branchInfo, confirmed []CleanupBranchEntry) (kept []branchInfo, moved []CleanupFailureEntry, unconfirmed int) {
+	type ref struct{ name, location string }
+	tips := make(map[ref]string, len(confirmed))
+	for _, e := range confirmed {
+		tips[ref{e.Name, e.Location}] = e.Tip
+	}
+	for _, b := range candidates {
+		tip, ok := tips[ref{b.name, b.location}]
+		switch {
+		case !ok:
+			unconfirmed++
+		case tip == "" || tip != b.sha:
+			moved = append(moved, CleanupFailureEntry{
+				Name: b.name, Reason: b.reason, Location: b.location,
+				Error: "changed since it was confirmed; run again to review it",
+			})
+		default:
+			kept = append(kept, b)
+		}
+	}
+	return kept, moved, unconfirmed
+}
+
+// unconfirmedNote mentions branches keepConfirmed left alone, or is empty.
+func unconfirmedNote(n int) string {
+	if n == 0 {
+		return ""
+	}
+	return fmt.Sprintf(" (%d more became eligible after the confirmation and were kept)", n)
 }
 
 // containsBranch reports whether name is already scheduled at location.

@@ -335,6 +335,7 @@ func runBulkCleanupBranch(ctx context.Context, directory string, excludePatterns
 			}
 			return nil
 		}
+		opts.Confirmed = confirmedBranches(preview)
 	}
 
 	if shouldShowProgress(cleanupBranchBulkFlags.Format, quiet) {
@@ -413,6 +414,16 @@ func confirmBulkCleanupBranch(ctx context.Context, client repository.Client, opt
 
 	proceed, err := confirmDestructiveBulk(ctx, cleanupBranchYes)
 	return preview, proceed, err
+}
+
+// confirmedBranches is what the preview showed, per repository, so that the real
+// run cannot delete anything else.
+func confirmedBranches(preview *repository.BulkCleanupResult) map[string][]repository.CleanupBranchEntry {
+	confirmed := make(map[string][]repository.CleanupBranchEntry, len(preview.Repositories))
+	for _, repo := range preview.Repositories {
+		confirmed[repo.Path] = repo.Branches
+	}
+	return confirmed
 }
 
 // hasPendingDeletions reports whether the real run would delete something in a

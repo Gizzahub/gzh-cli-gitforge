@@ -92,6 +92,14 @@ func TestContributorStatsFailureIsReported(t *testing.T) {
 // The executor refuses "&" in an argument. That must neither fail the whole
 // report nor leave the contributor with zeros.
 func TestContributorEmailWithRefusedCharacter(t *testing.T) {
+	// A backslash is not refused, but "\1" is an invalid back-reference.
+	for _, email := range []string{"r&d@example.com", `CORP\1user`, `a\(b@example.com`} {
+		t.Run(email, func(t *testing.T) { checkContributorLines(t, email) })
+	}
+}
+
+func checkContributorLines(t *testing.T, email string) {
+	t.Helper()
 	ctx := context.Background()
 	dir := testutil.TempGitRepoWithCommit(t)
 	if err := os.WriteFile(filepath.Join(dir, "lab.txt"), []byte("one\ntwo\n"), 0o600); err != nil {
@@ -99,7 +107,7 @@ func TestContributorEmailWithRefusedCharacter(t *testing.T) {
 	}
 	for _, args := range [][]string{
 		{"add", "lab.txt"},
-		{"-c", "user.name=Lab", "-c", "user.email=r&d@example.com", "commit", "-m", "lab"},
+		{"-c", "user.name=Lab", "-c", "user.email=" + email, "commit", "-m", "lab"},
 	} {
 		cmd := exec.CommandContext(ctx, "git", args...) // #nosec G204 -- test fixture with fixed git commands.
 		cmd.Dir = dir
@@ -115,12 +123,12 @@ func TestContributorEmailWithRefusedCharacter(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, c := range contributors {
-		if c.Email == "r&d@example.com" {
+		if c.Email == email {
 			if c.LinesAdded != 2 {
 				t.Errorf("lines added = %d, want 2", c.LinesAdded)
 			}
 			return
 		}
 	}
-	t.Error("contributor r&d@example.com is missing")
+	t.Errorf("contributor %s is missing", email)
 }

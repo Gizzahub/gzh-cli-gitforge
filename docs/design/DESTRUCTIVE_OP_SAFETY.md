@@ -30,7 +30,9 @@ making the guard proportional to the blast radius.
    modification time differs from the confirmed state, or a listed path cannot be
    read, it deletes nothing in that repository and reports it as failed. This does not
    lock the files: a change after that last reading, or one that keeps all of these
-   values, goes unnoticed.
+   values, goes unnoticed. `cleanup branch` deletes only the branches it listed: one
+   that became eligible later is kept, and one that points at a different commit than
+   when it was listed is reported as failed.
 
 1. **Every destructive command offers `--dry-run` (`-n`).** Even single-target
    commands (e.g. `worktree remove`) must let the user preview without acting.

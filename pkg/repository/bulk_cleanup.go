@@ -73,6 +73,13 @@ type BulkCleanupOptions struct {
 	// prefixes. It is a filter, not a cleanup type.
 	BotsOnly bool
 
+	// Confirmed limits the run to branches the operator has approved: the
+	// Branches of each repository in a dry-run result, keyed by its Path. A
+	// candidate that is not listed is left alone, and one whose tip moved since
+	// is reported as failed. Nil means no such limit; a repository without an
+	// entry in a non-nil map loses nothing.
+	Confirmed map[string][]CleanupBranchEntry
+
 	// ProtectPatterns are additional patterns to protect from deletion
 	ProtectPatterns []string
 
@@ -223,6 +230,9 @@ type CleanupBranchEntry struct {
 	// the operator passing --force had the branch name and nothing else.
 	TargetRef string `json:"target_ref,omitempty"`
 	TargetSHA string `json:"target_sha,omitempty"`
+	// Tip is the commit the branch pointed at when it was classified. It lets
+	// BulkCleanupOptions.Confirmed notice a branch that moved after approval.
+	Tip string `json:"-"`
 }
 
 // GetStatus returns the status for summary calculation.
@@ -419,6 +429,14 @@ func (c *client) cleanupRepository(ctx context.Context, rootDir, repoPath string
 	// another.
 	toDelete, gateFailed := c.screenStaleCanonical(ctx, repoPath, remote, toDelete)
 
+	toDelete = c.withLocalTips(ctx, repoPath, toDelete)
+	unconfirmed := 0
+	if opts.Confirmed != nil {
+		var moved []CleanupFailureEntry
+		toDelete, moved, unconfirmed = keepConfirmed(toDelete, opts.Confirmed[repoPath])
+		gateFailed = append(gateFailed, moved...)
+	}
+
 	if len(toDelete) == 0 && len(gateFailed) == 0 {
 		result.Status = StatusNothingToDo
 		// The status stays NothingToDo — there is genuinely nothing to delete,
@@ -432,6 +450,7 @@ func (c *client) cleanupRepository(ctx context.Context, rootDir, repoPath string
 				"No branches to clean up (%d trunk(s) examined and declined)", n,
 			)
 		}
+		result.Message += unconfirmedNote(unconfirmed)
 		result.Duration = time.Since(startTime)
 		return result
 	}
@@ -479,6 +498,7 @@ func (c *client) cleanupRepository(ctx context.Context, rootDir, repoPath string
 			result.Status = StatusError
 		}
 	}
+	result.Message += unconfirmedNote(unconfirmed)
 	result.Duration = time.Since(startTime)
 
 	logger.Info("repository cleaned up",
@@ -506,9 +526,11 @@ func (c *client) detectBaseBranch(ctx context.Context, repoPath string) string {
 	return "main" // Default fallback
 }
 
-// getMergedBranches returns branches merged into base.
+// getMergedBranches returns local branches merged into base. for-each-ref lists
+// refs only; `git branch` would add a "(HEAD detached at ...)" line and mark
+// branches checked out in another worktree with "+ ".
 func (c *client) getMergedBranches(ctx context.Context, repoPath, baseBranch string) ([]string, error) {
-	output, err := c.listBranches(ctx, repoPath, "branch", "--merged", baseBranch)
+	output, err := c.listBranches(ctx, repoPath, "for-each-ref", "--merged="+baseBranch, "--format=%(refname:lstrip=2)", "refs/heads/")
 	if err != nil {
 		return nil, err
 	}
@@ -517,7 +539,6 @@ func (c *client) getMergedBranches(ctx context.Context, repoPath, baseBranch str
 	lines := strings.SplitSeq(strings.TrimSpace(output), "\n")
 	for line := range lines {
 		line = strings.TrimSpace(line)
-		line = strings.TrimPrefix(line, "* ")
 		if line != "" && line != baseBranch {
 			branches = append(branches, line)
 		}
