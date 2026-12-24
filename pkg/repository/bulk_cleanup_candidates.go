@@ -31,6 +31,13 @@ func (c *client) collectCleanupCandidates(
 ) []branchInfo {
 	var toDelete []branchInfo
 
+	if opts.IncludeGone {
+		// Ahead of every listing: a fetch between them would let the preview
+		// and the run that follows it classify the same branch differently.
+		// Non-interactive to prevent credential prompts.
+		_, _ = c.executor.RunWithEnv(ctx, repoPath, nonInteractiveEnv, "fetch", "--prune") //nolint:errcheck // best-effort prune; the listings read whatever is cached
+	}
+
 	if opts.IncludeMerged {
 		merged, err := c.getMergedBranches(ctx, repoPath, baseBranch)
 		if err != nil {

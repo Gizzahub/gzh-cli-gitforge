@@ -577,12 +577,9 @@ func (c *client) getStaleBranches(ctx context.Context, repoPath string, threshol
 	return stale, nil
 }
 
-// getGoneBranches returns tracking branches whose remote branch was deleted.
+// getGoneBranches returns tracking branches whose remote branch was deleted, as
+// of the last fetch --prune.
 func (c *client) getGoneBranches(ctx context.Context, repoPath string) ([]string, error) {
-	// First prune remote tracking branches (non-interactive to prevent credential prompts)
-	_, _ = c.executor.RunWithEnv(ctx, repoPath, nonInteractiveEnv, "fetch", "--prune") //nolint:errcheck // best-effort prune; subsequent for-each-ref handles missing tracking info gracefully
-
-	// Find branches with gone upstream
 	output, err := c.runGit(ctx, repoPath, "for-each-ref", "--format=%(refname:short) %(upstream:track)", "refs/heads/")
 	if err != nil {
 		return nil, err

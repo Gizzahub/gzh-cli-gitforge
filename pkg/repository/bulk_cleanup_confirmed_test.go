@@ -224,6 +224,36 @@ func TestBulkCleanup_KeepsBranchConfirmedForAnotherReason(t *testing.T) {
 	gitOut(t, dir, "rev-parse", "--verify", "refs/heads/topic")
 }
 
+// The preview itself fetches for --gone. A merge it brings in has to count for
+// the preview too, or the unchanged run would refuse what was just confirmed.
+func TestBulkCleanup_PreviewFetchDoesNotChangeTheReason(t *testing.T) {
+	remote := t.TempDir()
+	runGit(t, remote, "init", "--bare")
+	dir := testutil.TempGitRepoWithCommit(t)
+	runGit(t, dir, "checkout", "-B", "main")
+	runGit(t, dir, "remote", "add", "origin", remote)
+	runGit(t, dir, "checkout", "-b", "topic")
+	runGit(t, dir, "commit", "--allow-empty", "-m", "work")
+	runGit(t, dir, "checkout", "main")
+	runGit(t, dir, "push", "-u", "origin", "main", "topic")
+	runGit(t, remote, "update-ref", "refs/heads/main", "refs/heads/topic")
+
+	opts := BulkCleanupOptions{
+		Directory: dir, IncludeMerged: true, IncludeGone: true, BaseBranch: "origin/main", DryRun: true,
+	}
+	preview := cleanupStale(t, opts)
+	if b := preview.Branches; len(b) != 1 || b[0].Reason != "merged" {
+		t.Fatalf("preview = %+v, want topic as merged", b)
+	}
+
+	opts.DryRun = false
+	opts.Confirmed = map[string][]CleanupBranchEntry{preview.Path: preview.Branches}
+	got := cleanupStale(t, opts)
+	if !slices.Equal(got.DeletedBranches, []string{"topic"}) || len(got.FailedBranches) != 0 {
+		t.Errorf("deleted %v, failed %+v, want topic deleted", got.DeletedBranches, got.FailedBranches)
+	}
+}
+
 // Nothing deleted is already an error status; the listing that failed still has
 // to be named.
 func TestBulkCleanup_FailedListingIsNamedNextToOtherFailures(t *testing.T) {
