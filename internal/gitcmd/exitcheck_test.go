@@ -68,6 +68,9 @@ func TestUnreadRunResults(t *testing.T) {
 		{"inside a closure", `f := func() { r, _ := e.Run(ctx, dir, "a"); use(r.Stdout) }; f()`, 1},
 		{"same name read in another function", `f := func() { r, _ := e.Run(ctx, dir, "a"); use(r.Stdout) }; g := func(r *R) { use(r.ExitCode) }; f(); g(nil)`, 1},
 		{"exit code read", `r, err := e.Run(ctx, dir, "log"); if err != nil || r.ExitCode != 0 { return }`, 0},
+		{"both branches read afterwards", `var r *R; if x { r, err = e.Run(ctx, dir, "a") } else { r, err = e.Run(ctx, dir, "b") }; use(r)`, 0},
+		{"both branches unread", `var r *R; if x { r, err = e.Run(ctx, dir, "a") } else { r, err = e.Run(ctx, dir, "b") }; use(r.Stdout)`, 2},
+		{"declared in separate blocks", `if x { r, _ := e.Run(ctx, dir, "a"); use(r.Stdout) }; if y { r, _ := e.Run(ctx, dir, "b"); use(r) }`, 1},
 		{"error read", `r, _ := e.Run(ctx, dir, "log"); use(r.Error)`, 0},
 		{"read in a closure", `r, _ := e.Run(ctx, dir, "log"); func() { use(r.ExitCode) }()`, 0},
 		{"result handed on", `r, _ := e.Run(ctx, dir, "log"); use(r)`, 0},
@@ -97,7 +100,9 @@ func TestUnreadRunResults(t *testing.T) {
 // least three arguments (context, directory, git arguments), which leaves out
 // exec.Cmd.Run and testing.T.Run. A result counts as examined when, between the
 // call and the next assignment to the same variable in the same function,
-// ExitCode or Error is read or the variable itself is passed or returned.
+// ExitCode or Error is read or the variable itself is passed or returned. A plain
+// assignment in a sibling block, such as the else of an if, is an alternative to
+// the call and does not end its range.
 func unreadRunResults(file *ast.File) (calls int, unread []token.Pos) {
 	ast.Inspect(file, func(n ast.Node) bool {
 		if call, ok := n.(*ast.CallExpr); ok && isRunCall(call) {
@@ -160,7 +165,9 @@ func unreadIn(body *ast.BlockStmt) []token.Pos {
 			continue
 		}
 		end := body.End()
-		if next := slices.IndexFunc(assigned[i+1:], func(b assignment) bool { return b.name == a.name }); next >= 0 {
+		if next := slices.IndexFunc(assigned[i+1:], func(b assignment) bool {
+			return b.name == a.name && (b.stmt.Tok == token.DEFINE || !siblings(body, a.stmt.Pos(), b.stmt.Pos()))
+		}); next >= 0 {
 			end = assigned[i+1+next].stmt.Pos()
 		}
 		if !examined(body, a.name, a.stmt.End(), end) {
@@ -169,6 +176,29 @@ func unreadIn(body *ast.BlockStmt) []token.Pos {
 	}
 
 	return unread
+}
+
+// siblings reports whether a and b lie in different blocks of which neither
+// contains the other.
+func siblings(body *ast.BlockStmt, a, b token.Pos) bool {
+	blockA, blockB := innermostBlock(body, a), innermostBlock(body, b)
+	contains := func(n ast.Node, pos token.Pos) bool { return n.Pos() <= pos && pos < n.End() }
+	return !contains(blockA, b) && !contains(blockB, a)
+}
+
+func innermostBlock(body *ast.BlockStmt, pos token.Pos) ast.Node {
+	var innermost ast.Node = body
+	ast.Inspect(body, func(n ast.Node) bool {
+		if n == nil || pos < n.Pos() || pos >= n.End() {
+			return false
+		}
+		switch n.(type) {
+		case *ast.BlockStmt, *ast.CaseClause, *ast.CommClause:
+			innermost = n
+		}
+		return true
+	})
+	return innermost
 }
 
 func examined(body *ast.BlockStmt, name string, from, to token.Pos) bool {

@@ -134,6 +134,14 @@ func (e DiagnosticExecutor) checkOne(ctx context.Context, client repo.Client, lo
 		fetchStart := time.Now()
 		networkStatus, fetchErr := e.fetchWithTimeout(ctx, r, opts.FetchTimeout)
 		health.FetchDuration = time.Since(fetchStart)
+		if networkStatus == NetworkUnreachable && opts.CheckWorkTree {
+			// Fetch reads the index, so it also fails in a repository that is
+			// broken locally. That says nothing about the remote; the working
+			// tree check below reports the actual cause.
+			if _, err := client.GetStatus(ctx, r); err != nil {
+				networkStatus = ""
+			}
+		}
 		health.NetworkStatus = networkStatus
 
 		if fetchErr != nil {
