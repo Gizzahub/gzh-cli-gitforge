@@ -31,8 +31,8 @@ making the guard proportional to the blast radius.
    read, it deletes nothing in that repository and reports it as failed. This does not
    lock the files: a change after that last reading, or one that keeps all of these
    values, goes unnoticed. `cleanup branch` deletes only the branches it listed: one
-   that became eligible later is kept, and one that points at a different commit than
-   when it was listed is reported as failed.
+   that became eligible later is kept. A listed branch that still exists but points at
+   a different commit, or is no longer eligible, is kept and reported as failed.
 
 1. **Every destructive command offers `--dry-run` (`-n`).** Even single-target
    commands (e.g. `worktree remove`) must let the user preview without acting.

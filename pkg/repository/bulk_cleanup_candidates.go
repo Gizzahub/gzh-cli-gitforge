@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -542,6 +543,36 @@ func keepConfirmed(candidates []branchInfo, confirmed []CleanupBranchEntry) (kep
 		}
 	}
 	return kept, moved, unconfirmed
+}
+
+// droppedConfirmed reports approved branches that still exist but are neither
+// candidates nor already reported in failed. keepConfirmed cannot see them: a
+// merged branch that gains a commit is no longer merged, so it never becomes a
+// candidate again.
+func (c *client) droppedConfirmed(
+	ctx context.Context, repoPath, remote string,
+	confirmed []CleanupBranchEntry, candidates []branchInfo, failed []CleanupFailureEntry,
+) []CleanupFailureEntry {
+	var dropped []CleanupFailureEntry
+	for _, e := range confirmed {
+		if containsBranch(candidates, e.Name, e.Location) || slices.ContainsFunc(failed, func(f CleanupFailureEntry) bool {
+			return f.Name == e.Name && f.Location == e.Location
+		}) {
+			continue
+		}
+		ref := "refs/heads/" + e.Name
+		if e.Location == branchLocationRemote {
+			ref = "refs/remotes/" + remoteRef(remote, e.Name)
+		}
+		if c.fullRefSHA(ctx, repoPath, ref) == "" {
+			continue // already deleted, which is what was asked for
+		}
+		dropped = append(dropped, CleanupFailureEntry{
+			Name: e.Name, Reason: e.Reason, Location: e.Location,
+			Error: "no longer eligible since it was confirmed; run again to review it",
+		})
+	}
+	return dropped
 }
 
 // unconfirmedNote mentions branches keepConfirmed left alone, or is empty.

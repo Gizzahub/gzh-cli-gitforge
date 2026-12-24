@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gizzahub/gzh-cli-gitforge/internal/testutil"
 )
@@ -63,6 +64,99 @@ func TestBulkCleanup_DeletesOnlyWhatWasConfirmed(t *testing.T) {
 	if !slices.Equal(left, []string{"later", "main", "moved"}) {
 		t.Errorf("branches left = %v, want later, main and moved", left)
 	}
+}
+
+// New work usually ends a branch's eligibility, so it is not a candidate any
+// more when the run compares tips. It still has to be reported.
+func TestBulkCleanup_ReportsConfirmedBranchThatIsNoLongerEligible(t *testing.T) {
+	tests := []struct {
+		name string
+		opts BulkCleanupOptions
+	}{
+		{name: "merged", opts: BulkCleanupOptions{IncludeMerged: true}},
+		{name: "stale", opts: BulkCleanupOptions{IncludeStale: true, StaleThreshold: 30 * 24 * time.Hour}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := testutil.TempGitRepoWithCommit(t)
+			runGit(t, dir, "checkout", "-B", "main")
+			t.Setenv("GIT_COMMITTER_DATE", "2020-01-01T00:00:00Z")
+			runGit(t, dir, "commit", "--allow-empty", "-m", "old")
+			for _, name := range []string{"shown", "moved", "removed"} {
+				runGit(t, dir, "branch", name)
+			}
+
+			opts := tt.opts
+			opts.Directory, opts.DryRun = dir, true
+			preview, err := NewClient().BulkCleanup(context.Background(), opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if n := len(preview.Repositories[0].Branches); n != 3 {
+				t.Fatalf("preview lists %d branches, want 3", n)
+			}
+
+			t.Setenv("GIT_COMMITTER_DATE", time.Now().Format(time.RFC3339))
+			runGit(t, dir, "checkout", "moved")
+			runGit(t, dir, "commit", "--allow-empty", "-m", "new work")
+			runGit(t, dir, "checkout", "main")
+			runGit(t, dir, "branch", "-D", "removed")
+
+			opts.DryRun = false
+			opts.Confirmed = map[string][]CleanupBranchEntry{
+				preview.Repositories[0].Path: preview.Repositories[0].Branches,
+			}
+			result, err := NewClient().BulkCleanup(context.Background(), opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := result.Repositories[0]
+			if !slices.Equal(got.DeletedBranches, []string{"shown"}) {
+				t.Errorf("deleted %v, want only shown", got.DeletedBranches)
+			}
+			if len(got.FailedBranches) != 1 || got.FailedBranches[0].Name != "moved" {
+				t.Errorf("failed = %+v, want only moved", got.FailedBranches)
+			}
+			gitOut(t, dir, "rev-parse", "--verify", "refs/heads/moved")
+		})
+	}
+}
+
+func TestBulkCleanup_ReportsConfirmedRemoteBranchThatIsNoLongerMerged(t *testing.T) {
+	remote := t.TempDir()
+	runGit(t, remote, "init", "--bare")
+	dir := testutil.TempGitRepoWithCommit(t)
+	runGit(t, dir, "checkout", "-B", "main")
+	runGit(t, dir, "remote", "add", "origin", remote)
+	runGit(t, dir, "push", "-u", "origin", "main", "main:moved")
+
+	opts := BulkCleanupOptions{Directory: dir, IncludeMerged: true, DeleteRemote: true, DryRun: true}
+	preview, err := NewClient().BulkCleanup(context.Background(), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b := preview.Repositories[0].Branches; len(b) != 1 || b[0].Location != branchLocationRemote {
+		t.Fatalf("preview = %+v, want the remote branch", b)
+	}
+
+	runGit(t, dir, "checkout", "--detach")
+	runGit(t, dir, "commit", "--allow-empty", "-m", "new work")
+	runGit(t, dir, "push", "origin", "HEAD:refs/heads/moved")
+	runGit(t, dir, "checkout", "main")
+
+	opts.DryRun = false
+	opts.Confirmed = map[string][]CleanupBranchEntry{
+		preview.Repositories[0].Path: preview.Repositories[0].Branches,
+	}
+	result, err := NewClient().BulkCleanup(context.Background(), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	failed := result.Repositories[0].FailedBranches
+	if len(failed) != 1 || failed[0].Name != "moved" || failed[0].Location != branchLocationRemote {
+		t.Errorf("failed = %+v, want the remote branch", failed)
+	}
+	gitOut(t, remote, "rev-parse", "--verify", "refs/heads/moved")
 }
 
 func TestBulkCleanup_RepositoryMissingFromConfirmationLosesNothing(t *testing.T) {

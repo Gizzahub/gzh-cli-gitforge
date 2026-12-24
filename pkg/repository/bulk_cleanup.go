@@ -75,8 +75,9 @@ type BulkCleanupOptions struct {
 
 	// Confirmed limits the run to branches the operator has approved: the
 	// Branches of each repository in a dry-run result, keyed by its Path. A
-	// candidate that is not listed is left alone, and one whose tip moved since
-	// is reported as failed. Nil means no such limit; a repository without an
+	// candidate that is not listed is left alone. A listed branch that moved or
+	// is no longer a candidate is kept and reported as failed, unless it no
+	// longer exists. Nil means no such limit; a repository without an
 	// entry in a non-nil map loses nothing.
 	Confirmed map[string][]CleanupBranchEntry
 
@@ -432,8 +433,10 @@ func (c *client) cleanupRepository(ctx context.Context, rootDir, repoPath string
 	toDelete = c.withLocalTips(ctx, repoPath, toDelete)
 	unconfirmed := 0
 	if opts.Confirmed != nil {
+		confirmed := opts.Confirmed[repoPath]
+		gateFailed = append(gateFailed, c.droppedConfirmed(ctx, repoPath, remote, confirmed, toDelete, gateFailed)...)
 		var moved []CleanupFailureEntry
-		toDelete, moved, unconfirmed = keepConfirmed(toDelete, opts.Confirmed[repoPath])
+		toDelete, moved, unconfirmed = keepConfirmed(toDelete, confirmed)
 		gateFailed = append(gateFailed, moved...)
 	}
 
