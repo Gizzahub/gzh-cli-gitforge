@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -321,11 +322,13 @@ func runBulkCleanupBranch(ctx context.Context, directory string, excludePatterns
 			return err
 		}
 		if !proceed {
-			if cliutil.IsMachineFormat(cleanupBranchBulkFlags.Format) {
+			pending := slices.ContainsFunc(preview.Repositories, hasPendingDeletions)
+			failed := preview.Summary[repository.StatusError] > 0
+			if cliutil.IsMachineFormat(cleanupBranchBulkFlags.Format) || (!pending && failed) {
 				// The preview is the result of a declined run and of a run with
 				// nothing to delete. Running for real in the second case could
 				// delete a branch that became eligible since, unconfirmed.
-				return reportBulkCleanupBranch(preview, preview.Summary[repository.StatusWouldCleanup] > 0)
+				return reportBulkCleanupBranch(preview, pending)
 			}
 			if shouldShowProgress(cleanupBranchBulkFlags.Format, quiet) {
 				fmt.Println("Aborted. No branches were deleted.")
@@ -380,7 +383,7 @@ func confirmBulkCleanupBranch(ctx context.Context, client repository.Client, opt
 	branchCount := 0
 	repoCount := 0
 	for _, repo := range preview.Repositories {
-		if repo.Status == repository.StatusWouldCleanup && len(repo.DeletedBranches) > 0 {
+		if hasPendingDeletions(repo) {
 			branchCount += len(confirmationLines(&repo))
 			repoCount++
 		}
@@ -388,7 +391,9 @@ func confirmBulkCleanupBranch(ctx context.Context, client repository.Client, opt
 
 	machine := cliutil.IsMachineFormat(cleanupBranchBulkFlags.Format)
 	if branchCount == 0 {
-		if !machine && !quiet {
+		// With errors the caller prints the report instead: a repository that
+		// could not be examined is not one without branches to clean up.
+		if !machine && !quiet && preview.Summary[repository.StatusError] == 0 {
 			fmt.Println("\n✓ No branches to clean up")
 		}
 		return preview, false, nil
@@ -397,14 +402,25 @@ func confirmBulkCleanupBranch(ctx context.Context, client repository.Client, opt
 	if !machine && !quiet {
 		fmt.Printf("\nAbout to delete %d branch(es) across %d repositor(ies):\n", branchCount, repoCount)
 		for _, repo := range preview.Repositories {
-			if repo.Status == repository.StatusWouldCleanup && len(repo.DeletedBranches) > 0 {
+			if hasPendingDeletions(repo) {
 				fmt.Printf("  %s: %s\n", repo.RelativePath, strings.Join(confirmationLines(&repo), ", "))
+			}
+			if repo.Error != nil {
+				fmt.Fprintf(os.Stderr, "  ✗ %s: %v\n", repo.RelativePath, repo.Error)
 			}
 		}
 	}
 
 	proceed, err := confirmDestructiveBulk(ctx, cleanupBranchYes)
 	return preview, proceed, err
+}
+
+// hasPendingDeletions reports whether the real run would delete something in a
+// previewed repository. It does not look at the status: a repository where one
+// branch listing failed is an error, and what the other listings found is still
+// deleted, so the operator has to see it before confirming.
+func hasPendingDeletions(repo repository.RepositoryCleanupResult) bool {
+	return len(repo.DeletedBranches) > 0
 }
 
 // confirmationLines renders what a bulk run will actually delete, one entry per
@@ -480,7 +496,11 @@ func printBulkCleanupBranchResult(result *repository.BulkCleanupResult, dryRun b
 		case repository.StatusError:
 			errorCount++
 			if !quiet {
-				fmt.Printf("✗ %s: %s\n", repo.RelativePath, repo.Message)
+				branchList := ""
+				if dryRun {
+					branchList = cleanupBranchListLabel(&repo)
+				}
+				fmt.Printf("✗ %s: %s%s\n", repo.RelativePath, repo.Message, branchList)
 			}
 			printCleanupFailures(&repo)
 		}

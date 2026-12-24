@@ -22,7 +22,8 @@ func TestCheckHealthReportsFailedFetch(t *testing.T) {
 	check := func(t *testing.T) RepoHealth {
 		t.Helper()
 		report, err := DiagnosticExecutor{Client: repo.NewClient()}.CheckHealth(
-			context.Background(), []RepoSpec{{TargetPath: dir}}, opts)
+			context.Background(), []RepoSpec{{TargetPath: dir}}, opts,
+		)
 		if err != nil {
 			t.Fatal(err)
 		}

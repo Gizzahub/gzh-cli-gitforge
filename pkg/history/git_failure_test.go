@@ -6,6 +6,9 @@ package history
 import (
 	"context"
 	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -84,4 +87,40 @@ func TestContributorStatsFailureIsReported(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "bad object") {
 		t.Errorf("Analyze() error = %v, want the failed log reported", err)
 	}
+}
+
+// The executor refuses "&" in an argument. That must neither fail the whole
+// report nor leave the contributor with zeros.
+func TestContributorEmailWithRefusedCharacter(t *testing.T) {
+	ctx := context.Background()
+	dir := testutil.TempGitRepoWithCommit(t)
+	if err := os.WriteFile(filepath.Join(dir, "lab.txt"), []byte("one\ntwo\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"add", "lab.txt"},
+		{"-c", "user.name=Lab", "-c", "user.email=r&d@example.com", "commit", "-m", "lab"},
+	} {
+		cmd := exec.CommandContext(ctx, "git", args...) // #nosec G204 -- test fixture with fixed git commands.
+		cmd.Dir = dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+
+	contributors, err := NewContributorAnalyzer(gitcmd.NewExecutor()).Analyze(
+		ctx, &repository.Repository{Path: dir}, ContributorOptions{},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range contributors {
+		if c.Email == "r&d@example.com" {
+			if c.LinesAdded != 2 {
+				t.Errorf("lines added = %d, want 2", c.LinesAdded)
+			}
+			return
+		}
+	}
+	t.Error("contributor r&d@example.com is missing")
 }

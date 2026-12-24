@@ -6,6 +6,7 @@ package history
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -142,6 +143,8 @@ func (c *contributorAnalyzer) parseNameEmail(nameEmail string) (name, email stri
 	return name, email
 }
 
+var refusedInArgs = regexp.MustCompile("[;&|<>$`/]")
+
 // escapeRegexChars escapes regex special characters for git --author matching.
 // Git uses regex patterns for author matching, so emails containing [, ] etc.
 // (common in bot accounts like dependabot[bot]) need to be escaped.
@@ -151,7 +154,9 @@ func escapeRegexChars(s string) string {
 	// Only escape brackets - the main issue with bot emails like dependabot[bot]
 	result := strings.ReplaceAll(s, "[", "\\[")
 	result = strings.ReplaceAll(result, "]", "\\]")
-	return result
+	// The executor refuses these characters in any argument, although all of
+	// them are valid in an email. "." matches them without spelling them out.
+	return refusedInArgs.ReplaceAllString(result, ".")
 }
 
 func (c *contributorAnalyzer) enrichContributor(ctx context.Context, repo *repository.Repository, contributor *Contributor, opts ContributorOptions) error {
