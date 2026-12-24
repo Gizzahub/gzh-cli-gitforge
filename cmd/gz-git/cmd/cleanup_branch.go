@@ -448,11 +448,14 @@ func confirmationLines(repo *repository.RepositoryCleanupResult) []string {
 	}
 	out := make([]string, 0, len(repo.Branches))
 	for _, b := range repo.Branches {
-		if b.Location == "remote" {
+		switch {
+		case b.Location != "remote":
+			out = append(out, b.Name)
+		case b.Remote == "":
 			out = append(out, b.Name+" (remote)")
-			continue
+		default:
+			out = append(out, fmt.Sprintf("%s (remote %s)", b.Name, b.Remote))
 		}
-		out = append(out, b.Name)
 	}
 	return out
 }

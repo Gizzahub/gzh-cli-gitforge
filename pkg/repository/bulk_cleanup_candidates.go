@@ -457,10 +457,14 @@ func firstLine(s string) string {
 	return s
 }
 
-func recordCleanupBranches(result *RepositoryCleanupResult, branches []branchInfo) {
+func recordCleanupBranches(result *RepositoryCleanupResult, branches []branchInfo, remote string) {
 	seen := make(map[string]bool)
 	for _, b := range branches {
-		result.Branches = append(result.Branches, b.entry())
+		entry := b.entry()
+		if b.location == branchLocationRemote {
+			entry.Remote = remote
+		}
+		result.Branches = append(result.Branches, entry)
 		if seen[b.name] {
 			continue
 		}
@@ -519,28 +523,38 @@ func (c *client) withLocalTips(ctx context.Context, repoPath string, branches []
 
 // keepConfirmed reduces candidates to those the operator approved. The run
 // classifies branches again after the confirmation, and a branch that became
-// eligible in between was never shown. A confirmed branch whose tip moved is a
-// failure rather than a silent skip: its deletion was asked for, but -D would
-// take commits the operator did not know about.
-func keepConfirmed(candidates []branchInfo, confirmed []CleanupBranchEntry) (kept []branchInfo, moved []CleanupFailureEntry, unconfirmed int) {
+// eligible in between was never shown. A confirmed branch that is no longer what
+// was shown is a failure rather than a silent skip: its deletion was asked for,
+// but a moved tip holds commits the operator did not know about, a branch shown
+// as merged may now be deleted as stale, and another remote is another branch.
+func keepConfirmed(candidates []branchInfo, confirmed []CleanupBranchEntry, remote string) (kept []branchInfo, moved []CleanupFailureEntry, unconfirmed int) {
 	type ref struct{ name, location string }
-	tips := make(map[ref]string, len(confirmed))
+	shown := make(map[ref]CleanupBranchEntry, len(confirmed))
 	for _, e := range confirmed {
-		tips[ref{e.Name, e.Location}] = e.Tip
+		shown[ref{e.Name, e.Location}] = e
 	}
 	for _, b := range candidates {
-		tip, ok := tips[ref{b.name, b.location}]
-		switch {
-		case !ok:
+		e, ok := shown[ref{b.name, b.location}]
+		if !ok {
 			unconfirmed++
-		case tip == "" || tip != b.sha:
-			moved = append(moved, CleanupFailureEntry{
-				Name: b.name, Reason: b.reason, Location: b.location,
-				Error: "changed since it was confirmed; run again to review it",
-			})
+			continue
+		}
+		var change string
+		switch {
+		case b.location == branchLocationRemote && e.Remote != remote:
+			change = fmt.Sprintf("confirmed on remote %q, now on %q", e.Remote, remote)
+		case e.Tip == "" || e.Tip != b.sha:
+			change = "changed since it was confirmed"
+		case e.Reason != b.reason:
+			change = fmt.Sprintf("confirmed as %s, now %s", e.Reason, b.reason)
 		default:
 			kept = append(kept, b)
+			continue
 		}
+		moved = append(moved, CleanupFailureEntry{
+			Name: b.name, Reason: b.reason, Location: b.location,
+			Error: change + "; run again to review it",
+		})
 	}
 	return kept, moved, unconfirmed
 }
@@ -550,7 +564,7 @@ func keepConfirmed(candidates []branchInfo, confirmed []CleanupBranchEntry) (kep
 // merged branch that gains a commit is no longer merged, so it never becomes a
 // candidate again.
 func (c *client) droppedConfirmed(
-	ctx context.Context, repoPath, remote string,
+	ctx context.Context, repoPath string,
 	confirmed []CleanupBranchEntry, candidates []branchInfo, failed []CleanupFailureEntry,
 ) []CleanupFailureEntry {
 	var dropped []CleanupFailureEntry
@@ -562,7 +576,7 @@ func (c *client) droppedConfirmed(
 		}
 		ref := "refs/heads/" + e.Name
 		if e.Location == branchLocationRemote {
-			ref = "refs/remotes/" + remoteRef(remote, e.Name)
+			ref = "refs/remotes/" + remoteRef(e.Remote, e.Name)
 		}
 		if c.fullRefSHA(ctx, repoPath, ref) == "" {
 			continue // already deleted, which is what was asked for

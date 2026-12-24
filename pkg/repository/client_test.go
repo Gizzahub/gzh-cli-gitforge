@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/gizzahub/gzh-cli-gitforge/internal/testutil"
 )
 
 // TestNewClient verifies that NewClient creates a client with default settings.
@@ -865,6 +867,45 @@ func TestGetInfo(t *testing.T) {
 	t.Logf("Upstream: %s", info.Upstream)
 	t.Logf("AheadBy: %d", info.AheadBy)
 	t.Logf("BehindBy: %d", info.BehindBy)
+}
+
+func TestGetInfo_PrimaryRemote(t *testing.T) {
+	tests := []struct {
+		name    string
+		remotes []string
+		tracked string
+		want    string
+	}{
+		{name: "origin wins over the tracked remote", remotes: []string{"alpha", "origin"}, tracked: "alpha", want: "origin"},
+		{name: "tracked remote without origin", remotes: []string{"alpha", "beta", "gamma"}, tracked: "beta", want: "beta"},
+		{name: "first by name when nothing is tracked", remotes: []string{"gamma", "beta", "alpha"}, want: "alpha"},
+		{name: "first by name when tracking a local branch", remotes: []string{"beta", "alpha"}, tracked: ".", want: "alpha"},
+		{name: "no remotes", want: "origin"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := testutil.TempGitRepoWithCommit(t)
+			runGit(t, dir, "checkout", "-B", "main")
+			for _, name := range tt.remotes {
+				runGit(t, dir, "remote", "add", name, "https://example.com/"+name+".git")
+			}
+			if tt.tracked != "" {
+				runGit(t, dir, "config", "branch.main.remote", tt.tracked)
+			}
+
+			info, err := NewClient().GetInfo(context.Background(), &Repository{Path: dir})
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantURL := ""
+			if len(tt.remotes) > 0 {
+				wantURL = "https://example.com/" + tt.want + ".git"
+			}
+			if info.Remote != tt.want || info.RemoteURL != wantURL {
+				t.Errorf("remote = %s %q, want %s %q", info.Remote, info.RemoteURL, tt.want, wantURL)
+			}
+		})
+	}
 }
 
 // TestGetStatusNilRepo verifies error handling for nil repository.

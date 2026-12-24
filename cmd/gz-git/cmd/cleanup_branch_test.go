@@ -346,12 +346,12 @@ func TestConfirmationLines_OneEntryPerRef(t *testing.T) {
 		Branches: []repository.CleanupBranchEntry{
 			{Name: "master", Location: "local"},
 			{Name: "master", Location: "remote"},
-			{Name: "old-topic", Location: "remote"},
+			{Name: "old-topic", Location: "remote", Remote: "fork"},
 		},
 	}
 
 	got := confirmationLines(repo)
-	want := []string{"master", "master (remote)", "old-topic (remote)"}
+	want := []string{"master", "master (remote)", "old-topic (remote fork)"}
 
 	if len(got) != len(want) {
 		t.Fatalf("confirmationLines = %v, want %v", got, want)

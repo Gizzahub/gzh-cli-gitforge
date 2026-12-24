@@ -159,6 +159,95 @@ func TestBulkCleanup_ReportsConfirmedRemoteBranchThatIsNoLongerMerged(t *testing
 	gitOut(t, remote, "rev-parse", "--verify", "refs/heads/moved")
 }
 
+// Both remotes hold a merged "topic" at the same commit, so only the remote's
+// name tells the confirmed branch from the other one.
+func TestBulkCleanup_KeepsBranchOnRemoteThatWasNotConfirmed(t *testing.T) {
+	dir := testutil.TempGitRepoWithCommit(t)
+	runGit(t, dir, "checkout", "-B", "main")
+	remotes := map[string]string{"alpha": t.TempDir(), "beta": t.TempDir()}
+	for name, path := range remotes {
+		runGit(t, path, "init", "--bare")
+		runGit(t, dir, "remote", "add", name, path)
+		runGit(t, dir, "push", name, "main", "main:topic")
+	}
+
+	opts := BulkCleanupOptions{Directory: dir, IncludeMerged: true, DeleteRemote: true, DryRun: true}
+	preview, err := NewClient().BulkCleanup(context.Background(), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b := preview.Repositories[0].Branches; len(b) != 1 || b[0].Remote != "alpha" {
+		t.Fatalf("preview = %+v, want topic on alpha", b)
+	}
+
+	runGit(t, dir, "config", "branch.main.remote", "beta")
+
+	opts.DryRun = false
+	opts.Confirmed = map[string][]CleanupBranchEntry{
+		preview.Repositories[0].Path: preview.Repositories[0].Branches,
+	}
+	result, err := NewClient().BulkCleanup(context.Background(), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := result.Repositories[0]
+	if len(got.FailedBranches) != 1 || !strings.Contains(got.FailedBranches[0].Error, `now on "beta"`) {
+		t.Errorf("failed = %+v, want topic with the changed remote", got.FailedBranches)
+	}
+	for _, path := range remotes {
+		gitOut(t, path, "rev-parse", "--verify", "refs/heads/topic")
+	}
+}
+
+// The branch does not move, but main no longer contains it: deleting it would
+// lose the commit the operator was told is merged.
+func TestBulkCleanup_KeepsBranchConfirmedForAnotherReason(t *testing.T) {
+	dir := testutil.TempGitRepoWithCommit(t)
+	runGit(t, dir, "checkout", "-B", "main")
+	runGit(t, dir, "commit", "--allow-empty", "-m", "work")
+	runGit(t, dir, "branch", "topic")
+
+	opts := BulkCleanupOptions{Directory: dir, IncludeMerged: true, DryRun: true}
+	preview := cleanupStale(t, opts)
+	if b := preview.Branches; len(b) != 1 || b[0].Reason != "merged" {
+		t.Fatalf("preview = %+v, want topic as merged", b)
+	}
+
+	runGit(t, dir, "reset", "--hard", "HEAD~1")
+
+	opts.DryRun = false
+	opts.Confirmed = map[string][]CleanupBranchEntry{preview.Path: preview.Branches}
+	got := cleanupStale(t, opts)
+	if len(got.FailedBranches) != 1 || !strings.Contains(got.FailedBranches[0].Error, "confirmed as merged, now stale") {
+		t.Errorf("failed = %+v, want topic with the changed reason", got.FailedBranches)
+	}
+	gitOut(t, dir, "rev-parse", "--verify", "refs/heads/topic")
+}
+
+// Nothing deleted is already an error status; the listing that failed still has
+// to be named.
+func TestBulkCleanup_FailedListingIsNamedNextToOtherFailures(t *testing.T) {
+	dir := testutil.TempGitRepoWithCommit(t)
+	runGit(t, dir, "checkout", "-B", "main")
+	runGit(t, dir, "branch", "moved")
+	preview := cleanupStale(t, BulkCleanupOptions{Directory: dir, DryRun: true})
+
+	runGit(t, dir, "checkout", "moved")
+	runGit(t, dir, "commit", "--allow-empty", "-m", "new work")
+	runGit(t, dir, "checkout", "main")
+
+	got := cleanupStale(t, BulkCleanupOptions{
+		Directory: dir, IncludeMerged: true, BaseBranch: "missing",
+		Confirmed: map[string][]CleanupBranchEntry{preview.Path: preview.Branches},
+	})
+	if got.Status != StatusError || len(got.FailedBranches) != 1 {
+		t.Fatalf("status = %s, failed = %+v, want an error for moved", got.Status, got.FailedBranches)
+	}
+	if !strings.Contains(got.Message, "failed to list merged branches") {
+		t.Errorf("message = %q, want the failed listing", got.Message)
+	}
+}
+
 func TestBulkCleanup_RepositoryMissingFromConfirmationLosesNothing(t *testing.T) {
 	dir := testutil.TempGitRepoWithCommit(t)
 	runGit(t, dir, "checkout", "-B", "main")

@@ -6,8 +6,10 @@ package repository
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -288,6 +290,25 @@ func (c *client) IsRepository(ctx context.Context, path string) bool {
 	return c.executor.IsGitRepository(ctx, absPath)
 }
 
+// primaryRemote picks origin, else the remote the current branch tracks, else
+// the first by name. Bulk commands resolve it more than once per run, so the
+// same configuration has to give the same answer every time.
+func (c *client) primaryRemote(ctx context.Context, repoPath, branch string, remotes map[string]string) string {
+	if _, ok := remotes[DefaultRemoteName]; ok || len(remotes) == 0 {
+		return DefaultRemoteName
+	}
+	if branch != "" {
+		output, err := c.executor.RunOutput(ctx, repoPath, "config", "--get", "branch."+branch+".remote")
+		if err != nil {
+			c.logger.Debug("No remote configured for branch %s: %v", branch, err)
+		} else if tracked := strings.TrimSpace(output); remotes[tracked] != "" {
+			return tracked
+		}
+	}
+
+	return slices.Min(slices.Collect(maps.Keys(remotes)))
+}
+
 // GetInfo retrieves information about the repository.
 // This includes the current branch, remote URL, and upstream tracking information.
 //
@@ -337,17 +358,8 @@ func (c *client) GetInfo(ctx context.Context, repo *Repository) (*Info, error) {
 		}
 	}
 
-	// Set primary remote URL (prefer origin, fallback to random first)
-	info.Remote = "origin"
-	if url, ok := info.Remotes["origin"]; ok {
-		info.RemoteURL = url
-	} else if len(info.Remotes) > 0 {
-		for name, url := range info.Remotes {
-			info.Remote = name
-			info.RemoteURL = url
-			break
-		}
-	}
+	info.Remote = c.primaryRemote(ctx, repo.Path, info.Branch, info.Remotes)
+	info.RemoteURL = info.Remotes[info.Remote]
 
 	// Get upstream branch
 	output, err = c.executor.RunOutput(ctx, repo.Path, "rev-parse", "--abbrev-ref", "@{upstream}")

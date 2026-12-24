@@ -224,7 +224,9 @@ type CleanupBranchEntry struct {
 	Name     string `json:"name"`
 	Reason   string `json:"reason"`
 	Location string `json:"location"`
-	Kind     string `json:"kind,omitempty"`
+	// Remote names the remote a remote branch is deleted from.
+	Remote string `json:"remote,omitempty"`
+	Kind   string `json:"kind,omitempty"`
 	// TargetRef and TargetSHA are set on non-canonical candidates: the ref the
 	// ancestry was measured against, spelled in full, and where it pointed. They
 	// are the justification for the deletion, and until they were carried here
@@ -367,7 +369,7 @@ func (c *client) processCleanupRepositories(ctx context.Context, rootDir string,
 // did find: the branches it never saw would otherwise count as already clean.
 func (c *client) processCleanupRepository(ctx context.Context, rootDir, repoPath string, opts BulkCleanupOptions, logger Logger) RepositoryCleanupResult {
 	result := c.cleanupRepository(ctx, rootDir, repoPath, opts, logger)
-	if result.Error != nil && result.Status != StatusError {
+	if result.Error != nil {
 		result.Status = StatusError
 		result.Message = fmt.Sprintf("%s; incomplete: %v", result.Message, result.Error)
 	}
@@ -434,9 +436,9 @@ func (c *client) cleanupRepository(ctx context.Context, rootDir, repoPath string
 	unconfirmed := 0
 	if opts.Confirmed != nil {
 		confirmed := opts.Confirmed[repoPath]
-		gateFailed = append(gateFailed, c.droppedConfirmed(ctx, repoPath, remote, confirmed, toDelete, gateFailed)...)
+		gateFailed = append(gateFailed, c.droppedConfirmed(ctx, repoPath, confirmed, toDelete, gateFailed)...)
 		var moved []CleanupFailureEntry
-		toDelete, moved, unconfirmed = keepConfirmed(toDelete, confirmed)
+		toDelete, moved, unconfirmed = keepConfirmed(toDelete, confirmed, remote)
 		gateFailed = append(gateFailed, moved...)
 	}
 
@@ -475,13 +477,13 @@ func (c *client) cleanupRepository(ctx context.Context, rootDir, repoPath string
 				result.Status = StatusError
 			}
 		}
-		recordCleanupBranches(&result, toDelete)
+		recordCleanupBranches(&result, toDelete, remote)
 		result.Duration = time.Since(startTime)
 		return result
 	}
 
 	deleted, failed := c.executeCleanupDeletes(ctx, repoPath, remote, toDelete, logger, result.RelativePath, opts.RemoteDeleteGuard)
-	recordCleanupBranches(&result, deleted)
+	recordCleanupBranches(&result, deleted, remote)
 	// The screen's refusals are failures of this run just as much as git's are,
 	// and everything below counts from this combined list. Counting only the
 	// deletes git refused would let a run blocked entirely by the screen report
