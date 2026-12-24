@@ -44,12 +44,18 @@ func (e *Executor) TagExists(ctx context.Context, dir, name string) (bool, error
 	return false, nil
 }
 
-// TagPushArgs returns the git arguments that push one tag to remote, or every
-// tag when name is empty. A bare name could also select a branch, so a named
-// push uses the full ref. push.followTags must not add other tags to it.
+// AllTagsPushArgs returns the git arguments that push every tag to remote.
+func AllTagsPushArgs(remote string) []string {
+	return []string{"push", remote, "--tags"}
+}
+
+// TagPushArgs returns the git arguments that push one tag to remote. An empty
+// name is an error and never means every tag: it is usually an unset shell
+// variable. A bare name could also select a branch, so the push uses the full
+// ref. push.followTags must not add other tags to it.
 func TagPushArgs(remote, name string) ([]string, error) {
 	if name == "" {
-		return []string{"push", remote, "--tags"}, nil
+		return nil, fmt.Errorf("tag name is required")
 	}
 	if err := SanitizeBranchName(name); err != nil {
 		return nil, fmt.Errorf("invalid tag name: %w", err)

@@ -40,7 +40,8 @@ type Manager interface {
 	// Latest returns the latest tag by version or date.
 	Latest(ctx context.Context, repo *repository.Repository) (*Tag, error)
 
-	// NextVersion suggests the next version based on current tags.
+	// NextVersion suggests the next version based on current tags. bump is
+	// "major", "minor" or "patch"; any other value is an error.
 	NextVersion(ctx context.Context, repo *repository.Repository, bump string) (string, error)
 }
 
@@ -195,25 +196,22 @@ func (m *manager) Push(ctx context.Context, repo *repository.Repository, opts Pu
 		remote = "origin"
 	}
 
-	name := opts.Name
-	if opts.All {
-		name = ""
-	} else if name == "" {
-		return fmt.Errorf("either --all or tag name is required")
-	}
-
-	args, err := gitcmd.TagPushArgs(remote, name)
-	if err != nil {
-		return err
-	}
-
-	if name != "" {
-		exists, err := m.Exists(ctx, repo, name)
+	args := gitcmd.AllTagsPushArgs(remote)
+	if !opts.All {
+		if opts.Name == "" {
+			return fmt.Errorf("either --all or tag name is required")
+		}
+		var err error
+		args, err = gitcmd.TagPushArgs(remote, opts.Name)
+		if err != nil {
+			return err
+		}
+		exists, err := m.Exists(ctx, repo, opts.Name)
 		if err != nil {
 			return err
 		}
 		if !exists {
-			return fmt.Errorf("tag %s not found", name)
+			return fmt.Errorf("tag %s not found", opts.Name)
 		}
 	}
 
@@ -290,6 +288,14 @@ func (m *manager) Latest(ctx context.Context, repo *repository.Repository) (*Tag
 
 // NextVersion suggests the next version based on current tags.
 func (m *manager) NextVersion(ctx context.Context, repo *repository.Repository, bump string) (string, error) {
+	// Checked before the tags are read, so that a mistyped value also fails in
+	// a repository without tags.
+	switch bump {
+	case "major", "minor", "patch":
+	default:
+		return "", fmt.Errorf("invalid version bump %q: use major, minor or patch", bump)
+	}
+
 	latest, err := m.Latest(ctx, repo)
 	if err != nil {
 		if errors.Is(err, ErrNoTags) {
@@ -310,8 +316,6 @@ func (m *manager) NextVersion(ctx context.Context, repo *repository.Repository, 
 		minor++
 		patch = 0
 	case "patch":
-		patch++
-	default:
 		patch++
 	}
 

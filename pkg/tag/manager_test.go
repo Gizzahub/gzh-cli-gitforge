@@ -256,6 +256,26 @@ func TestManager_Latest(t *testing.T) {
 	}
 }
 
+func TestManager_NextVersionRejectsUnknownBump(t *testing.T) {
+	ctx := context.Background()
+	m := NewManager()
+
+	for _, tags := range [][]string{nil, {"v1.0.0"}} {
+		dir := tempGitRepoWithCommit(t)
+		repo := &repository.Repository{Path: dir, GitDir: filepath.Join(dir, ".git"), WorkTree: dir}
+		for _, name := range tags {
+			if err := m.Create(ctx, repo, CreateOptions{Name: name}); err != nil {
+				t.Fatalf("Create(%s) error = %v", name, err)
+			}
+		}
+		for _, bump := range []string{"", "mjaor", "Major"} {
+			if got, err := m.NextVersion(ctx, repo, bump); err == nil {
+				t.Errorf("tags %v: NextVersion(%q) = %s, want an error", tags, bump, got)
+			}
+		}
+	}
+}
+
 func TestManager_NextVersion(t *testing.T) {
 	ctx := context.Background()
 	m := NewManager()

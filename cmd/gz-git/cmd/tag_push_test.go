@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/gizzahub/gzh-cli-gitforge/pkg/cliutil"
+	"github.com/gizzahub/gzh-cli-gitforge/pkg/repository"
 )
 
 // setupTaggedRepo returns a scan root whose repository r1 has the given tags,
@@ -75,6 +76,38 @@ func TestTagPushReportsMissingTag(t *testing.T) {
 		if got := remoteRefs(t, remote); got != "" {
 			t.Errorf("tags %v: pushed %q", tags, got)
 		}
+	}
+}
+
+// An empty name is what an unset shell variable passes. It must not push every
+// tag of every repository under the directory.
+func TestTagPushRejectsEmptyName(t *testing.T) {
+	parent, remote := setupTaggedRepo(t, "v1.0.0", "v2.0.0")
+	t.Chdir(filepath.Join(parent, "r1"))
+	resetFlags(t, tagPushCmd)
+	for _, args := range [][]string{{"", parent}, {""}} {
+		err := runTagPush(tagPushCmd, args)
+		if err == nil || !strings.Contains(err.Error(), "a tag name is required") {
+			t.Errorf("tag push %q: error = %v, want a missing tag name", args, err)
+		}
+		if got := remoteRefs(t, remote); got != "" {
+			t.Errorf("tag push %q pushed %q", args, got)
+		}
+	}
+
+	_, err := repository.NewClient().BulkTag(t.Context(), repository.BulkTagOptions{Directory: parent, Operation: "push"})
+	if err == nil {
+		t.Error("BulkTag succeeded without a tag name or PushAll")
+	}
+	if got := remoteRefs(t, remote); got != "" {
+		t.Errorf("BulkTag pushed %q", got)
+	}
+
+	if out, err := runMachineCommand(t, "tag push --all DIR", parent, "json", false); err != nil {
+		t.Fatalf("push --all: %v\n%s", err, out)
+	}
+	if got := remoteRefs(t, remote); got != "refs/tags/v1.0.0\nrefs/tags/v2.0.0" {
+		t.Errorf("push --all: remote has %q, want both tags", got)
 	}
 }
 

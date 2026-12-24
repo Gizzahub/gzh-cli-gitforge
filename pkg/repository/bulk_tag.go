@@ -146,6 +146,10 @@ func (c *client) BulkTag(ctx context.Context, opts BulkTagOptions) (*BulkTagResu
 		}
 	}
 
+	if opts.Operation == "push" && !opts.PushAll && opts.TagName == "" {
+		return nil, fmt.Errorf("a tag name is required unless PushAll is set")
+	}
+
 	// Initialize common settings
 	common, err := initializeBulkOperation(
 		opts.Directory,
@@ -356,20 +360,19 @@ func (c *client) processTagCreate(ctx context.Context, repoPath string, opts Bul
 
 // processTagPush handles tag push operation.
 func (c *client) processTagPush(ctx context.Context, repoPath string, opts BulkTagOptions, result RepositoryTagResult, logger Logger) RepositoryTagResult {
-	name := opts.TagName
-	if opts.PushAll {
-		name = ""
-	}
-	args, err := gitcmd.TagPushArgs("origin", name)
-	if err != nil {
-		result.Status = StatusError
-		result.Message = err.Error()
-		result.Error = err
-		return result
-	}
+	args := gitcmd.AllTagsPushArgs("origin")
 	what := fmt.Sprintf("%d tag(s)", result.TagCount)
 	pushed := "Tags pushed"
-	if name != "" {
+	if !opts.PushAll {
+		name := opts.TagName
+		var err error
+		args, err = gitcmd.TagPushArgs("origin", name)
+		if err != nil {
+			result.Status = StatusError
+			result.Message = err.Error()
+			result.Error = err
+			return result
+		}
 		what = "tag " + name
 		pushed = "Pushed tag " + name
 

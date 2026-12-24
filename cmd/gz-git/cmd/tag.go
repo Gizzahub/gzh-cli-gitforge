@@ -393,8 +393,9 @@ func runTagPush(cmd *cobra.Command, args []string) error {
 	}
 
 	// Without --all, a tag name is required. A directory after it selects bulk
-	// mode, as in tag create.
-	if len(args) == 0 {
+	// mode, as in tag create. An empty name, such as an unset shell variable, is
+	// a missing name.
+	if len(args) == 0 || args[0] == "" {
 		return fmt.Errorf("either --all or a tag name is required (e.g. 'gz-git tag push v1.2.3' or 'gz-git tag push --all')")
 	}
 	if len(args) > 1 {
