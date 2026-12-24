@@ -203,7 +203,15 @@ func innermostBlock(body *ast.BlockStmt, pos token.Pos) ast.Node {
 
 func examined(body *ast.BlockStmt, name string, from, to token.Pos) bool {
 	found := false
+	targets := map[*ast.Ident]bool{} // being assigned to is not being read
 	ast.Inspect(body, func(n ast.Node) bool {
+		if assign, ok := n.(*ast.AssignStmt); ok {
+			for _, lhs := range assign.Lhs {
+				if id, ok := lhs.(*ast.Ident); ok {
+					targets[id] = true
+				}
+			}
+		}
 		if sel, ok := n.(*ast.SelectorExpr); ok {
 			id, ok := sel.X.(*ast.Ident)
 			if !ok || id.Name != name {
@@ -214,7 +222,7 @@ func examined(body *ast.BlockStmt, name string, from, to token.Pos) bool {
 			}
 			return false // r.Stdout is not a use of r itself
 		}
-		if id, ok := n.(*ast.Ident); ok && id.Name == name && id.Pos() >= from && id.Pos() < to {
+		if id, ok := n.(*ast.Ident); ok && !targets[id] && id.Name == name && id.Pos() >= from && id.Pos() < to {
 			found = true
 		}
 		return !found
