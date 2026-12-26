@@ -555,7 +555,7 @@ func TestCleanupService_NonCanonicalKeepsCanonicalInAnyCase(t *testing.T) {
 // git branch marks a branch of another worktree with "+".
 func TestCleanupService_NonCanonicalExplainsTrunkOfLinkedWorktree(t *testing.T) {
 	dir := testutil.TempGitRepoWithCommit(t)
-	gitCommit(t, dir, "checkout", "-B", "trunk")
+	gitCommit(t, dir, "branch", "-M", "trunk")
 	linked := filepath.Join(t.TempDir(), "linked")
 	gitCommit(t, dir, "worktree", "add", "-B", "master", linked)
 	opts := AnalyzeOptions{IncludeNonCanonical: true, CanonicalBranch: "trunk"}
