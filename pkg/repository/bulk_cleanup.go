@@ -533,7 +533,8 @@ func (c *client) detectBaseBranch(ctx context.Context, repoPath string) string {
 	return "main" // Default fallback
 }
 
-// getMergedBranches returns local branches merged into base. for-each-ref lists
+// getMergedBranches returns local branches merged into base, which includes base
+// itself when it is a local branch. for-each-ref lists
 // refs only; `git branch` would add a "(HEAD detached at ...)" line and mark
 // branches checked out in another worktree with "+ ".
 func (c *client) getMergedBranches(ctx context.Context, repoPath, baseBranch string) ([]string, error) {
@@ -546,17 +547,19 @@ func (c *client) getMergedBranches(ctx context.Context, repoPath, baseBranch str
 	lines := strings.SplitSeq(strings.TrimSpace(output), "\n")
 	for line := range lines {
 		line = strings.TrimSpace(line)
-		if line != "" && line != baseBranch {
+		if line != "" {
 			branches = append(branches, line)
 		}
 	}
 	return branches, nil
 }
 
-// getStaleBranches returns branches with no recent activity.
+// getStaleBranches returns branches with no recent activity. Names are not
+// refname:short, which spells a branch "heads/x" when a tag x exists too and so
+// hides it from every check by name.
 func (c *client) getStaleBranches(ctx context.Context, repoPath string, threshold time.Duration) ([]string, error) {
 	// Get all branches with last commit date
-	output, err := c.runGit(ctx, repoPath, "for-each-ref", "--format=%(refname:short) %(committerdate:unix)", "refs/heads/")
+	output, err := c.runGit(ctx, repoPath, "for-each-ref", "--format=%(refname:lstrip=2) %(committerdate:unix)", "refs/heads/")
 	if err != nil {
 		return nil, err
 	}
@@ -582,7 +585,7 @@ func (c *client) getStaleBranches(ctx context.Context, repoPath string, threshol
 // getGoneBranches returns tracking branches whose remote branch was deleted, as
 // of the last fetch --prune.
 func (c *client) getGoneBranches(ctx context.Context, repoPath string) ([]string, error) {
-	output, err := c.runGit(ctx, repoPath, "for-each-ref", "--format=%(refname:short) %(upstream:track)", "refs/heads/")
+	output, err := c.runGit(ctx, repoPath, "for-each-ref", "--format=%(refname:lstrip=2) %(upstream:track)", "refs/heads/")
 	if err != nil {
 		return nil, err
 	}

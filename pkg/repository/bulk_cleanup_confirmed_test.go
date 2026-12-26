@@ -347,7 +347,8 @@ func TestGetMergedBranchesListsOnlyBranchNames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(got, []string{"elsewhere", "merged"}) {
-		t.Errorf("merged = %q, want elsewhere and merged", got)
+	// The base is listed too; collectCleanupCandidates is what keeps it.
+	if !slices.Equal(got, []string{"elsewhere", "main", "merged"}) {
+		t.Errorf("merged = %q, want elsewhere, main and merged", got)
 	}
 }

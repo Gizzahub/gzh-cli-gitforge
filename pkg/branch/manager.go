@@ -202,8 +202,8 @@ func (m *manager) Delete(ctx context.Context, repo *repository.Repository, opts 
 
 	// `git branch -d` refuses to delete an unmerged branch — that refusal arrives
 	// as a non-zero exit, so checking only err turned git's last safety net into a
-	// reported deletion.
-	if _, err := m.run(ctx, repo.Path, "branch", deleteFlag, opts.Name); err != nil {
+	// reported deletion. Without the -c, the refusal comes with advice to use -D.
+	if _, err := m.run(ctx, repo.Path, "-c", "advice.forceDeleteBranch=false", "branch", deleteFlag, opts.Name); err != nil {
 		return fmt.Errorf("failed to delete branch: %w", err)
 	}
 

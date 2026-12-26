@@ -7,7 +7,7 @@ import "testing"
 
 // TestIsProtected covers the built-in protected set and trailing-wildcard match.
 func TestIsProtected(t *testing.T) {
-	for _, name := range []string{"main", "master", "develop", "development", "release/1.0", "hotfix/urgent"} {
+	for _, name := range []string{"main", "master", "develop", "development", "release/1.0", "hotfix/urgent", "Main", "DEVELOP", "Release/1"} {
 		if !IsProtected(name) {
 			t.Errorf("IsProtected(%q) = false, want true", name)
 		}
@@ -16,6 +16,13 @@ func TestIsProtected(t *testing.T) {
 		if IsProtected(name) {
 			t.Errorf("IsProtected(%q) = true, want false", name)
 		}
+	}
+}
+
+// A yes from IsRetirableTrunkName permits a deletion, so it has to stay exact.
+func TestIsRetirableTrunkNameIsExact(t *testing.T) {
+	if !IsRetirableTrunkName("master") || IsRetirableTrunkName("Master") {
+		t.Error("want master to be retirable and Master not")
 	}
 }
 

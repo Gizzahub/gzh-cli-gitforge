@@ -79,7 +79,9 @@ JSON 스키마: `gz-git.cleanup.branch/v1`.
 
 ## 보호 브랜치
 
-내장 목록은 항상 보호된다. cleanup은 `branch.protectedBranches` 설정을 읽지 않는다. 추가는 `--protect`.
+내장 목록은 대소문자와 무관하게 항상 보호된다. cleanup은 `branch.protectedBranches` 설정을 읽지 않는다. 추가는 `--protect`이며 대소문자를 구분한다.
+
+base 브랜치(`--base` 또는 자동 감지)도 로컬과 원격 모두 삭제 대상에서 빠진다. `--base origin/x`처럼 지정해도 `x`를 보호한다. `--non-canonical`은 별도 규칙을 따른다.
 
 - `main`
 - `master`

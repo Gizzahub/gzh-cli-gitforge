@@ -122,6 +122,9 @@ func (c *cleanupService) Analyze(ctx context.Context, repo *repository.Repositor
 		Total:        len(branches),
 	}
 
+	// Ahead of findGoneBranches, whose prune can drop the ref that base names.
+	isBase := repository.BaseBranchMatcher(ctx, c.executor, repo.Path, opts.BaseBranch)
+
 	// Ask git which branches it marks [gone] before the loop: the answer comes
 	// from one for-each-ref over all of refs/heads, not from a per-branch query.
 	gone := map[string]bool{}
@@ -145,7 +148,7 @@ func (c *cleanupService) Analyze(ctx context.Context, repo *repository.Repositor
 	}
 
 	for _, branch := range branches {
-		c.classifyCleanupBranch(ctx, repo, branch, opts, gone, superseded, report)
+		c.classifyCleanupBranch(ctx, repo, branch, opts, isBase, gone, superseded, report)
 	}
 
 	return report, nil
@@ -156,6 +159,7 @@ func (c *cleanupService) classifyCleanupBranch(
 	repo *repository.Repository,
 	branch *Branch,
 	opts AnalyzeOptions,
+	isBase func(name string) bool,
 	gone, superseded map[string]bool,
 	report *CleanupReport,
 ) {
@@ -194,7 +198,7 @@ func (c *cleanupService) classifyCleanupBranch(
 			return
 		}
 	}
-	if c.isProtectedBranch(branch.Name, opts.Exclude) {
+	if isBase(branch.Name) || c.isProtectedBranch(branch.Name, opts.Exclude) {
 		report.Protected = append(report.Protected, branch)
 		return
 	}

@@ -38,22 +38,21 @@ func TestBulkCleanup_DeletesBranchMergedOnServer(t *testing.T) {
 	}
 }
 
-// The base holds topic's commit now, but nothing keeps the base itself, so git's
-// own check has to stay and topic has to survive.
+// The base holds topic's commit now, but only this run keeps the base itself, so
+// git's own check has to stay and topic has to survive.
 func TestBulkCleanup_KeepsBranchMergedIntoUnprotectedBase(t *testing.T) {
 	tests := []struct {
 		name  string
 		opts  BulkCleanupOptions
 		setup [][]string // git commands
 	}{
-		{name: "base is the branch itself", opts: BulkCleanupOptions{BaseBranch: "refs/heads/topic"}},
 		{name: "base is a bare commit", opts: BulkCleanupOptions{BaseBranch: "integ~0"}},
 		{name: "base is stale", opts: BulkCleanupOptions{BaseBranch: "integ", IncludeStale: true, StaleThreshold: 1}},
 		{
 			name: "upstream of base is gone", opts: BulkCleanupOptions{BaseBranch: "integ", IncludeGone: true},
 			setup: [][]string{{"push", "origin", "--delete", "integ"}},
 		},
-		{name: "base is deleted on the remote", opts: BulkCleanupOptions{BaseBranch: "origin/integ", DeleteRemote: true}},
+		{name: "base is a remote branch", opts: BulkCleanupOptions{BaseBranch: "origin/integ", DeleteRemote: true}},
 		{
 			name: "base is ORIG_HEAD", opts: BulkCleanupOptions{BaseBranch: "ORIG_HEAD"},
 			setup: [][]string{{"update-ref", "ORIG_HEAD", "integ"}},
@@ -86,10 +85,13 @@ func TestBulkCleanup_KeepsBranchMergedIntoUnprotectedBase(t *testing.T) {
 			opts := tt.opts
 			opts.Directory, opts.IncludeMerged = dir, true
 			got := cleanupWith(t, opts)
-			if !slices.ContainsFunc(got.FailedBranches, func(f CleanupFailureEntry) bool {
+			i := slices.IndexFunc(got.FailedBranches, func(f CleanupFailureEntry) bool {
 				return f.Name == "topic" && f.Location == branchLocationLocal
-			}) {
+			})
+			if i < 0 {
 				t.Errorf("failed = %+v, want the local topic", got.FailedBranches)
+			} else if msg := got.FailedBranches[i].Error; strings.Contains(msg, "branch -D") {
+				t.Errorf("error = %q, want no advice to force the delete", msg)
 			}
 			if !refExists(t, dir, "refs/heads/topic") {
 				t.Error("topic was deleted although its base may not last")
@@ -99,8 +101,8 @@ func TestBulkCleanup_KeepsBranchMergedIntoUnprotectedBase(t *testing.T) {
 }
 
 // Two worktrees of one repository are scanned as two repositories. The one on
-// integ protects it; the other deletes it on the remote in the same run.
-func TestBulkCleanup_KeepsBranchWhenAnotherWorktreeDropsBase(t *testing.T) {
+// integ keeps it as its current branch; the other has to keep it as the base.
+func TestBulkCleanup_KeepsBaseCheckedOutInAnotherWorktree(t *testing.T) {
 	remote := t.TempDir()
 	runGit(t, remote, "init", "--bare")
 	root := t.TempDir()
@@ -127,8 +129,16 @@ func TestBulkCleanup_KeepsBranchWhenAnotherWorktreeDropsBase(t *testing.T) {
 	if len(result.Repositories) != 2 {
 		t.Fatalf("processed %d repositories, want 2", len(result.Repositories))
 	}
+	for _, repo := range result.Repositories {
+		if slices.ContainsFunc(repo.FailedBranches, func(f CleanupFailureEntry) bool { return f.Name == "integ" }) {
+			t.Errorf("%s tried to delete the base: %+v", repo.Path, repo.FailedBranches)
+		}
+	}
+	if !refExists(t, remote, "refs/heads/integ") || !refExists(t, dir, "refs/heads/integ") {
+		t.Error("the base was deleted")
+	}
 	if !refExists(t, dir, "refs/heads/topic") {
-		t.Error("topic was deleted although the run dropped its base")
+		t.Error("topic was deleted although nothing protects its base for good")
 	}
 }
 
@@ -168,7 +178,9 @@ func TestProtectedBase(t *testing.T) {
 		{base: "missing"},
 		{base: "hotfix/1"},
 		{base: "develop"},
-		{base: "Develop"},
+		{base: "Develop", want: "refs/heads/Develop"},
+		{base: "origin/Develop", want: "refs/remotes/origin/Develop"},
+		{base: "Hotfix/1"},
 		{base: "origin/develop"},
 		{base: "main", opts: BulkCleanupOptions{IncludeNonCanonical: true}},
 	}

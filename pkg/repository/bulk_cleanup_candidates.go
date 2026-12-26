@@ -31,6 +31,13 @@ func (c *client) collectCleanupCandidates(
 ) []branchInfo {
 	var toDelete []branchInfo
 
+	// Ahead of the prune, which can drop the ref that base names.
+	isBase := BaseBranchMatcher(ctx, c.executor, repoPath, baseBranch)
+	// Every listing except non-canonical, which has rules of its own, asks this.
+	isKept := func(name string) bool {
+		return isBase(name) || c.isProtectedBranch(name, currentBranch, opts.ProtectPatterns)
+	}
+
 	if opts.IncludeGone {
 		// Ahead of every listing: a fetch between them would let the preview
 		// and the run that follows it classify the same branch differently.
@@ -44,7 +51,7 @@ func (c *client) collectCleanupCandidates(
 			result.addListError("merged branches", err)
 		} else {
 			for _, b := range merged {
-				if c.isProtectedBranch(b, currentBranch, opts.ProtectPatterns) {
+				if isKept(b) {
 					result.ProtectedCount++
 					continue
 				}
@@ -63,7 +70,7 @@ func (c *client) collectCleanupCandidates(
 			result.addListError("stale branches", err)
 		} else {
 			for _, b := range stale {
-				if c.isProtectedBranch(b, currentBranch, opts.ProtectPatterns) {
+				if isKept(b) {
 					if !containsBranch(toDelete, b, branchLocationLocal) {
 						result.ProtectedCount++
 					}
@@ -87,7 +94,7 @@ func (c *client) collectCleanupCandidates(
 			result.addListError("gone branches", err)
 		} else {
 			for _, b := range gone {
-				if c.isProtectedBranch(b, currentBranch, opts.ProtectPatterns) {
+				if isKept(b) {
 					if !containsBranch(toDelete, b, branchLocationLocal) {
 						result.ProtectedCount++
 					}
@@ -110,11 +117,11 @@ func (c *client) collectCleanupCandidates(
 	}
 
 	if opts.DeleteRemote && opts.IncludeMerged {
-		toDelete = c.appendRemoteMerged(ctx, repoPath, remote, baseBranch, currentBranch, opts, result, toDelete)
+		toDelete = c.appendRemoteMerged(ctx, repoPath, remote, baseBranch, isKept, opts, result, toDelete)
 	}
 
 	if opts.DeleteRemote && opts.IncludeSuperseded {
-		toDelete = c.appendRemoteSuperseded(ctx, repoPath, remote, baseBranch, currentBranch, opts, result, toDelete)
+		toDelete = c.appendRemoteSuperseded(ctx, repoPath, remote, baseBranch, isKept, result, toDelete)
 	}
 
 	if base := c.protectedBase(ctx, repoPath, remote, baseBranch, opts); base != "" {
@@ -152,7 +159,8 @@ func (c *client) protectedBase(ctx context.Context, repoPath, remote, base strin
 
 // isListedRef reports whether ref exists under prefix spelled exactly so, and no
 // other ref there differs from it only in case. On a filesystem that ignores case
-// git resolves develop to a branch named Develop, which is not a protected name.
+// git resolves develop to a branch named Develop, and with both present it may read
+// either one, so the answer about what base contains could be about the other branch.
 func (c *client) isListedRef(ctx context.Context, repoPath, prefix, ref string) bool {
 	out, err := c.executor.RunOutput(ctx, repoPath, "for-each-ref", "--format=%(refname)", prefix)
 	if err != nil {
@@ -200,7 +208,8 @@ func remoteRef(remote, name string) string {
 // behavior that previously did nothing.
 func (c *client) appendRemoteMerged(
 	ctx context.Context,
-	repoPath, remote, baseBranch, currentBranch string,
+	repoPath, remote, baseBranch string,
+	isKept func(name string) bool,
 	opts BulkCleanupOptions,
 	result *RepositoryCleanupResult,
 	toDelete []branchInfo,
@@ -222,7 +231,7 @@ func (c *client) appendRemoteMerged(
 		if !remoteSet[b.name] {
 			continue
 		}
-		if c.isProtectedBranch(b.name, currentBranch, opts.ProtectPatterns) {
+		if isKept(b.name) {
 			continue
 		}
 		if containsBranch(toDelete, b.name, branchLocationRemote) {
@@ -240,7 +249,7 @@ func (c *client) appendRemoteMerged(
 	}
 
 	for _, name := range remoteNames {
-		if c.isProtectedBranch(name, currentBranch, opts.ProtectPatterns) {
+		if isKept(name) {
 			continue
 		}
 		if opts.BotsOnly && !IsBotBranch(name) {
@@ -268,8 +277,8 @@ func (c *client) appendRemoteMerged(
 // topic branches are never included: BotRemoteBranches only returns bot names.
 func (c *client) appendRemoteSuperseded(
 	ctx context.Context,
-	repoPath, remote, baseBranch, currentBranch string,
-	opts BulkCleanupOptions,
+	repoPath, remote, baseBranch string,
+	isKept func(name string) bool,
 	result *RepositoryCleanupResult,
 	toDelete []branchInfo,
 ) []branchInfo {
@@ -280,7 +289,7 @@ func (c *client) appendRemoteSuperseded(
 		return toDelete
 	}
 	for _, name := range superseded {
-		if c.isProtectedBranch(name, currentBranch, opts.ProtectPatterns) {
+		if isKept(name) {
 			continue
 		}
 		if containsBranch(toDelete, name, branchLocationRemote) {
@@ -419,14 +428,14 @@ func (c *client) deleteCleanupBranch(ctx context.Context, repoPath, remote strin
 		}
 	}
 
-	deleteArgs := []string{"branch", "-d", b.name}
+	deleteFlag := "-d"
 	if b.reason == "stale" || b.reason == "gone" || b.reason == nonCanonicalReason {
 		// -D for non-canonical is not a relaxation. git's -d asks whether the
 		// branch is merged into HEAD or its upstream, which is a different
 		// question from the one already answered: is it an ancestor of the
 		// declared canonical branch. Leaving -d here would reject the retirement
 		// of a duplicate trunk while sitting on a third branch.
-		deleteArgs = []string{"branch", "-D", b.name}
+		deleteFlag = "-D"
 	}
 	if b.mergedInto != "" && b.sha != "" {
 		// The same mismatch as above: a branch merged on the server is in
@@ -436,10 +445,11 @@ func (c *client) deleteCleanupBranch(ctx context.Context, repoPath, remote strin
 		if err := c.requireStillMerged(ctx, repoPath, b); err != nil {
 			return err
 		}
-		deleteArgs = []string{"branch", "-D", b.name}
+		deleteFlag = "-D"
 	}
 
-	result, err := c.executor.Run(ctx, repoPath, deleteArgs...)
+	// Without this a refused -d comes with advice to use -D.
+	result, err := c.executor.Run(ctx, repoPath, "-c", "advice.forceDeleteBranch=false", "branch", deleteFlag, b.name)
 	if err != nil {
 		return fmt.Errorf("delete local %s: %w", b.name, err)
 	}

@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/gizzahub/gzh-cli-gitforge/internal/testutil"
@@ -150,6 +151,10 @@ func TestManager_DeleteReportsGitRefusal(t *testing.T) {
 	err := mgr.Delete(ctx, repo, DeleteOptions{Name: "feature/unmerged", Confirm: true})
 	if err == nil {
 		t.Fatal("Delete() of an unmerged branch with -d returned nil, want git's refusal")
+	}
+
+	if strings.Contains(err.Error(), "branch -D") {
+		t.Errorf("Delete() error = %q, want no advice to force the delete", err)
 	}
 
 	exists, existsErr := mgr.Exists(ctx, repo, "feature/unmerged")
