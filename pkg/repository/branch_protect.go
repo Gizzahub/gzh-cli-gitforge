@@ -5,6 +5,7 @@ package repository
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -38,6 +39,40 @@ func IsProtected(name string) bool {
 	return false
 }
 
+// RequireBase returns an error when git cannot resolve base, as the caller gave it,
+// to a commit. Without one, cleanup knows neither what is merged nor which branch
+// to keep. Ask after fetch --prune, which can drop the ref that base names. A
+// repository without any branch has nothing to lose, so there it is no error.
+func RequireBase(ctx context.Context, executor *gitcmd.Executor, repoPath, base string) error {
+	if _, err := executor.RunOutput(ctx, repoPath,
+		"rev-parse", "--verify", "--quiet", "--end-of-options", strings.TrimSpace(base)+"^{commit}"); err == nil {
+		return nil
+	}
+	refs, err := executor.RunLines(ctx, repoPath, "for-each-ref", "--count=1", "refs/heads/", "refs/remotes/")
+	if err == nil && len(refs) == 0 {
+		return nil
+	}
+	return fmt.Errorf("base %q does not resolve to a commit, so no merged, stale, gone or superseded branch was selected;"+
+		" run again with a --base that exists in this repository", base)
+}
+
+// RequireUnmoved refuses the deletion of the local branch name when its tip is no
+// longer sha, the one it was classified with. When mergedInto is not empty, that
+// ref also has to contain sha still.
+func RequireUnmoved(ctx context.Context, executor *gitcmd.Executor, repoPath, name, sha, mergedInto string) error {
+	tip, err := executor.RunOutput(ctx, repoPath, "rev-parse", "--verify", "refs/heads/"+name)
+	if err != nil || tip != sha {
+		return fmt.Errorf("delete local %s: the branch moved since it was classified; run again to review it", name)
+	}
+	if mergedInto == "" {
+		return nil
+	}
+	if _, err := executor.RunOutput(ctx, repoPath, "merge-base", "--is-ancestor", sha, mergedInto); err != nil {
+		return fmt.Errorf("delete local %s: cannot confirm that %s still contains it; run again to review it", name, mergedInto)
+	}
+	return nil
+}
+
 // BaseBranchMatcher returns a predicate for the names of the branch that base
 // stands for, however base spells it: x, refs/heads/x, origin/x, origin. Cleanup
 // keeps a branch of that name both locally and on every remote. A tag or a commit
@@ -47,21 +82,31 @@ func IsProtected(name string) bool {
 // typed as X for the branch x; elsewhere this keeps one branch too many at worst.
 func BaseBranchMatcher(ctx context.Context, executor *gitcmd.Executor, repoPath, base string) func(name string) bool {
 	base = strings.TrimSpace(base)
-	remotes, err := executor.RunLines(ctx, repoPath, "remote")
-	if err != nil || !slices.Contains(remotes, DefaultRemoteName) {
-		remotes = append(remotes, DefaultRemoteName)
-	}
+	remotes, _ := executor.RunLines(ctx, repoPath, "remote") //nolint:errcheck // without remotes add keeps every candidate name
 
 	var names []string
 	add := func(ref string) {
 		if name, ok := cutPrefixFold(ref, "refs/heads/"); ok {
 			names = append(names, name)
 		}
+		rest, ok := cutPrefixFold(ref, "refs/remotes/")
+		if !ok {
+			return
+		}
 		// A remote name may contain a slash, so the first one does not end it.
+		known := false
 		for _, remote := range remotes {
-			if name, ok := cutPrefixFold(ref, "refs/remotes/"+remote+"/"); ok {
+			if name, ok := cutPrefixFold(rest, remote+"/"); ok {
 				names = append(names, name)
+				known = true
 			}
+		}
+		// Nothing tells where the name of a removed remote ends, so keep them all.
+		for !known {
+			if _, rest, ok = strings.Cut(rest, "/"); !ok {
+				return
+			}
+			names = append(names, rest)
 		}
 	}
 
@@ -71,21 +116,9 @@ func BaseBranchMatcher(ctx context.Context, executor *gitcmd.Executor, repoPath,
 
 	// git gives no name for a base that is both a tag and a branch; the full
 	// spellings still do.
-	resolved := false
 	for _, spelling := range []string{base, "refs/heads/" + base, "refs/remotes/" + base} {
 		ref, err := executor.RunOutput(ctx, repoPath, "rev-parse", "--symbolic-full-name", spelling)
 		if err == nil && ref != "" {
-			add(ref)
-			resolved = true
-		}
-	}
-	if !resolved {
-		// fetch --prune may just have dropped the remote-tracking ref, which
-		// leaves the local branch as the last holder of its commits.
-		typed = strings.TrimPrefix(typed, "remotes/")
-		add("refs/remotes/" + typed)
-		head := "refs/remotes/" + strings.TrimSuffix(typed, "/HEAD") + "/HEAD"
-		if ref, err := executor.RunOutput(ctx, repoPath, "symbolic-ref", "--quiet", head); err == nil {
 			add(ref)
 		}
 	}

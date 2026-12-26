@@ -70,7 +70,7 @@ JSON 스키마: `gz-git.cleanup.branch/v1`.
 | `-y, --yes`                                        | 벌크 삭제 확인 생략 (비대화형에서 필요)                          | false     |
 | `-r, --remote`                                     | `--merged`(조상) 또는 `--superseded`(버전 충족)일 때만 원격 삭제 | false     |
 | `--protect`                                        | 추가 보호 이름 (쉼표 구분)                                       | 없음      |
-| `--base`                                           | merge 판정 base                                                  | 자동      |
+| `--base`                                           | merge 판정 base. 커밋으로 해석되지 않으면 오류                   | 자동      |
 | `--format`                                         | `default`, `compact`, `json`, `llm`                              | `default` |
 | `-d, --scan-depth`                                 | 스캔 깊이                                                        | 1         |
 | `-j, --parallel`                                   | 병렬 수                                                          | 10        |
@@ -82,6 +82,12 @@ JSON 스키마: `gz-git.cleanup.branch/v1`.
 내장 목록은 대소문자와 무관하게 항상 보호된다. cleanup은 `branch.protectedBranches` 설정을 읽지 않는다. 추가는 `--protect`이며 대소문자를 구분한다.
 
 base 브랜치(`--base` 또는 자동 감지)도 로컬과 원격 모두 삭제 대상에서 빠진다. `--base origin/x`처럼 지정해도 `x`를 보호한다. `--non-canonical`은 별도 규칙을 따른다.
+
+`--base`를 git이 커밋으로 해석하지 못하면(오타, 서버에서 삭제되어 `--gone`의 `fetch --prune`이 지운 `origin/x` 등) 그 저장소에서는 `--merged`, `--stale`, `--gone`, `--superseded` 대상을 하나도 고르지 않고 오류로 보고한다. 벌크에서 다른 저장소는 계속 처리한다. base를 쓰지 않는 `--non-canonical`만 지정했다면 영향이 없다. 브랜치가 하나도 없는 저장소는 오류가 아니다.
+
+현재 체크아웃된 브랜치는 대소문자와 무관하게 유지한다.
+
+로컬 브랜치를 강제 삭제(`git branch -D`)하기 직전에 다시 확인한다. 분류한 뒤 브랜치가 이동했거나, `--merged` 대상을 base가 더 이상 포함하지 않으면 삭제를 거부한다. 다시 실행해 확인한다.
 
 - `main`
 - `master`

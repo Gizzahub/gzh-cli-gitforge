@@ -242,9 +242,18 @@ type DeleteFailure struct {
 }
 
 // CleanupReport summarizes branches eligible for cleanup.
+//
+// Analyze sets SHA of every local candidate to its full tip, and Execute refuses
+// a candidate that is no longer there. In a report assembled by hand, a local
+// Branch without a SHA is deleted without that check.
 type CleanupReport struct {
 	Merged []*Branch // Fully merged branches
 	Stale  []*Branch // Stale branches
+
+	// MergedInto is the base that contains Merged, as the caller or the detection
+	// spelled it. Execute refuses a local merged branch that has a SHA when this
+	// is empty or no longer contains it.
+	MergedInto string
 
 	// Orphaned holds *local* branches whose upstream no longer exists — what git
 	// marks `[gone]` and what the CLI calls `--gone`. These are refs under

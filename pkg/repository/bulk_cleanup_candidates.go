@@ -31,18 +31,25 @@ func (c *client) collectCleanupCandidates(
 ) []branchInfo {
 	var toDelete []branchInfo
 
-	// Ahead of the prune, which can drop the ref that base names.
-	isBase := BaseBranchMatcher(ctx, c.executor, repoPath, baseBranch)
-	// Every listing except non-canonical, which has rules of its own, asks this.
-	isKept := func(name string) bool {
-		return isBase(name) || c.isProtectedBranch(name, currentBranch, opts.ProtectPatterns)
-	}
-
 	if opts.IncludeGone {
 		// Ahead of every listing: a fetch between them would let the preview
 		// and the run that follows it classify the same branch differently.
 		// Non-interactive to prevent credential prompts.
 		_, _ = c.executor.RunWithEnv(ctx, repoPath, nonInteractiveEnv, "fetch", "--prune") //nolint:errcheck // best-effort prune; the listings read whatever is cached
+	}
+
+	// Non-canonical has rules of its own and does not depend on the base.
+	if opts.BaseBranch != "" && (opts.IncludeMerged || opts.IncludeStale || opts.IncludeGone || opts.IncludeSuperseded) {
+		if err := RequireBase(ctx, c.executor, repoPath, baseBranch); err != nil {
+			result.Error = errors.Join(result.Error, err)
+			opts.IncludeMerged, opts.IncludeStale, opts.IncludeGone, opts.IncludeSuperseded = false, false, false, false
+		}
+	}
+
+	isBase := BaseBranchMatcher(ctx, c.executor, repoPath, baseBranch)
+	// Every listing except non-canonical asks this.
+	isKept := func(name string) bool {
+		return isBase(name) || c.isProtectedBranch(name, currentBranch, opts.ProtectPatterns)
 	}
 
 	if opts.IncludeMerged {
@@ -439,13 +446,15 @@ func (c *client) deleteCleanupBranch(ctx context.Context, repoPath, remote strin
 	}
 	if b.mergedInto != "" && b.sha != "" {
 		// The same mismatch as above: a branch merged on the server is in
-		// origin/main while HEAD is still behind, and -d refuses it. Ask the
-		// question that made it a candidate once more, for the tip that was
-		// shown, and only then delete without git's own check.
-		if err := c.requireStillMerged(ctx, repoPath, b); err != nil {
+		// origin/main while HEAD is still behind, and -d refuses it.
+		deleteFlag = "-D"
+	}
+	if deleteFlag == "-D" && b.sha != "" {
+		// -D turns git's own check off, so ask once more for the tip that was
+		// shown, and for a merged branch what made it a candidate.
+		if err := RequireUnmoved(ctx, c.executor, repoPath, b.name, b.sha, b.mergedInto); err != nil {
 			return err
 		}
-		deleteFlag = "-D"
 	}
 
 	// Without this a refused -d comes with advice to use -D.
@@ -457,18 +466,6 @@ func (c *client) deleteCleanupBranch(ctx context.Context, repoPath, remote strin
 		return fmt.Errorf("delete local %s: %s", b.name, gitFailureReason(result.Stderr))
 	}
 
-	return nil
-}
-
-// requireStillMerged refuses a local merged candidate whose tip moved, or whose
-// base no longer contains it, since it was classified.
-func (c *client) requireStillMerged(ctx context.Context, repoPath string, b branchInfo) error {
-	if c.fullRefSHA(ctx, repoPath, "refs/heads/"+b.name) != b.sha {
-		return fmt.Errorf("delete local %s: the branch moved since it was classified; run again to review it", b.name)
-	}
-	if !c.isRefAncestor(ctx, repoPath, b.sha, b.mergedInto) {
-		return fmt.Errorf("delete local %s: cannot confirm that %s still contains it; run again to review it", b.name, b.mergedInto)
-	}
 	return nil
 }
 

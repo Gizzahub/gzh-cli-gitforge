@@ -46,3 +46,10 @@ func TestBulkIsProtectedUsesSharedSource(t *testing.T) {
 		t.Errorf("bulk isProtectedBranch(%q) = false; bulk path did not honor the shared protected set", custom)
 	}
 }
+
+func TestBulkIsProtectedKeepsCurrentBranchInAnyCase(t *testing.T) {
+	c := &client{}
+	if !c.isProtectedBranch("topic", "TOPIC", nil) || c.isProtectedBranch("topic", "", nil) {
+		t.Error("want topic kept while HEAD names TOPIC, and only then")
+	}
+}

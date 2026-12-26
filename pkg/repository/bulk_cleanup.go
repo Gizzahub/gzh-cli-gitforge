@@ -607,8 +607,9 @@ func (c *client) getGoneBranches(ctx context.Context, repoPath string) ([]string
 // protection is resolved through the shared IsProtected source; the current
 // branch and any caller-supplied patterns are layered on top.
 func (c *client) isProtectedBranch(branchName, currentBranch string, additionalPatterns []string) bool {
-	// Never delete current branch
-	if branchName == currentBranch {
+	// Never delete current branch. On a filesystem that ignores case, checking
+	// out TOPIC puts HEAD on the branch topic but records it as TOPIC.
+	if strings.EqualFold(branchName, currentBranch) {
 		return true
 	}
 

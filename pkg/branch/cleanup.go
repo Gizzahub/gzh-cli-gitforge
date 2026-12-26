@@ -6,6 +6,7 @@ package branch
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -83,7 +84,8 @@ func (c *cleanupService) Analyze(ctx context.Context, repo *repository.Repositor
 		opts.StaleThreshold = 30 * 24 * time.Hour // 30 days
 	}
 
-	if opts.BaseBranch == "" {
+	explicitBase := opts.BaseBranch != ""
+	if !explicitBase {
 		// Try to detect base branch
 		baseBranch, err := c.detectBaseBranch(ctx, repo)
 		if err == nil {
@@ -112,6 +114,7 @@ func (c *cleanupService) Analyze(ctx context.Context, repo *repository.Repositor
 
 	report := &CleanupReport{
 		Merged:       make([]*Branch, 0),
+		MergedInto:   opts.BaseBranch,
 		Stale:        make([]*Branch, 0),
 		Orphaned:     make([]*Branch, 0),
 		Superseded:   make([]*Branch, 0),
@@ -121,9 +124,6 @@ func (c *cleanupService) Analyze(ctx context.Context, repo *repository.Repositor
 		Bases:        make([]RetireBasis, 0),
 		Total:        len(branches),
 	}
-
-	// Ahead of findGoneBranches, whose prune can drop the ref that base names.
-	isBase := repository.BaseBranchMatcher(ctx, c.executor, repo.Path, opts.BaseBranch)
 
 	// Ask git which branches it marks [gone] before the loop: the answer comes
 	// from one for-each-ref over all of refs/heads, not from a per-branch query.
@@ -136,6 +136,15 @@ func (c *cleanupService) Analyze(ctx context.Context, repo *repository.Repositor
 		}
 	}
 
+	// After findGoneBranches, whose prune can drop the ref that base names.
+	// Non-canonical has rules of its own and does not depend on the base.
+	if explicitBase && (opts.IncludeMerged || opts.IncludeStale || opts.IncludeGone || opts.IncludeSuperseded) {
+		if err := repository.RequireBase(ctx, c.executor, repo.Path, opts.BaseBranch); err != nil {
+			return nil, err
+		}
+	}
+	isBase := repository.BaseBranchMatcher(ctx, c.executor, repo.Path, opts.BaseBranch)
+
 	superseded := map[string]bool{}
 	if opts.IncludeSuperseded {
 		_, names, _, classErr := repository.NewClient().BotRemoteBranches(ctx, repo, opts.BaseBranch)
@@ -147,7 +156,18 @@ func (c *cleanupService) Analyze(ctx context.Context, repo *repository.Repositor
 		}
 	}
 
+	head, err := c.run(ctx, repo.Path, "branch", "--show-current")
+	if err != nil {
+		return nil, fmt.Errorf("failed to read the current branch: %w", err)
+	}
+	current := strings.TrimSpace(head.Stdout)
+
 	for _, branch := range branches {
+		// On a filesystem that ignores case, checking out TOPIC puts HEAD on the
+		// branch topic but records it as TOPIC, and git does not mark topic then.
+		if !branch.IsRemote && strings.EqualFold(branch.Name, current) {
+			continue
+		}
 		c.classifyCleanupBranch(ctx, repo, branch, opts, isBase, gone, superseded, report)
 	}
 
@@ -168,6 +188,8 @@ func (c *cleanupService) classifyCleanupBranch(
 	}
 	if branch.IsRemote {
 		c.captureRemoteBranchSHA(ctx, repo, branch)
+	} else if branch.SHA = c.refSHA(ctx, repo, branch.Ref); branch.SHA == "" {
+		return // Execute could not tell whether it moved
 	}
 	if opts.IncludeNonCanonical {
 		retirable, target, refusal := c.classifyNonCanonical(ctx, repo, branch, opts)
@@ -329,17 +351,10 @@ func (c *cleanupService) Execute(ctx context.Context, repo *repository.Repositor
 			continue
 		}
 
-		deleteOpts := DeleteOptions{
-			Name:    branch.Name,
-			Force:   opts.Force,
-			Remote:  false,
-			Confirm: opts.Confirm,
-		}
-
 		// Carry the failure rather than dropping it. Continuing past a branch that
 		// could not be deleted is the right policy; doing so silently meant the
 		// caller counted the report and announced that many deletions.
-		if err := c.branchManager.Delete(ctx, repo, deleteOpts); err != nil {
+		if err := c.deleteLocalBranch(ctx, repo, report, branch, opts); err != nil {
 			result.Failed = append(result.Failed, DeleteFailure{Branch: branch.Name, Err: err})
 			continue
 		}
@@ -348,6 +363,28 @@ func (c *cleanupService) Execute(ctx context.Context, repo *repository.Repositor
 	}
 
 	return result, nil
+}
+
+// deleteLocalBranch deletes a local candidate unless it changed since Analyze
+// classified it. A Branch without a SHA was put into the report by hand; there is
+// nothing to compare it with.
+func (c *cleanupService) deleteLocalBranch(ctx context.Context, repo *repository.Repository, report *CleanupReport, branch *Branch, opts ExecuteOptions) error {
+	if branch.SHA != "" {
+		mergedInto := ""
+		if slices.Contains(report.Merged, branch) {
+			if mergedInto = report.MergedInto; mergedInto == "" {
+				return fmt.Errorf("delete local %s: the report does not name the base that contains it (MergedInto)", branch.Name)
+			}
+		}
+		if err := repository.RequireUnmoved(ctx, c.executor, repo.Path, branch.Name, branch.SHA, mergedInto); err != nil {
+			return err
+		}
+	}
+	return c.branchManager.Delete(ctx, repo, DeleteOptions{
+		Name:    branch.Name,
+		Force:   opts.Force,
+		Confirm: opts.Confirm,
+	})
 }
 
 // detectBaseBranch detects the main/master branch.

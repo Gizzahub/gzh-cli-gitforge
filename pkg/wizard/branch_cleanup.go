@@ -314,9 +314,10 @@ func (w *BranchCleanupWizard) processRepository(ctx context.Context, repoPath st
 
 		// Create a filtered report with just this branch
 		filteredReport := &branch.CleanupReport{
-			Merged:   filterBranches(report.Merged, branchName),
-			Stale:    filterBranches(report.Stale, branchName),
-			Orphaned: filterBranches(report.Orphaned, branchName),
+			Merged:     filterBranches(report.Merged, branchName),
+			MergedInto: report.MergedInto,
+			Stale:      filterBranches(report.Stale, branchName),
+			Orphaned:   filterBranches(report.Orphaned, branchName),
 		}
 
 		executeOpts := branch.ExecuteOptions{

@@ -294,9 +294,9 @@ func TestKeepConfirmed_RefusesOnlyALostMerge(t *testing.T) {
 	}
 }
 
-// Nothing deleted is already an error status; the listing that failed still has
-// to be named.
-func TestBulkCleanup_FailedListingIsNamedNextToOtherFailures(t *testing.T) {
+// Nothing deleted is already an error status; the base that git could not resolve
+// still has to be named.
+func TestBulkCleanup_UnresolvedBaseIsNamedNextToOtherFailures(t *testing.T) {
 	dir := testutil.TempGitRepoWithCommit(t)
 	runGit(t, dir, "checkout", "-B", "main")
 	runGit(t, dir, "branch", "moved")
@@ -313,8 +313,8 @@ func TestBulkCleanup_FailedListingIsNamedNextToOtherFailures(t *testing.T) {
 	if got.Status != StatusError || len(got.FailedBranches) != 1 {
 		t.Fatalf("status = %s, failed = %+v, want an error for moved", got.Status, got.FailedBranches)
 	}
-	if !strings.Contains(got.Message, "failed to list merged branches") {
-		t.Errorf("message = %q, want the failed listing", got.Message)
+	if !strings.Contains(got.Message, `base "missing"`) {
+		t.Errorf("message = %q, want the base that selected nothing", got.Message)
 	}
 }
 

@@ -192,14 +192,19 @@ func TestProtectedBase(t *testing.T) {
 }
 
 // The base or the branch can change between the classification and the delete.
-func TestDeleteCleanupBranch_ChecksMergeAgain(t *testing.T) {
+func TestDeleteCleanupBranch_ChecksAgain(t *testing.T) {
+	moved := []string{"update-ref", "refs/heads/topic", "refs/heads/other"}
 	tests := []struct {
-		name   string
-		change []string
-		want   string
+		name       string
+		reason     string
+		mergedInto string
+		change     []string
+		want       string
 	}{
-		{"branch moved", []string{"update-ref", "refs/heads/topic", "refs/heads/other"}, "moved"},
-		{"base rewound", []string{"update-ref", "refs/remotes/origin/main", "refs/heads/main"}, "origin/main"},
+		{"branch moved", "merged", "origin/main", moved, "moved"},
+		{"base rewound", "merged", "origin/main", []string{"update-ref", "refs/remotes/origin/main", "refs/heads/main"}, "origin/main"},
+		{"stale branch moved", "stale", "", moved, "moved"},
+		{"gone branch moved", "gone", "", moved, "moved"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -210,8 +215,8 @@ func TestDeleteCleanupBranch_ChecksMergeAgain(t *testing.T) {
 			runGit(t, dir, "commit", "--allow-empty", "-m", "other work")
 			runGit(t, dir, "checkout", "main")
 			b := branchInfo{
-				name: "topic", reason: "merged", location: branchLocationLocal,
-				sha: gitOut(t, dir, "rev-parse", "topic"), mergedInto: "origin/main",
+				name: "topic", reason: tt.reason, location: branchLocationLocal,
+				sha: gitOut(t, dir, "rev-parse", "topic"), mergedInto: tt.mergedInto,
 			}
 			runGit(t, dir, tt.change...)
 

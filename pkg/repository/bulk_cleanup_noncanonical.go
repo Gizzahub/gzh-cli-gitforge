@@ -12,6 +12,7 @@ package repository
 import (
 	"context"
 	"fmt"
+	"strings"
 )
 
 // appendNonCanonical adds branches that duplicate the repository's declared
@@ -43,7 +44,7 @@ func (c *client) appendNonCanonical(
 	}
 
 	eligible := func(name string) bool {
-		if name == canonical || name == currentBranch {
+		if name == canonical || strings.EqualFold(name, currentBranch) { // case: see isProtectedBranch
 			return false
 		}
 		// Only a trunk name earns the bypass past the built-in protected list.

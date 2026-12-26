@@ -5,7 +5,9 @@ package repository
 
 import (
 	"context"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/gizzahub/gzh-cli-gitforge/internal/gitcmd"
@@ -20,15 +22,14 @@ func TestBaseBranchMatcher(t *testing.T) {
 	for _, ref := range []string{
 		"refs/heads/topic/a", "refs/heads/both", "refs/tags/both", "refs/tags/v1",
 		"refs/remotes/origin/topic/a", "refs/remotes/team/up/topic/a",
+		"refs/remotes/old/up/topic/a", // a remote that is no longer configured
 	} {
 		runGit(t, dir, "update-ref", ref, "HEAD")
 	}
 	runGit(t, dir, "symbolic-ref", "refs/heads/alias", "refs/heads/topic/a")
 	runGit(t, dir, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/topic/a")
-	// What fetch --prune leaves behind when the default branch is deleted.
-	runGit(t, dir, "symbolic-ref", "refs/remotes/team/up/HEAD", "refs/remotes/team/up/pruned")
 
-	branches := []string{"main", "topic/a", "a", "both", "alias", "pruned", "v1", "HEAD"}
+	branches := []string{"main", "topic/a", "a", "both", "alias", "v1", "HEAD"}
 	tests := []struct {
 		base string
 		want []string
@@ -40,6 +41,7 @@ func TestBaseBranchMatcher(t *testing.T) {
 		{"refs/remotes/origin/topic/a", []string{"topic/a"}},
 		{"origin", []string{"topic/a"}},
 		{"team/up/topic/a", []string{"topic/a"}},
+		{"old/up/topic/a", []string{"topic/a", "a"}},
 		{"alias", []string{"topic/a", "alias"}},
 		{"TOPIC/A", []string{"topic/a"}},
 		{"both", []string{"both"}},
@@ -47,10 +49,6 @@ func TestBaseBranchMatcher(t *testing.T) {
 		{"refs/tags/v1", nil},
 		{"main~0", nil},
 		{gitOut(t, dir, "rev-parse", "HEAD"), nil},
-		// Already pruned: the spelling is all that is left.
-		{"origin/pruned", []string{"pruned"}},
-		{"refs/remotes/origin/pruned", []string{"pruned"}},
-		{"team/up", []string{"pruned"}},
 	}
 	for _, tt := range tests {
 		isBase := BaseBranchMatcher(context.Background(), gitcmd.NewExecutor(), dir, tt.base)
@@ -110,26 +108,123 @@ func TestBulkCleanup_KeepsItsBase(t *testing.T) {
 	}
 }
 
-// The prune takes away the ref that the base names, and with it leaves the local
-// branch as the only one that holds the commits.
+// The prune can take away the ref that the base names, and with it leaves the
+// local branch as the only one that holds the commits.
 func TestBulkCleanup_KeepsBaseWhoseUpstreamIsGone(t *testing.T) {
-	for _, base := range []string{"integ", "origin/integ", "origin"} {
-		t.Run(base, func(t *testing.T) {
+	for _, tt := range []struct {
+		base      string
+		protected int
+		status    string
+	}{
+		{"integ", 1, StatusNothingToDo},
+		{"origin/integ", 0, StatusError},
+		{"origin", 0, StatusError},
+		{"integ@{u}", 0, StatusError},
+	} {
+		t.Run(tt.base, func(t *testing.T) {
 			dir, remote := integFixture(t)
 			runGit(t, dir, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/integ")
 			runGit(t, remote, "update-ref", "-d", "refs/heads/integ")
 
 			// The second run starts with the ref already pruned.
 			for range 2 {
-				got := cleanupWith(t, BulkCleanupOptions{Directory: dir, IncludeGone: true, BaseBranch: base})
-				if len(got.DeletedBranches) != 0 || got.ProtectedCount != 1 {
-					t.Errorf("deleted %v, protected %d, want integ protected", got.DeletedBranches, got.ProtectedCount)
+				got := cleanupWith(t, BulkCleanupOptions{Directory: dir, IncludeGone: true, BaseBranch: tt.base})
+				if len(got.DeletedBranches) != 0 || got.ProtectedCount != tt.protected || got.Status != tt.status {
+					t.Errorf("deleted %v, protected %d, status %s, want nothing deleted, %d, %s",
+						got.DeletedBranches, got.ProtectedCount, got.Status, tt.protected, tt.status)
+				}
+				if tt.status == StatusError && !strings.Contains(got.Message, tt.base) {
+					t.Errorf("message = %q, want the base named", got.Message)
 				}
 			}
 			if !refExists(t, dir, "refs/heads/integ") {
 				t.Error("the base was deleted")
 			}
 		})
+	}
+}
+
+// A mistyped base protects nothing, so the repository must lose nothing. The
+// others in the same run are cleaned up as asked.
+func TestBulkCleanup_UnresolvedBaseStopsOnlyThatRepository(t *testing.T) {
+	root := t.TempDir()
+	for _, name := range []string{"bad", "good"} {
+		dir := filepath.Join(root, name)
+		runGit(t, root, "init", "-b", "main", dir)
+		runGit(t, dir, "config", "user.name", "Test")
+		runGit(t, dir, "config", "user.email", "test@example.com")
+		runGit(t, dir, "commit", "--allow-empty", "-m", "one")
+		runGit(t, dir, "branch", "topic")
+	}
+	runGit(t, filepath.Join(root, "good"), "branch", "integ")
+
+	result, err := NewClient().BulkCleanup(context.Background(), BulkCleanupOptions{
+		Directory: root, Parallel: 1, BaseBranch: "integ",
+		IncludeMerged: true, IncludeStale: true, StaleThreshold: 1, IncludeGone: true, IncludeSuperseded: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Repositories) != 2 {
+		t.Fatalf("processed %d repositories, want 2", len(result.Repositories))
+	}
+	for _, got := range result.Repositories {
+		if filepath.Base(got.Path) == "good" {
+			if got.Error != nil || !slices.Equal(got.DeletedBranches, []string{"topic"}) {
+				t.Errorf("good: deleted %v, error %v, want topic deleted", got.DeletedBranches, got.Error)
+			}
+			continue
+		}
+		if got.Status != StatusError || !strings.Contains(got.Message, `base "integ"`) || len(got.DeletedBranches) != 0 {
+			t.Errorf("bad: status %s, message %q, deleted %v, want an error that names the base", got.Status, got.Message, got.DeletedBranches)
+		}
+	}
+	if !refExists(t, filepath.Join(root, "bad"), "refs/heads/topic") {
+		t.Error("topic was deleted without a base")
+	}
+}
+
+// Non-canonical compares with the canonical branch, not with the base. It keeps
+// the current branch in any case too.
+func TestBulkCleanup_NonCanonicalWithUnresolvedBase(t *testing.T) {
+	for _, tt := range []struct {
+		head string
+		want []string
+	}{
+		{"refs/heads/trunk", []string{"master"}},
+		{"refs/heads/MASTER", []string{}},
+	} {
+		dir := testutil.TempGitRepoWithCommit(t)
+		runGit(t, dir, "branch", "-M", "trunk")
+		runGit(t, dir, "branch", "-f", "master")
+		runGit(t, dir, "symbolic-ref", "HEAD", tt.head)
+		got := cleanupWith(t, BulkCleanupOptions{
+			Directory: dir, BaseBranch: "missing", IncludeNonCanonical: true,
+			CanonicalResolver: func(context.Context, string) (string, []string, error) { return "trunk", nil, nil },
+		})
+		if got.Error != nil || !slices.Equal(got.DeletedBranches, tt.want) || len(got.FailedBranches) != 0 {
+			t.Errorf("HEAD %s: deleted %v, failed %+v, error %v, want %v deleted", tt.head, got.DeletedBranches, got.FailedBranches, got.Error, tt.want)
+		}
+	}
+}
+
+func TestBulkCleanup_KeepsBaseOfRemovedRemote(t *testing.T) {
+	dir, _ := integFixture(t)
+	runGit(t, dir, "update-ref", "refs/remotes/old/integ", "integ")
+	got := cleanupStale(t, BulkCleanupOptions{Directory: dir, BaseBranch: "old/integ"})
+	if !slices.Equal(got.DeletedBranches, []string{"topic"}) || got.Error != nil {
+		t.Errorf("deleted %v, error %v, want only topic deleted", got.DeletedBranches, got.Error)
+	}
+}
+
+// What git checkout TOPIC leaves behind on a filesystem that ignores case. On
+// one that does not, HEAD is unborn here and topic is kept all the same.
+func TestBulkCleanup_KeepsCurrentBranchInAnyCase(t *testing.T) {
+	dir, _ := integFixture(t)
+	runGit(t, dir, "symbolic-ref", "HEAD", "refs/heads/TOPIC")
+	got := cleanupStale(t, BulkCleanupOptions{Directory: dir, BaseBranch: "main"})
+	if !slices.Equal(got.DeletedBranches, []string{"integ"}) || len(got.FailedBranches) != 0 {
+		t.Errorf("deleted %v, failed %+v, want only integ deleted", got.DeletedBranches, got.FailedBranches)
 	}
 }
 
