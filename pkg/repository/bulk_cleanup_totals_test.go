@@ -53,23 +53,27 @@ func TestSumCleanupTotals_Empty(t *testing.T) {
 	}
 }
 
-// TestFirstLine keeps a multi-line git error to the one line a bulk summary can
-// show, without swallowing the empty case into a blank message.
-func TestFirstLine(t *testing.T) {
+// TestGitFailureReason fits a multi-line git error on the one line a bulk summary
+// can show without losing the reason or leaving the message blank.
+func TestGitFailureReason(t *testing.T) {
 	tests := []struct {
 		name string
 		in   string
 		want string
 	}{
 		{"single line", "fatal: no such ref", "fatal: no such ref"},
-		{"multi line keeps the first", "remote: error: denied\nremote: hint: see docs\n", "remote: error: denied"},
+		{
+			"rejected push keeps the reason after the destination",
+			"To https://example.com/r.git\n ! [rejected]        topic (stale info)\nerror: failed to push some refs\n",
+			"To https://example.com/r.git ! [rejected]        topic (stale info) error: failed to push some refs",
+		},
 		{"blank becomes a named error", "   \n  ", "unknown error"},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := firstLine(tt.in); got != tt.want {
-				t.Errorf("firstLine(%q) = %q, want %q", tt.in, got, tt.want)
+			if got := gitFailureReason(tt.in); got != tt.want {
+				t.Errorf("gitFailureReason(%q) = %q, want %q", tt.in, got, tt.want)
 			}
 		})
 	}

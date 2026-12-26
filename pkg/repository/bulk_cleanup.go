@@ -75,10 +75,12 @@ type BulkCleanupOptions struct {
 
 	// Confirmed limits the run to branches the operator has approved: the
 	// Branches of each repository in a dry-run result, keyed by its Path. A
-	// candidate that is not listed is left alone. A listed branch that moved or
-	// is no longer a candidate is kept and reported as failed, unless it no
-	// longer exists. Nil means no such limit; a repository without an
-	// entry in a non-nil map loses nothing.
+	// candidate that is not listed is left alone. A listed branch is kept and
+	// reported as failed, unless it no longer exists, when it is no longer a
+	// candidate, its Tip is empty or differs, a remote branch is now on another
+	// Remote, or a branch listed as merged or non-canonical is now neither. Any
+	// other change of Reason does not stop the delete. Nil means no such limit;
+	// a repository without an entry in a non-nil map loses nothing.
 	Confirmed map[string][]CleanupBranchEntry
 
 	// ProtectPatterns are additional patterns to protect from deletion

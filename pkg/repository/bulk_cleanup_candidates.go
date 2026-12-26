@@ -117,7 +117,57 @@ func (c *client) collectCleanupCandidates(
 		toDelete = c.appendRemoteSuperseded(ctx, repoPath, remote, baseBranch, currentBranch, opts, result, toDelete)
 	}
 
+	if base := c.protectedBase(ctx, repoPath, remote, baseBranch, opts); base != "" {
+		for i := range toDelete {
+			if toDelete[i].reason == "merged" && toDelete[i].location == branchLocationLocal {
+				toDelete[i].mergedInto = base
+			}
+		}
+	}
+
 	return toDelete
+}
+
+// protectedBase returns the full ref name of base when it is a built-in protected
+// branch, local or on remote, and "" otherwise. No cleanup selects those for
+// deletion, in this repository or in a worktree that shares its refs, so what they
+// contain stays reachable. IncludeNonCanonical is the exception: it retires
+// duplicate trunks.
+func (c *client) protectedBase(ctx context.Context, repoPath, remote, base string, opts BulkCleanupOptions) string {
+	if opts.IncludeNonCanonical {
+		return ""
+	}
+	out, err := c.executor.RunOutput(ctx, repoPath, "rev-parse", "--symbolic-full-name", base)
+	if err != nil {
+		return ""
+	}
+	ref := strings.TrimSpace(out)
+	for _, prefix := range []string{"refs/heads/", "refs/remotes/" + remoteRef(remote, "")} {
+		if name, ok := strings.CutPrefix(ref, prefix); ok && IsProtected(name) && c.isListedRef(ctx, repoPath, prefix, ref) {
+			return ref
+		}
+	}
+	return ""
+}
+
+// isListedRef reports whether ref exists under prefix spelled exactly so, and no
+// other ref there differs from it only in case. On a filesystem that ignores case
+// git resolves develop to a branch named Develop, which is not a protected name.
+func (c *client) isListedRef(ctx context.Context, repoPath, prefix, ref string) bool {
+	out, err := c.executor.RunOutput(ctx, repoPath, "for-each-ref", "--format=%(refname)", prefix)
+	if err != nil {
+		return false
+	}
+	found := false
+	for name := range strings.Lines(out) {
+		name = strings.TrimSpace(name)
+		if name == ref {
+			found = true
+		} else if strings.EqualFold(name, ref) {
+			return false
+		}
+	}
+	return found
 }
 
 // addListError records a branch listing that failed. Collection goes on with the
@@ -378,15 +428,37 @@ func (c *client) deleteCleanupBranch(ctx context.Context, repoPath, remote strin
 		// of a duplicate trunk while sitting on a third branch.
 		deleteArgs = []string{"branch", "-D", b.name}
 	}
+	if b.mergedInto != "" && b.sha != "" {
+		// The same mismatch as above: a branch merged on the server is in
+		// origin/main while HEAD is still behind, and -d refuses it. Ask the
+		// question that made it a candidate once more, for the tip that was
+		// shown, and only then delete without git's own check.
+		if err := c.requireStillMerged(ctx, repoPath, b); err != nil {
+			return err
+		}
+		deleteArgs = []string{"branch", "-D", b.name}
+	}
 
 	result, err := c.executor.Run(ctx, repoPath, deleteArgs...)
 	if err != nil {
 		return fmt.Errorf("delete local %s: %w", b.name, err)
 	}
 	if result.ExitCode != 0 {
-		return fmt.Errorf("delete local %s: %s", b.name, firstLine(result.Stderr))
+		return fmt.Errorf("delete local %s: %s", b.name, gitFailureReason(result.Stderr))
 	}
 
+	return nil
+}
+
+// requireStillMerged refuses a local merged candidate whose tip moved, or whose
+// base no longer contains it, since it was classified.
+func (c *client) requireStillMerged(ctx context.Context, repoPath string, b branchInfo) error {
+	if c.fullRefSHA(ctx, repoPath, "refs/heads/"+b.name) != b.sha {
+		return fmt.Errorf("delete local %s: the branch moved since it was classified; run again to review it", b.name)
+	}
+	if !c.isRefAncestor(ctx, repoPath, b.sha, b.mergedInto) {
+		return fmt.Errorf("delete local %s: cannot confirm that %s still contains it; run again to review it", b.name, b.mergedInto)
+	}
 	return nil
 }
 
@@ -424,8 +496,7 @@ func (c *client) deleteCleanupRemoteBranch(ctx context.Context, repoPath, remote
 
 	// The refusal is classified from the whole of git's output, not from its
 	// first line: the phrase worth matching ("default branch",
-	// receive.denyDeleteCurrent) arrives several lines into the block. Only the
-	// fallback message is shortened.
+	// receive.denyDeleteCurrent) arrives several lines into the block.
 	stderr := ""
 	if result != nil {
 		stderr = result.Stderr
@@ -448,20 +519,17 @@ func (c *client) deleteCleanupRemoteBranch(ctx context.Context, repoPath, remote
 		)
 	}
 
-	return fmt.Errorf("leased remote delete %s/%s: %s", remote, b.name, firstLine(stderr))
+	return fmt.Errorf("leased remote delete %s/%s: %s", remote, b.name, gitFailureReason(stderr))
 }
 
-// firstLine keeps a git error to the one line worth showing in a bulk summary.
-func firstLine(s string) string {
-	s = strings.TrimSpace(s)
-	if s == "" {
-		return "unknown error"
+// gitFailureReason puts git's whole explanation on the one line a bulk summary
+// has room for. The first line alone is not enough: a rejected push starts with
+// "To <url>" and gives the reason after it.
+func gitFailureReason(stderr string) string {
+	if summary := gitStderrSummary(stderr); summary != "" {
+		return summary
 	}
-	if idx := strings.IndexByte(s, '\n'); idx >= 0 {
-		return strings.TrimSpace(s[:idx])
-	}
-
-	return s
+	return "unknown error"
 }
 
 func recordCleanupBranches(result *RepositoryCleanupResult, branches []branchInfo, remote string) {
@@ -503,6 +571,11 @@ type branchInfo struct {
 	// "measured against nothing" in precisely the safe case.
 	targetRef string
 	targetSHA string
+
+	// mergedInto is the protected branch that holds a local merged candidate. The
+	// delete asks about it again instead of leaving the question to git, which
+	// looks elsewhere. Empty leaves git's own check in charge.
+	mergedInto string
 }
 
 func (b branchInfo) entry() CleanupBranchEntry {
