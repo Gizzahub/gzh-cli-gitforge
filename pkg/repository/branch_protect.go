@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/gizzahub/gzh-cli-gitforge/internal/gitcmd"
 )
@@ -160,7 +161,7 @@ func InUseMatcher(ctx context.Context, executor *gitcmd.Executor, repoPath strin
 	}
 	var names []string
 	for _, gitDir := range gitDirs {
-		head, err := headBranch(ctx, executor, repoPath, gitDir)
+		head, err := headBranch(ctx, executor, gitDir)
 		if err != nil {
 			return nil, fmt.Errorf("failed to read the branch of a worktree: %w", err)
 		}
@@ -196,12 +197,10 @@ func worktreeGitDirs(ctx context.Context, executor *gitcmd.Executor, repoPath st
 		return nil, err
 	}
 	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
-		}
 		gitDir := filepath.Join(common, "worktrees", entry.Name())
 		// Without this file, git does not take the directory for a worktree.
-		if _, err := os.Stat(filepath.Join(gitDir, "gitdir")); errors.Is(err, fs.ErrNotExist) {
+		_, err := os.Stat(filepath.Join(gitDir, "gitdir"))
+		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
 			continue
 		}
 		gitDirs = append(gitDirs, gitDir)
@@ -213,9 +212,11 @@ func worktreeGitDirs(ctx context.Context, executor *gitcmd.Executor, repoPath st
 // "" if it is detached. It asks git, because how HEAD is stored varies: it can be
 // a file, a symbolic link or a reftable record. git worktree list does not do: it
 // omits the branch of a main worktree that has core.bare set.
-func headBranch(ctx context.Context, executor *gitcmd.Executor, repoPath, gitDir string) (string, error) {
-	args := []string{"--git-dir=" + gitDir, "symbolic-ref", "--quiet", "HEAD"}
-	result, err := executor.Run(ctx, repoPath, args...)
+func headBranch(ctx context.Context, executor *gitcmd.Executor, gitDir string) (string, error) {
+	// Run there, as the executor refuses some characters of a path in an argument.
+	// The work tree is not used, but the one that core.worktree names may be gone.
+	args := []string{"--git-dir=.", "--work-tree=.", "symbolic-ref", "--quiet", "HEAD"}
+	result, err := executor.Run(ctx, gitDir, args...)
 	if err != nil {
 		return "", err
 	}

@@ -5,6 +5,7 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -342,6 +343,42 @@ func TestInUseMatcher_ReadsHeadInAnyStorage(t *testing.T) {
 					isInUse("TOPIC"), isInUse("SIDE"), isInUse("other"))
 			}
 		})
+	}
+}
+
+func TestInUseMatcher_AcceptsAnyWorktreeEntry(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "R&D")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, dir, "init")
+	runGit(t, dir, "config", "user.name", "Test")
+	runGit(t, dir, "config", "user.email", "test@example.com")
+	runGit(t, dir, "commit", "--allow-empty", "-m", "one")
+	linked := filepath.Join(t.TempDir(), "linked")
+	runGit(t, dir, "worktree", "add", "-b", "topic", linked)
+	// As in a submodule whose main directory was removed.
+	runGit(t, dir, "config", "core.worktree", "../../gone")
+
+	// git follows a link here, and passes over what is not a worktree.
+	entries, moved := filepath.Join(dir, ".git", "worktrees"), filepath.Join(dir, ".git", "moved")
+	if err := errors.Join(
+		os.Rename(entries, moved),
+		os.MkdirAll(filepath.Join(entries, "empty"), 0o755),
+		os.WriteFile(filepath.Join(entries, ".DS_Store"), nil, 0o600),
+	); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(moved, "linked"), filepath.Join(entries, "linked")); err != nil {
+		t.Skipf("cannot create a symbolic link: %v", err)
+	}
+
+	isInUse, err := InUseMatcher(t.Context(), gitcmd.NewExecutor(), linked)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !isInUse("topic") || isInUse("other") {
+		t.Errorf("topic %v, other %v, want only topic in use", isInUse("topic"), isInUse("other"))
 	}
 }
 
