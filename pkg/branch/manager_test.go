@@ -60,8 +60,10 @@ func TestManager_ParseBranchLine(t *testing.T) {
 		line     string
 		wantName string
 		wantSHA  string
-		wantHead bool
-		wantErr  bool
+		// checked when set
+		wantUpstream string
+		wantHead     bool
+		wantErr      bool
 	}{
 		{
 			name:     "current branch",
@@ -86,6 +88,13 @@ func TestManager_ParseBranchLine(t *testing.T) {
 			wantSHA:  "ghi9012",
 			wantHead: false,
 			wantErr:  false,
+		},
+		{
+			name:         "branch of another worktree",
+			line:         "+ feature/z  abc1234 (/tmp/my trees/z) [origin/feature/z: ahead 1] Work (again) in progress",
+			wantName:     "feature/z",
+			wantSHA:      "abc1234",
+			wantUpstream: "origin/feature/z",
 		},
 		{
 			name:    "invalid line - too short",
@@ -114,6 +123,10 @@ func TestManager_ParseBranchLine(t *testing.T) {
 
 			if branch.Name != tt.wantName {
 				t.Errorf("Name = %q, want %q", branch.Name, tt.wantName)
+			}
+
+			if tt.wantUpstream != "" && branch.Upstream != tt.wantUpstream {
+				t.Errorf("Upstream = %q, want %q", branch.Upstream, tt.wantUpstream)
 			}
 
 			if branch.SHA != tt.wantSHA {

@@ -140,13 +140,16 @@ func (c *client) recordNonCanonicalRefusals(
 		}
 		if c.firstExistingRef(ctx, repoPath, "refs/heads/"+name) != "" &&
 			!containsBranch(toDelete, name, branchLocationLocal) {
+			before := len(result.RetireRefusals)
+			c.appendRetireRefusal(ctx, repoPath, result, branchLocationLocal,
+				name, "refs/heads/"+name, localTarget, canonical, remote)
 			if isInUse(name) {
-				result.RetireRefusals = append(result.RetireRefusals, RetireRefusalEntry{
-					Name: name, Location: branchLocationLocal, Reason: "checked out in another worktree",
-				})
-			} else {
-				c.appendRetireRefusal(ctx, repoPath, result, branchLocationLocal,
-					name, "refs/heads/"+name, localTarget, canonical, remote)
+				if len(result.RetireRefusals) == before {
+					result.RetireRefusals = append(result.RetireRefusals,
+						RetireRefusalEntry{Name: name, Location: branchLocationLocal})
+				}
+				last := &result.RetireRefusals[len(result.RetireRefusals)-1]
+				last.Reason = InUseRefusal(last.Reason)
 			}
 		}
 		if !deleteRemote {

@@ -5,7 +5,9 @@ package branch
 
 import (
 	"context"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/gizzahub/gzh-cli-gitforge/internal/testutil"
@@ -547,5 +549,25 @@ func TestCleanupService_NonCanonicalKeepsCanonicalInAnyCase(t *testing.T) {
 	}
 	if !slices.Equal(result.Skipped, []string{"main"}) {
 		t.Errorf("skipped %v, deleted %v, want main skipped", result.Skipped, result.Deleted)
+	}
+}
+
+// git branch marks a branch of another worktree with "+".
+func TestCleanupService_NonCanonicalExplainsTrunkOfLinkedWorktree(t *testing.T) {
+	dir := testutil.TempGitRepoWithCommit(t)
+	gitCommit(t, dir, "checkout", "-B", "trunk")
+	linked := filepath.Join(t.TempDir(), "linked")
+	gitCommit(t, dir, "worktree", "add", "-B", "master", linked)
+	opts := AnalyzeOptions{IncludeNonCanonical: true, CanonicalBranch: "trunk"}
+
+	report := analyzeNonCanonical(t, dir, opts)
+	if len(report.NonCanonical) != 0 || len(report.Refused) != 1 || report.Refused[0].Reason != repository.InUseReason {
+		t.Errorf("selected %v, refused %+v, want master refused for its worktree", namesOf(report.NonCanonical), report.Refused)
+	}
+
+	gitCommit(t, linked, "commit", "--allow-empty", "-m", "only on master")
+	report = analyzeNonCanonical(t, dir, opts)
+	if len(report.Refused) != 1 || !strings.Contains(report.Refused[0].Reason, repository.InUseReason+"; also holds commits") {
+		t.Errorf("refused %+v, want master refused for its worktree and its commit", report.Refused)
 	}
 }

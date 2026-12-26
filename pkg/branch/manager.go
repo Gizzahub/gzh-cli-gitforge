@@ -401,6 +401,7 @@ func (m *manager) parseBranchLine(line string) (*Branch, error) {
 	// Format: "* main  abc1234 [origin/main] Commit message"
 	// Format: "* main  abc1234 [origin/main: ahead 2, behind 3] Commit message"
 	// Format: "  feature/x abc1234 Commit message"
+	// Format: "+ feature/x abc1234 (/path/of/its/worktree) [origin/feature/x] Commit message"
 
 	branch := &Branch{}
 
@@ -408,6 +409,13 @@ func (m *manager) parseBranchLine(line string) (*Branch, error) {
 	if strings.HasPrefix(line, "*") {
 		branch.IsHead = true
 		line = strings.TrimPrefix(line, "*")
+	} else if rest, ok := strings.CutPrefix(line, "+ "); ok {
+		// Checked out in another worktree, whose path is not needed here.
+		line = rest
+		if before, after, ok := strings.Cut(line, " ("); ok {
+			_, after, _ = strings.Cut(after, ") ")
+			line = before + " " + after
+		}
 	}
 
 	line = strings.TrimSpace(line)

@@ -163,13 +163,30 @@ func (c *cleanupService) Analyze(ctx context.Context, repo *repository.Repositor
 
 	for _, branch := range branches {
 		if !branch.IsRemote && !branch.IsHead && isInUse(branch.Name) {
-			report.Protected = append(report.Protected, branch)
+			c.classifyInUseBranch(ctx, repo, branch, opts, report)
 			continue
 		}
 		c.classifyCleanupBranch(ctx, repo, branch, opts, isBase, gone, superseded, report)
 	}
 
 	return report, nil
+}
+
+// classifyInUseBranch files a branch that a worktree uses, which is never a
+// candidate. A trunk that --non-canonical asks about gets its reason instead of
+// the Protected label, as in classifyCleanupBranch.
+func (c *cleanupService) classifyInUseBranch(
+	ctx context.Context, repo *repository.Repository, branch *Branch, opts AnalyzeOptions, report *CleanupReport,
+) {
+	if opts.IncludeNonCanonical {
+		retirable, _, refusal := c.classifyNonCanonical(ctx, repo, branch, opts)
+		if retirable || refusal != "" {
+			report.Refused = append(report.Refused,
+				RetireRefusal{Branch: branch.Name, Reason: repository.InUseRefusal(refusal)})
+			return
+		}
+	}
+	report.Protected = append(report.Protected, branch)
 }
 
 func (c *cleanupService) classifyCleanupBranch(

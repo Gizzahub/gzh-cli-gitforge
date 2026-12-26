@@ -137,6 +137,17 @@ func BaseBranchMatcher(ctx context.Context, executor *gitcmd.Executor, repoPath,
 	}
 }
 
+// InUseReason says why a branch that InUseMatcher matches is not deleted.
+const InUseReason = "in use by a worktree (checked out, or being rebased or bisected)"
+
+// InUseRefusal adds InUseReason to the other reason for keeping a branch, if any.
+func InUseRefusal(other string) string {
+	if other == "" {
+		return InUseReason
+	}
+	return InUseReason + "; also " + other
+}
+
 // InUseMatcher returns a predicate for the names of the branches that this
 // worktree or a linked one has checked out, or is rebasing or bisecting. git
 // refuses to delete those, but on a filesystem that ignores case, checking out

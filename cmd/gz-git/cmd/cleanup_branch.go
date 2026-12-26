@@ -394,8 +394,13 @@ func confirmBulkCleanupBranch(ctx context.Context, client repository.Client, opt
 	if branchCount == 0 {
 		// With errors the caller prints the report instead: a repository that
 		// could not be examined is not one without branches to clean up.
-		if !machine && !quiet && preview.Summary[repository.StatusError] == 0 {
-			fmt.Println("\n✓ No branches to clean up")
+		if !machine && preview.Summary[repository.StatusError] == 0 {
+			for _, repo := range preview.Repositories {
+				printRetireRefusals(&repo)
+			}
+			if !quiet {
+				fmt.Println("\n✓ No branches to clean up")
+			}
 		}
 		return preview, false, nil
 	}

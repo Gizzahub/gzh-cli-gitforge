@@ -76,3 +76,29 @@ func TestCleanupWithOnlyFailedListingIsNotClean(t *testing.T) {
 		t.Errorf("a repository that could not be examined was reported as clean\n%s", out)
 	}
 }
+
+// With nothing to delete there is no report, but a declined trunk still needs
+// its reason, also with --quiet.
+func TestCleanupWithOnlyDeclinedTrunkSaysWhy(t *testing.T) {
+	parent := incompleteCleanupParent(t)
+	repo := filepath.Join(parent, "partial")
+	runGit(t, repo, "branch", "master")
+	runGit(t, repo, "commit", "--allow-empty", "-m", "two")
+	runGit(t, repo, "branch", "-f", "master")
+	runGit(t, repo, "reset", "--hard", "HEAD~1")
+	writeFile(t, repo, ".gz-git.yaml", "branch:\n  integrationBranch: trunk\n")
+	prev := cleanupBranchNonCanon
+	t.Cleanup(func() { cleanupBranchNonCanon = prev })
+	cleanupBranchMerged, cleanupBranchNonCanon = false, true
+
+	for _, quiet = range []bool{false, true} {
+		var err error
+		out, errOut := captureOutErr(t, func() { err = runBulkCleanupBranch(t.Context(), parent, nil) })
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(errOut, "master") || !strings.Contains(errOut, "holds commits") {
+			t.Errorf("quiet %v: the declined trunk is not explained\n%s%s", quiet, out, errOut)
+		}
+	}
+}

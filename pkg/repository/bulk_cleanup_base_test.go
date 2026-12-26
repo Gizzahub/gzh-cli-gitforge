@@ -379,8 +379,20 @@ func TestBulkCleanup_NonCanonicalKeepsTrunkOfLinkedWorktree(t *testing.T) {
 	if len(got.DeletedBranches) != 0 || len(got.FailedBranches) != 0 {
 		t.Errorf("deleted %v, failed %+v, want nothing", got.DeletedBranches, got.FailedBranches)
 	}
-	if len(got.RetireRefusals) != 1 || !strings.Contains(got.RetireRefusals[0].Reason, "worktree") {
+	if len(got.RetireRefusals) != 1 || got.RetireRefusals[0].Reason != InUseReason {
 		t.Errorf("refusals = %+v, want master refused for its worktree", got.RetireRefusals)
+	}
+
+	runGit(t, dir, "checkout", "--detach")
+	runGit(t, dir, "commit", "--allow-empty", "-m", "only on master")
+	runGit(t, dir, "update-ref", "refs/heads/master", "HEAD")
+	runGit(t, dir, "checkout", "trunk")
+	got = cleanupWith(t, BulkCleanupOptions{
+		Directory: dir, IncludeNonCanonical: true,
+		CanonicalResolver: func(context.Context, string) (string, []string, error) { return "trunk", nil, nil },
+	})
+	if len(got.RetireRefusals) != 1 || !strings.Contains(got.RetireRefusals[0].Reason, InUseReason+"; also holds commits") {
+		t.Errorf("refusals = %+v, want master refused for its worktree and its commit", got.RetireRefusals)
 	}
 }
 
