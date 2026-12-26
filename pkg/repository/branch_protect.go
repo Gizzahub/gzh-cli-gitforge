@@ -114,6 +114,15 @@ func BaseBranchMatcher(ctx context.Context, executor *gitcmd.Executor, repoPath,
 	typed := strings.TrimPrefix(base, "refs/")
 	add("refs/heads/" + strings.TrimPrefix(typed, "heads/"))
 
+	// So is x typed as origin/x. Once the prune has dropped that ref, the same
+	// spelling can still resolve to something else: a local branch origin/x, or a
+	// commit when x looks like git describe output.
+	for _, remote := range remotes {
+		if name, ok := cutPrefixFold(strings.TrimPrefix(typed, "remotes/"), remote+"/"); ok {
+			names = append(names, name)
+		}
+	}
+
 	// git gives no name for a base that is both a tag and a branch; the full
 	// spellings still do.
 	for _, spelling := range []string{base, "refs/heads/" + base, "refs/remotes/" + base} {

@@ -23,13 +23,15 @@ func TestBaseBranchMatcher(t *testing.T) {
 		"refs/heads/topic/a", "refs/heads/both", "refs/tags/both", "refs/tags/v1",
 		"refs/remotes/origin/topic/a", "refs/remotes/team/up/topic/a",
 		"refs/remotes/old/up/topic/a", // a remote that is no longer configured
+		"refs/heads/origin/pruned",    // a local branch, not origin's
 	} {
 		runGit(t, dir, "update-ref", ref, "HEAD")
 	}
 	runGit(t, dir, "symbolic-ref", "refs/heads/alias", "refs/heads/topic/a")
 	runGit(t, dir, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/topic/a")
 
-	branches := []string{"main", "topic/a", "a", "both", "alias", "v1", "HEAD"}
+	described := "v1-1-g" + gitOut(t, dir, "rev-parse", "HEAD")
+	branches := []string{"main", "topic/a", "a", "both", "alias", "v1", "HEAD", "pruned", described}
 	tests := []struct {
 		base string
 		want []string
@@ -42,6 +44,8 @@ func TestBaseBranchMatcher(t *testing.T) {
 		{"origin", []string{"topic/a"}},
 		{"team/up/topic/a", []string{"topic/a"}},
 		{"old/up/topic/a", []string{"topic/a", "a"}},
+		{"origin/pruned", []string{"pruned"}},
+		{"origin/" + described, []string{described}},
 		{"alias", []string{"topic/a", "alias"}},
 		{"TOPIC/A", []string{"topic/a"}},
 		{"both", []string{"both"}},
@@ -204,6 +208,19 @@ func TestBulkCleanup_NonCanonicalWithUnresolvedBase(t *testing.T) {
 		})
 		if got.Error != nil || !slices.Equal(got.DeletedBranches, tt.want) || len(got.FailedBranches) != 0 {
 			t.Errorf("HEAD %s: deleted %v, failed %+v, error %v, want %v deleted", tt.head, got.DeletedBranches, got.FailedBranches, got.Error, tt.want)
+		}
+	}
+}
+
+// The pruned origin/integ still resolves, but to a local branch of that name.
+func TestBulkCleanup_KeepsPrunedBaseThatResolvesToALocalBranch(t *testing.T) {
+	dir, remote := integFixture(t)
+	runGit(t, dir, "branch", "origin/integ", "main")
+	runGit(t, remote, "update-ref", "-d", "refs/heads/integ")
+	for range 2 {
+		got := cleanupWith(t, BulkCleanupOptions{Directory: dir, IncludeGone: true, BaseBranch: "origin/integ"})
+		if len(got.DeletedBranches) != 0 || got.ProtectedCount != 1 || got.Error != nil {
+			t.Errorf("deleted %v, protected %d, error %v, want integ protected", got.DeletedBranches, got.ProtectedCount, got.Error)
 		}
 	}
 }
