@@ -156,13 +156,13 @@ func (c *cleanupService) Analyze(ctx context.Context, repo *repository.Repositor
 		}
 	}
 
-	isCheckedOut, err := repository.CheckedOutMatcher(ctx, c.executor, repo.Path)
+	isInUse, err := repository.InUseMatcher(ctx, c.executor, repo.Path)
 	if err != nil {
 		return nil, err
 	}
 
 	for _, branch := range branches {
-		if !branch.IsRemote && !branch.IsHead && isCheckedOut(branch.Name) {
+		if !branch.IsRemote && !branch.IsHead && isInUse(branch.Name) {
 			report.Protected = append(report.Protected, branch)
 			continue
 		}

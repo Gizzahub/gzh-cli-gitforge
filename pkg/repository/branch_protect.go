@@ -5,7 +5,11 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -133,24 +137,109 @@ func BaseBranchMatcher(ctx context.Context, executor *gitcmd.Executor, repoPath,
 	}
 }
 
-// CheckedOutMatcher returns a predicate for the names of the branches that this
-// worktree or a linked one has checked out. git refuses to delete those, but on a
-// filesystem that ignores case, checking out TOPIC puts HEAD on the branch topic
-// and records it as TOPIC, which git does not recognize. So this ignores case.
-func CheckedOutMatcher(ctx context.Context, executor *gitcmd.Executor, repoPath string) (func(name string) bool, error) {
-	lines, err := executor.RunLines(ctx, repoPath, "worktree", "list", "--porcelain")
+// InUseMatcher returns a predicate for the names of the branches that this
+// worktree or a linked one has checked out, or is rebasing or bisecting. git
+// refuses to delete those, but on a filesystem that ignores case, checking out
+// TOPIC puts HEAD on the branch topic and records it as TOPIC, which git does not
+// recognize. So this ignores case.
+func InUseMatcher(ctx context.Context, executor *gitcmd.Executor, repoPath string) (func(name string) bool, error) {
+	gitDirs, err := worktreeGitDirs(ctx, executor, repoPath)
 	if err != nil {
-		return nil, fmt.Errorf("failed to list the checked-out branches: %w", err)
+		return nil, fmt.Errorf("failed to find the worktrees: %w", err)
 	}
-	// The list gives no branch for a worktree with core.bare set.
-	current, err := executor.RunOutput(ctx, repoPath, "branch", "--show-current")
-	if err != nil {
-		return nil, fmt.Errorf("failed to read the current branch: %w", err)
+	var names []string
+	for _, gitDir := range gitDirs {
+		head, err := headBranch(ctx, executor, repoPath, gitDir)
+		if err != nil {
+			return nil, fmt.Errorf("failed to read the branch of a worktree: %w", err)
+		}
+		recorded, err := operationBranches(gitDir)
+		if err != nil {
+			return nil, fmt.Errorf("failed to read the branches in use: %w", err)
+		}
+		names = append(append(names, head), recorded...)
 	}
-	lines = append(lines, "branch refs/heads/"+strings.TrimSpace(current))
+
 	return func(name string) bool {
-		return slices.ContainsFunc(lines, func(line string) bool { return strings.EqualFold(line, "branch refs/heads/"+name) })
+		return slices.ContainsFunc(names, func(n string) bool { return strings.EqualFold(n, name) })
 	}, nil
+}
+
+// worktreeGitDirs returns the git directory of every worktree of the repository.
+func worktreeGitDirs(ctx context.Context, executor *gitcmd.Executor, repoPath string) ([]string, error) {
+	// Not --path-format=absolute: before Git 2.31 it is echoed, without an error.
+	common, err := executor.RunOutput(ctx, repoPath, "rev-parse", "--git-common-dir")
+	if err != nil {
+		return nil, err
+	}
+	if !filepath.IsAbs(common) {
+		common = filepath.Join(repoPath, common)
+	}
+	if common, err = filepath.Abs(common); err != nil {
+		return nil, err
+	}
+
+	gitDirs := []string{common}
+	entries, err := os.ReadDir(filepath.Join(common, "worktrees"))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		gitDir := filepath.Join(common, "worktrees", entry.Name())
+		// Without this file, git does not take the directory for a worktree.
+		if _, err := os.Stat(filepath.Join(gitDir, "gitdir")); errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		gitDirs = append(gitDirs, gitDir)
+	}
+	return gitDirs, nil
+}
+
+// headBranch returns the branch that HEAD of the given git directory is on, or
+// "" if it is detached. It asks git, because how HEAD is stored varies: it can be
+// a file, a symbolic link or a reftable record. git worktree list does not do: it
+// omits the branch of a main worktree that has core.bare set.
+func headBranch(ctx context.Context, executor *gitcmd.Executor, repoPath, gitDir string) (string, error) {
+	args := []string{"--git-dir=" + gitDir, "symbolic-ref", "--quiet", "HEAD"}
+	result, err := executor.Run(ctx, repoPath, args...)
+	if err != nil {
+		return "", err
+	}
+	switch result.ExitCode {
+	case 0:
+		return strings.TrimPrefix(strings.TrimSpace(result.Stdout), "refs/heads/"), nil
+	case 1:
+		return "", nil
+	default:
+		return "", &gitcmd.GitError{
+			Command: "git " + strings.Join(args, " "), ExitCode: result.ExitCode, Stderr: result.Stderr,
+		}
+	}
+}
+
+// operationBranches returns the branches that a rebase or bisect in the worktree
+// with the given git directory will come back to. git only has files for these.
+// The result can include commit IDs, which the files hold besides branches.
+func operationBranches(gitDir string) ([]string, error) {
+	var names []string
+	for _, file := range []string{
+		"rebase-merge/head-name", "rebase-merge/update-refs", "rebase-apply/head-name", "BISECT_START",
+	} {
+		data, err := os.ReadFile(filepath.Join(gitDir, file)) // #nosec G304 -- a fixed name in the git directory.
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		for line := range strings.Lines(string(data)) {
+			names = append(names, strings.TrimPrefix(strings.TrimSpace(line), "refs/heads/"))
+		}
+	}
+	return names, nil
 }
 
 // cutPrefixFold is strings.CutPrefix for an ASCII prefix in any case.

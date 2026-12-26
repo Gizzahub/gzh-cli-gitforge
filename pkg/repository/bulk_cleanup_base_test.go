@@ -5,6 +5,8 @@ package repository
 
 import (
 	"context"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -267,6 +269,101 @@ func TestBulkCleanup_KeepsBranchOfLinkedWorktreeInAnyCase(t *testing.T) {
 	got := cleanupStale(t, BulkCleanupOptions{Directory: dir, BaseBranch: "main"})
 	if !slices.Equal(got.DeletedBranches, []string{"integ"}) || len(got.FailedBranches) != 0 {
 		t.Errorf("deleted %v, failed %+v, want only integ deleted", got.DeletedBranches, got.FailedBranches)
+	}
+}
+
+// Each file is one place where git records a branch in use. The names differ in
+// case, so git itself would delete the branch.
+func TestInUseMatcher_ReadsWorktreeState(t *testing.T) {
+	id := strings.Repeat("a", 40)
+	for file, content := range map[string]string{
+		"HEAD":                     "ref: refs/heads/TOPIC\n",
+		"rebase-merge/head-name":   "refs/heads/TOPIC\n",
+		"rebase-merge/update-refs": "refs/heads/TOPIC\n" + id + "\n" + id + "\n",
+		"rebase-apply/head-name":   "refs/heads/TOPIC\n",
+		"BISECT_START":             "TOPIC\n",
+	} {
+		for _, gitDir := range []string{".git", ".git/worktrees/linked"} {
+			dir := testutil.TempGitRepoWithCommit(t)
+			linked := filepath.Join(t.TempDir(), "linked")
+			runGit(t, dir, "worktree", "add", "--detach", linked)
+			// The list then names no branch for the main worktree.
+			runGit(t, dir, "config", "core.bare", "true")
+			path := filepath.Join(dir, gitDir, file)
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			isInUse, err := InUseMatcher(t.Context(), gitcmd.NewExecutor(), linked)
+			if err != nil {
+				t.Fatalf("%s/%s: %v", gitDir, file, err)
+			}
+			if !isInUse("topic") || isInUse("other") {
+				t.Errorf("%s/%s: topic %v, other %v, want only topic in use", gitDir, file, isInUse("topic"), isInUse("other"))
+			}
+		}
+	}
+}
+
+// HEAD is a file, a reftable record or, with core.preferSymlinkRefs, a symbolic
+// link, which dangles once the branches are packed.
+func TestInUseMatcher_ReadsHeadInAnyStorage(t *testing.T) {
+	for _, storage := range []string{"files", "reftable", "symlink"} {
+		t.Run(storage, func(t *testing.T) {
+			dir := t.TempDir()
+			format := storage
+			if storage == "symlink" {
+				format = "files"
+			}
+			if err := exec.CommandContext(t.Context(), "git", "init", "--ref-format="+format, dir).Run(); err != nil {
+				t.Skipf("this git cannot create the repository: %v", err)
+			}
+			runGit(t, dir, "config", "user.name", "Test")
+			runGit(t, dir, "config", "user.email", "test@example.com")
+			if storage == "symlink" {
+				runGit(t, dir, "config", "core.preferSymlinkRefs", "true")
+			}
+			runGit(t, dir, "commit", "--allow-empty", "-m", "one")
+			runGit(t, dir, "branch", "other")
+			runGit(t, dir, "checkout", "-b", "topic")
+			linked := filepath.Join(t.TempDir(), "linked")
+			runGit(t, dir, "worktree", "add", "-b", "side", linked)
+			runGit(t, dir, "pack-refs", "--all")
+			runGit(t, dir, "config", "core.bare", "true")
+
+			isInUse, err := InUseMatcher(t.Context(), gitcmd.NewExecutor(), linked)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !isInUse("TOPIC") || !isInUse("SIDE") || isInUse("other") {
+				t.Errorf("topic %v, side %v, other %v, want only topic and side in use",
+					isInUse("TOPIC"), isInUse("SIDE"), isInUse("other"))
+			}
+		})
+	}
+}
+
+func TestInUseMatcher_FailsOnUnreadableHead(t *testing.T) {
+	dir := testutil.TempGitRepoWithCommit(t)
+	linked := filepath.Join(t.TempDir(), "linked")
+	runGit(t, dir, "worktree", "add", "--detach", linked)
+	if err := os.Remove(filepath.Join(dir, ".git", "worktrees", "linked", "HEAD")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := InUseMatcher(t.Context(), gitcmd.NewExecutor(), dir); err == nil {
+		t.Error("no error, want one: the branch of the worktree is unknown")
+	}
+}
+
+func TestInUseMatcher_FailsOnUnreadableState(t *testing.T) {
+	dir := testutil.TempGitRepoWithCommit(t)
+	if err := os.Mkdir(filepath.Join(dir, ".git", "BISECT_START"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := InUseMatcher(t.Context(), gitcmd.NewExecutor(), dir); err == nil {
+		t.Error("no error, want one: the branch in use is unknown")
 	}
 }
 
