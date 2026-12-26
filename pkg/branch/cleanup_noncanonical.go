@@ -27,7 +27,7 @@ func (c *cleanupService) authorizeRetire(ctx context.Context, repo *repository.R
 		return false
 	}
 
-	if branch.Name == canonical || !repository.IsRetirableTrunkName(branch.Name) {
+	if strings.EqualFold(branch.Name, canonical) || !repository.IsRetirableTrunkName(branch.Name) {
 		return false
 	}
 
@@ -85,7 +85,8 @@ func (c *cleanupService) classifyNonCanonical(
 		return false, "", ""
 	}
 
-	if branch.Name == canonical {
+	// Main and main are one branch where the filesystem ignores case.
+	if strings.EqualFold(branch.Name, canonical) {
 		return false, "", ""
 	}
 

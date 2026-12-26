@@ -156,16 +156,14 @@ func (c *cleanupService) Analyze(ctx context.Context, repo *repository.Repositor
 		}
 	}
 
-	head, err := c.run(ctx, repo.Path, "branch", "--show-current")
+	isCheckedOut, err := repository.CheckedOutMatcher(ctx, c.executor, repo.Path)
 	if err != nil {
-		return nil, fmt.Errorf("failed to read the current branch: %w", err)
+		return nil, err
 	}
-	current := strings.TrimSpace(head.Stdout)
 
 	for _, branch := range branches {
-		// On a filesystem that ignores case, checking out TOPIC puts HEAD on the
-		// branch topic but records it as TOPIC, and git does not mark topic then.
-		if !branch.IsRemote && strings.EqualFold(branch.Name, current) {
+		if !branch.IsRemote && !branch.IsHead && isCheckedOut(branch.Name) {
+			report.Protected = append(report.Protected, branch)
 			continue
 		}
 		c.classifyCleanupBranch(ctx, repo, branch, opts, isBase, gone, superseded, report)

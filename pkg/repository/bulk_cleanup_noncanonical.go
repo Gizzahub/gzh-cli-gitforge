@@ -31,6 +31,7 @@ import (
 func (c *client) appendNonCanonical(
 	ctx context.Context,
 	repoPath, remote, currentBranch string,
+	isCheckedOut func(name string) bool,
 	opts BulkCleanupOptions,
 	result *RepositoryCleanupResult,
 	toDelete []branchInfo,
@@ -44,7 +45,8 @@ func (c *client) appendNonCanonical(
 	}
 
 	eligible := func(name string) bool {
-		if name == canonical || strings.EqualFold(name, currentBranch) { // case: see isProtectedBranch
+		// Main and main are one branch where the filesystem ignores case.
+		if strings.EqualFold(name, canonical) || strings.EqualFold(name, currentBranch) {
 			return false
 		}
 		// Only a trunk name earns the bypass past the built-in protected list.
@@ -94,7 +96,8 @@ func (c *client) appendNonCanonical(
 			cachedBasis = canonical
 		}
 		toDelete = c.appendNonCanonicalLocals(
-			ctx, repoPath, localTarget, cachedBasis, eligible, result, toDelete,
+			ctx, repoPath, localTarget, cachedBasis,
+			func(name string) bool { return eligible(name) && !isCheckedOut(name) }, result, toDelete,
 		)
 	}
 
@@ -109,7 +112,7 @@ func (c *client) appendNonCanonical(
 	// here, which ones were looked at and turned down. It runs last so it can
 	// see the final candidate list and skip anything already on it.
 	c.recordNonCanonicalRefusals(ctx, repoPath, remote, canonical,
-		localTarget, remoteTarget, opts.DeleteRemote, eligible, result, toDelete)
+		localTarget, remoteTarget, opts.DeleteRemote, eligible, isCheckedOut, result, toDelete)
 
 	return toDelete
 }
@@ -127,7 +130,7 @@ func (c *client) recordNonCanonicalRefusals(
 	ctx context.Context,
 	repoPath, remote, canonical, localTarget, remoteTarget string,
 	deleteRemote bool,
-	eligible func(string) bool,
+	eligible, isCheckedOut func(string) bool,
 	result *RepositoryCleanupResult,
 	toDelete []branchInfo,
 ) {
@@ -137,8 +140,14 @@ func (c *client) recordNonCanonicalRefusals(
 		}
 		if c.firstExistingRef(ctx, repoPath, "refs/heads/"+name) != "" &&
 			!containsBranch(toDelete, name, branchLocationLocal) {
-			c.appendRetireRefusal(ctx, repoPath, result, branchLocationLocal,
-				name, "refs/heads/"+name, localTarget, canonical, remote)
+			if isCheckedOut(name) {
+				result.RetireRefusals = append(result.RetireRefusals, RetireRefusalEntry{
+					Name: name, Location: branchLocationLocal, Reason: "checked out in another worktree",
+				})
+			} else {
+				c.appendRetireRefusal(ctx, repoPath, result, branchLocationLocal,
+					name, "refs/heads/"+name, localTarget, canonical, remote)
+			}
 		}
 		if !deleteRemote {
 			continue

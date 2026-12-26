@@ -525,3 +525,27 @@ func TestCleanupReport_NonCanonicalCountedInAggregates(t *testing.T) {
 		t.Errorf("CountBranches() = %d for an empty report, want 0", empty.CountBranches())
 	}
 }
+
+// A declaration of Main means main where the filesystem ignores case, and
+// neither Analyze nor Execute may take that for a duplicate.
+func TestCleanupService_NonCanonicalKeepsCanonicalInAnyCase(t *testing.T) {
+	dir := testutil.TempGitRepoWithCommit(t)
+	gitCommit(t, dir, "branch", "-M", "main")
+	gitCommit(t, dir, "update-ref", "refs/remotes/origin/Main", "HEAD")
+	gitCommit(t, dir, "checkout", "-b", "work")
+
+	report := analyzeNonCanonical(t, dir, AnalyzeOptions{IncludeNonCanonical: true, CanonicalBranch: "Main"})
+	if len(report.NonCanonical) != 0 {
+		t.Errorf("NonCanonical = %v, want none", namesOf(report.NonCanonical))
+	}
+
+	byHand := &CleanupReport{NonCanonical: []*Branch{{Name: "main", Ref: "refs/heads/main"}}}
+	result, err := NewCleanupService().Execute(context.Background(), &repository.Repository{Path: dir}, byHand,
+		ExecuteOptions{Force: true, Confirm: true, CanonicalBranch: "Main"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(result.Skipped, []string{"main"}) {
+		t.Errorf("skipped %v, deleted %v, want main skipped", result.Skipped, result.Deleted)
+	}
+}

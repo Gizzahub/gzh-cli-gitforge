@@ -99,6 +99,29 @@ func TestCleanupService_AnalyzeKeepsCurrentBranchInAnyCase(t *testing.T) {
 	gitCommit(t, dir, "branch", "other")
 	gitCommit(t, dir, "symbolic-ref", "HEAD", "refs/heads/TOPIC")
 
+	// With core.bare set, git worktree list does not name the branch.
+	for _, bare := range []string{"false", "true"} {
+		gitCommit(t, dir, "config", "core.bare", bare)
+		report, err := NewCleanupService().Analyze(context.Background(), &repository.Repository{Path: dir},
+			AnalyzeOptions{BaseBranch: "main", IncludeMerged: true, IncludeStale: true, StaleThreshold: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := namesOf(append(report.Merged, report.Stale...)); !slices.Equal(got, []string{"other"}) {
+			t.Errorf("core.bare %s: selected %v, want only other", bare, got)
+		}
+	}
+}
+
+func TestCleanupService_AnalyzeKeepsBranchOfLinkedWorktreeInAnyCase(t *testing.T) {
+	dir := testutil.TempGitRepoWithCommit(t)
+	gitCommit(t, dir, "checkout", "-B", "main")
+	gitCommit(t, dir, "branch", "topic")
+	gitCommit(t, dir, "branch", "other")
+	linked := filepath.Join(t.TempDir(), "linked")
+	gitCommit(t, dir, "worktree", "add", "--detach", linked)
+	gitCommit(t, linked, "symbolic-ref", "HEAD", "refs/heads/TOPIC")
+
 	report, err := NewCleanupService().Analyze(context.Background(), &repository.Repository{Path: dir},
 		AnalyzeOptions{BaseBranch: "main", IncludeMerged: true, IncludeStale: true, StaleThreshold: 1})
 	if err != nil {
@@ -106,6 +129,9 @@ func TestCleanupService_AnalyzeKeepsCurrentBranchInAnyCase(t *testing.T) {
 	}
 	if got := namesOf(append(report.Merged, report.Stale...)); !slices.Equal(got, []string{"other"}) {
 		t.Errorf("selected %v, want only other", got)
+	}
+	if got := namesOf(report.Protected); !slices.Contains(got, "topic") {
+		t.Errorf("protected = %v, want topic", got)
 	}
 }
 

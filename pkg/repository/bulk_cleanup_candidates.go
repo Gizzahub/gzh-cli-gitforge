@@ -52,13 +52,20 @@ func (c *client) collectCleanupCandidates(
 		return isBase(name) || c.isProtectedBranch(name, currentBranch, opts.ProtectPatterns)
 	}
 
+	isCheckedOut, err := CheckedOutMatcher(ctx, c.executor, repoPath)
+	if err != nil {
+		result.Error = errors.Join(result.Error, err)
+		isCheckedOut = func(string) bool { return true } // no local branch is safe to delete
+	}
+	isKeptLocal := func(name string) bool { return isKept(name) || isCheckedOut(name) }
+
 	if opts.IncludeMerged {
 		merged, err := c.getMergedBranches(ctx, repoPath, baseBranch)
 		if err != nil {
 			result.addListError("merged branches", err)
 		} else {
 			for _, b := range merged {
-				if isKept(b) {
+				if isKeptLocal(b) {
 					result.ProtectedCount++
 					continue
 				}
@@ -77,7 +84,7 @@ func (c *client) collectCleanupCandidates(
 			result.addListError("stale branches", err)
 		} else {
 			for _, b := range stale {
-				if isKept(b) {
+				if isKeptLocal(b) {
 					if !containsBranch(toDelete, b, branchLocationLocal) {
 						result.ProtectedCount++
 					}
@@ -101,7 +108,7 @@ func (c *client) collectCleanupCandidates(
 			result.addListError("gone branches", err)
 		} else {
 			for _, b := range gone {
-				if isKept(b) {
+				if isKeptLocal(b) {
 					if !containsBranch(toDelete, b, branchLocationLocal) {
 						result.ProtectedCount++
 					}
@@ -120,7 +127,7 @@ func (c *client) collectCleanupCandidates(
 	}
 
 	if opts.IncludeNonCanonical {
-		toDelete = c.appendNonCanonical(ctx, repoPath, remote, currentBranch, opts, result, toDelete)
+		toDelete = c.appendNonCanonical(ctx, repoPath, remote, currentBranch, isCheckedOut, opts, result, toDelete)
 	}
 
 	if opts.DeleteRemote && opts.IncludeMerged {

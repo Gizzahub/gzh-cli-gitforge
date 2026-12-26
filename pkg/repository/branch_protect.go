@@ -82,31 +82,20 @@ func RequireUnmoved(ctx context.Context, executor *gitcmd.Executor, repoPath, na
 // typed as X for the branch x; elsewhere this keeps one branch too many at worst.
 func BaseBranchMatcher(ctx context.Context, executor *gitcmd.Executor, repoPath, base string) func(name string) bool {
 	base = strings.TrimSpace(base)
-	remotes, _ := executor.RunLines(ctx, repoPath, "remote") //nolint:errcheck // without remotes add keeps every candidate name
+	remotes, _ := executor.RunLines(ctx, repoPath, "remote") //nolint:errcheck // without remotes only a base typed as a pruned ref goes unnoticed
 
 	var names []string
 	add := func(ref string) {
 		if name, ok := cutPrefixFold(ref, "refs/heads/"); ok {
 			names = append(names, name)
 		}
+		// A remote name may contain a slash, and the remote may be gone from the
+		// config, so nothing tells where it ends. Keep every name it leaves.
 		rest, ok := cutPrefixFold(ref, "refs/remotes/")
-		if !ok {
-			return
-		}
-		// A remote name may contain a slash, so the first one does not end it.
-		known := false
-		for _, remote := range remotes {
-			if name, ok := cutPrefixFold(rest, remote+"/"); ok {
-				names = append(names, name)
-				known = true
+		for ok {
+			if _, rest, ok = strings.Cut(rest, "/"); ok {
+				names = append(names, rest)
 			}
-		}
-		// Nothing tells where the name of a removed remote ends, so keep them all.
-		for !known {
-			if _, rest, ok = strings.Cut(rest, "/"); !ok {
-				return
-			}
-			names = append(names, rest)
 		}
 	}
 
@@ -114,12 +103,19 @@ func BaseBranchMatcher(ctx context.Context, executor *gitcmd.Executor, repoPath,
 	typed := strings.TrimPrefix(base, "refs/")
 	add("refs/heads/" + strings.TrimPrefix(typed, "heads/"))
 
-	// So is x typed as origin/x. Once the prune has dropped that ref, the same
-	// spelling can still resolve to something else: a local branch origin/x, or a
-	// commit when x looks like git describe output.
+	// So is x typed as origin/x, or as origin when that is its default branch.
+	// Once the prune has dropped that ref, the same spelling can still resolve to
+	// something else: a local branch origin/x or origin, or a commit when x looks
+	// like git describe output.
+	typed = strings.TrimPrefix(typed, "remotes/")
 	for _, remote := range remotes {
-		if name, ok := cutPrefixFold(strings.TrimPrefix(typed, "remotes/"), remote+"/"); ok {
-			names = append(names, name)
+		if _, ok := cutPrefixFold(typed, remote+"/"); ok {
+			add("refs/remotes/" + typed)
+		}
+		if strings.EqualFold(strings.TrimSuffix(typed, "/HEAD"), remote) {
+			if ref, err := executor.RunOutput(ctx, repoPath, "symbolic-ref", "--quiet", "refs/remotes/"+remote+"/HEAD"); err == nil {
+				add(ref)
+			}
 		}
 	}
 
@@ -135,6 +131,26 @@ func BaseBranchMatcher(ctx context.Context, executor *gitcmd.Executor, repoPath,
 	return func(name string) bool {
 		return slices.ContainsFunc(names, func(n string) bool { return strings.EqualFold(n, name) })
 	}
+}
+
+// CheckedOutMatcher returns a predicate for the names of the branches that this
+// worktree or a linked one has checked out. git refuses to delete those, but on a
+// filesystem that ignores case, checking out TOPIC puts HEAD on the branch topic
+// and records it as TOPIC, which git does not recognize. So this ignores case.
+func CheckedOutMatcher(ctx context.Context, executor *gitcmd.Executor, repoPath string) (func(name string) bool, error) {
+	lines, err := executor.RunLines(ctx, repoPath, "worktree", "list", "--porcelain")
+	if err != nil {
+		return nil, fmt.Errorf("failed to list the checked-out branches: %w", err)
+	}
+	// The list gives no branch for a worktree with core.bare set.
+	current, err := executor.RunOutput(ctx, repoPath, "branch", "--show-current")
+	if err != nil {
+		return nil, fmt.Errorf("failed to read the current branch: %w", err)
+	}
+	lines = append(lines, "branch refs/heads/"+strings.TrimSpace(current))
+	return func(name string) bool {
+		return slices.ContainsFunc(lines, func(line string) bool { return strings.EqualFold(line, "branch refs/heads/"+name) })
+	}, nil
 }
 
 // cutPrefixFold is strings.CutPrefix for an ASCII prefix in any case.

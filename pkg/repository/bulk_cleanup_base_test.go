@@ -39,10 +39,11 @@ func TestBaseBranchMatcher(t *testing.T) {
 		{"topic/a", []string{"topic/a"}},
 		{"heads/topic/a", []string{"topic/a"}},
 		{"refs/heads/topic/a", []string{"topic/a"}},
-		{"origin/topic/a", []string{"topic/a"}},
-		{"refs/remotes/origin/topic/a", []string{"topic/a"}},
-		{"origin", []string{"topic/a"}},
-		{"team/up/topic/a", []string{"topic/a"}},
+		// Where a remote name ends is unknown, so a goes with topic/a.
+		{"origin/topic/a", []string{"topic/a", "a"}},
+		{"refs/remotes/origin/topic/a", []string{"topic/a", "a"}},
+		{"origin", []string{"topic/a", "a"}},
+		{"team/up/topic/a", []string{"topic/a", "a"}},
 		{"old/up/topic/a", []string{"topic/a", "a"}},
 		{"origin/pruned", []string{"pruned"}},
 		{"origin/" + described, []string{described}},
@@ -222,6 +223,82 @@ func TestBulkCleanup_KeepsPrunedBaseThatResolvesToALocalBranch(t *testing.T) {
 		if len(got.DeletedBranches) != 0 || got.ProtectedCount != 1 || got.Error != nil {
 			t.Errorf("deleted %v, protected %d, error %v, want integ protected", got.DeletedBranches, got.ProtectedCount, got.Error)
 		}
+	}
+}
+
+// The remote team/up is gone from the config, and team is another remote.
+func TestBulkCleanup_KeepsBaseOfRemovedRemoteInsideAnother(t *testing.T) {
+	dir, _ := integFixture(t)
+	runGit(t, dir, "remote", "add", "team", "unused")
+	runGit(t, dir, "update-ref", "refs/remotes/team/up/integ", "integ")
+	got := cleanupStale(t, BulkCleanupOptions{Directory: dir, BaseBranch: "team/up/integ"})
+	if !slices.Equal(got.DeletedBranches, []string{"topic"}) || got.Error != nil {
+		t.Errorf("deleted %v, error %v, want only topic deleted", got.DeletedBranches, got.Error)
+	}
+}
+
+// The default branch of origin is pruned, and origin is a local branch too.
+func TestBulkCleanup_KeepsPrunedDefaultBranchOfRemote(t *testing.T) {
+	for _, base := range []string{"origin", "ORIGIN", "refs/remotes/origin/HEAD"} {
+		dir, remote := integFixture(t)
+		runGit(t, dir, "branch", "origin", "main")
+		runGit(t, dir, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/integ")
+		runGit(t, remote, "update-ref", "-d", "refs/heads/integ")
+		for range 2 {
+			got := cleanupWith(t, BulkCleanupOptions{Directory: dir, IncludeGone: true, BaseBranch: base})
+			if len(got.DeletedBranches) != 0 {
+				t.Errorf("base %s: deleted %v, want nothing", base, got.DeletedBranches)
+			}
+		}
+	}
+}
+
+// linkedWorktree adds a worktree whose HEAD names the branch as given.
+func linkedWorktree(t *testing.T, dir, name string) {
+	t.Helper()
+	linked := filepath.Join(t.TempDir(), "linked")
+	runGit(t, dir, "worktree", "add", "--detach", linked)
+	runGit(t, linked, "symbolic-ref", "HEAD", "refs/heads/"+name)
+}
+
+func TestBulkCleanup_KeepsBranchOfLinkedWorktreeInAnyCase(t *testing.T) {
+	dir, _ := integFixture(t)
+	linkedWorktree(t, dir, "TOPIC")
+	got := cleanupStale(t, BulkCleanupOptions{Directory: dir, BaseBranch: "main"})
+	if !slices.Equal(got.DeletedBranches, []string{"integ"}) || len(got.FailedBranches) != 0 {
+		t.Errorf("deleted %v, failed %+v, want only integ deleted", got.DeletedBranches, got.FailedBranches)
+	}
+}
+
+func TestBulkCleanup_NonCanonicalKeepsTrunkOfLinkedWorktree(t *testing.T) {
+	dir := testutil.TempGitRepoWithCommit(t)
+	runGit(t, dir, "branch", "-M", "trunk")
+	runGit(t, dir, "branch", "-f", "master")
+	linkedWorktree(t, dir, "MASTER")
+	got := cleanupWith(t, BulkCleanupOptions{
+		Directory: dir, IncludeNonCanonical: true,
+		CanonicalResolver: func(context.Context, string) (string, []string, error) { return "trunk", nil, nil },
+	})
+	if len(got.DeletedBranches) != 0 || len(got.FailedBranches) != 0 {
+		t.Errorf("deleted %v, failed %+v, want nothing", got.DeletedBranches, got.FailedBranches)
+	}
+	if len(got.RetireRefusals) != 1 || !strings.Contains(got.RetireRefusals[0].Reason, "worktree") {
+		t.Errorf("refusals = %+v, want master refused for its worktree", got.RetireRefusals)
+	}
+}
+
+// A declaration of Main means main where the filesystem ignores case.
+func TestBulkCleanup_NonCanonicalKeepsCanonicalInAnyCase(t *testing.T) {
+	dir := testutil.TempGitRepoWithCommit(t)
+	runGit(t, dir, "branch", "-M", "main")
+	runGit(t, dir, "update-ref", "refs/remotes/origin/Main", "HEAD")
+	runGit(t, dir, "checkout", "-b", "work")
+	got := cleanupWith(t, BulkCleanupOptions{
+		Directory: dir, IncludeNonCanonical: true,
+		CanonicalResolver: func(context.Context, string) (string, []string, error) { return "Main", nil, nil },
+	})
+	if got.NonCanonicalCount != 0 || !refExists(t, dir, "refs/heads/main") {
+		t.Errorf("selected %d, deleted %v, want main kept", got.NonCanonicalCount, got.DeletedBranches)
 	}
 }
 
