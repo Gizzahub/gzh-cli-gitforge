@@ -63,7 +63,8 @@ func TestRecoveryFrameRejectsAmbiguousInputsBeforeDispatch(t *testing.T) {
 	}
 }
 
-func TestRecoveryFrameCarriesCheckpointIntoContinuation(t *testing.T) {
+func prepareRecoveryConflict(t *testing.T) (fixture, RecoveryRequest) {
+	t.Helper()
 	f := newFixture(t, true)
 	parent, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -81,10 +82,16 @@ func TestRecoveryFrameCarriesCheckpointIntoContinuation(t *testing.T) {
 	}
 	scratch := paused.Checkpoint.ScratchPath
 	t.Cleanup(func() { runGit(t, f.canonical, "worktree", "remove", "--force", "--", scratch) })
+	request.Checkpoint = paused.Checkpoint
+	return f, request
+}
+
+func TestRecoveryFrameCarriesCheckpointIntoContinuation(t *testing.T) {
+	f, request := prepareRecoveryConflict(t)
+	scratch := request.Checkpoint.ScratchPath
 	write(t, filepath.Join(scratch, "shared.txt"), "resolved by provider caller\n")
 	runGit(t, scratch, "add", "--", "shared.txt")
 	request.Operation = "continue"
-	request.Checkpoint = paused.Checkpoint
 	assertRecoveryCheckpointBusy(t, request)
 	final, err := HandleRecoveryFrame(t.Context(), marshalRecovery(t, request))
 	if err != nil || final.Outcome != OutcomePrepared || final.Prepared == nil || !final.RetainedScratch {
@@ -95,6 +102,48 @@ func TestRecoveryFrameCarriesCheckpointIntoContinuation(t *testing.T) {
 	}
 	if err := Release(t.Context(), f.canonical, PreparedCandidate(CandidateDescriptor(*final.Prepared))); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestRecoveryFrameCancelPreservesConflictEdits(t *testing.T) {
+	f, request := prepareRecoveryConflict(t)
+	scratch := request.Checkpoint.ScratchPath
+	const staged = "staged\x00\xff\n"
+	const unstaged = "unstaged\x00\xfe\n"
+	write(t, filepath.Join(scratch, "shared.txt"), staged)
+	runGit(t, scratch, "add", "--", "shared.txt")
+	stagedOID := gitOutput(t, scratch, "rev-parse", ":shared.txt")
+	write(t, filepath.Join(scratch, "shared.txt"), unstaged)
+	admin, err := os.OpenRoot(request.Checkpoint.ScratchGitDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer admin.Close()
+	index, err := admin.ReadFile("index")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	request.Operation = "cancel"
+	response, err := HandleRecoveryFrame(t.Context(), marshalRecovery(t, request))
+	if err != nil || response.Protocol != RecoveryProtocol || response.Operation != "cancel" ||
+		response.Outcome != OutcomeCanceled || !response.OriginalUnchanged || !response.RetainedScratch ||
+		response.RetainedScratchPath != scratch || response.Preservation == nil {
+		t.Fatalf("cancel response = %+v, %v", response, err)
+	}
+	entries := readCancelArchive(t, request.ScratchStorage, ConflictArtifact(*response.Preservation))
+	if entries["worktree/shared.txt"] != unstaged || entries["objects/"+stagedOID] != staged ||
+		entries["git/index"] != string(index) {
+		t.Fatal("cancel archive differs from the unstaged file, staged blob or pre-abort index")
+	}
+	if head := gitOutput(t, f.task, "rev-parse", "HEAD"); head != f.taskHead {
+		t.Fatalf("original task HEAD moved to %s", head)
+	}
+	if status := gitOutput(t, f.task, "status", "--porcelain=v1"); status != "" {
+		t.Fatalf("original task worktree changed: %s", status)
+	}
+	if source := gitOutput(t, f.canonical, "rev-parse", request.Binding.SourceRef); source != f.source {
+		t.Fatalf("source moved to %s", source)
 	}
 }
 
