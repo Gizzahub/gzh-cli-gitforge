@@ -63,6 +63,7 @@ ci:
       - uses: canonical-full
   profiles:
     split-timing:
+      admission: {mode: when-policy-configured, class: heavy, priority: background, wait_timeout: 2m}
       description: "Run gz-git check and reclaim timing regressions."
       timeout: 3m
       max_parallel: 1
