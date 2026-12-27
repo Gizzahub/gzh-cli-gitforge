@@ -1,8 +1,11 @@
 # CE task runtime — gzh-cli-gitforge의 저장소 신원 선언.
-schema-version: 2
+schema-version: 5
 repository-id: gzh-cli-gitforge
-worktree-roots:
-  mbp: /Users/archmagece/worktrees/gzh-cli/gzh-cli-gitforge
-  mst: /Users/archmagece/worktrees/gzh-cli/gzh-cli-gitforge
+# New executions use the global layout. Keep prior execution paths valid.
+retained-worktree-roots:
+  mbp:
+    - /Users/archmagece/worktrees/gzh-cli/gzh-cli-gitforge
+  mst:
+    - /Users/archmagece/worktrees/gzh-cli/gzh-cli-gitforge
 integration-provider: gz-git
 integration-network-policy: allow
