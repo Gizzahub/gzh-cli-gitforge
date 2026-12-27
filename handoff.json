@@ -1,0 +1,1 @@
+{"schema_version":1,"id":"0753fedc3162489e97a140d6a055ebff","status":"published","created_at":"2026-12-27T07:37:46.443518Z","summary":"이전 미등록 발견은 가족 보드 ISSUE-413으로 gzh-cli-devbox develop 0a279f9에 기록. gitforge 변경 없음.","next":"ISSUE-413은 별도 검증 공백으로 유지. 자체 보드를 만들지 않는다.","verification":"일반 JSON 호출은 가족 보드 통합에서 2건 관측. TestSplitDuration과 verify-full not verified (test not run)."}
