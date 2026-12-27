@@ -62,6 +62,41 @@ ci:
     steps:
       - uses: canonical-full
   profiles:
+    split-timing:
+      description: "Run gz-git check and reclaim timing regressions."
+      timeout: 3m
+      max_parallel: 1
+      steps:
+        - name: split-timing-regressions
+          run: |
+            bash -eo pipefail <<'SCRIPT'
+            required=(
+              TestSplitDurationOmitsUnmeasured
+              TestSplitDurationKeepsMeasuredZero
+              TestSplitDurationDoesNotAddToIntegration
+              TestSplitDurationRetryStartsClean
+              TestSplitDurationOldJSONUnmarshalsNil
+              TestSplitDurationOlderReaderIgnoresNewKeys
+              TestSplitDurationRunRecordsBothCalls
+              TestSplitDurationMissingBranchRecordsOnlyCheck
+            )
+            pattern='^TestSplitDuration'
+            go test -count=1 -timeout 25s -v ./pkg/integrate -run "$pattern" |
+              awk -v required="${required[*]}" '
+                { print }
+                /^--- PASS: / { passed[$3] = 1 }
+                /^[[:space:]]*--- SKIP: / { failed = 1 }
+                END {
+                  n = split(required, names)
+                  for (i = 1; i <= n; i++) {
+                    if (!(names[i] in passed)) {
+                      print "Missing PASS:", names[i] > "/dev/stderr"
+                      failed = 1
+                    }
+                  }
+                  exit failed
+                }'
+            SCRIPT
     context:
       description: Strictly verify the DVA manifest against CE context on an equipped local host.
       timeout: 2m
