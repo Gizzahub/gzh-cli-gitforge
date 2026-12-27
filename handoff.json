@@ -1,0 +1,1 @@
+{"schema_version":1,"id":"7bb3932822574125858a835fd5642925","status":"published","created_at":"2026-12-27T08:48:28.207663Z","summary":"B1 eed7ad04 TestSplitDuration 대상 회귀 검사 시도. 개발 장비 PreToolUse 훅 ADR-0011이 go test 시작 전 차단.","next":"실행 가능한 환경에서 지정 범위만 확인. 전체 CI 제외. TASK-443 미체크, ISSUE-413 기록만 유지, dv-y6zr OPEN.","verification":"not verified (test not run). DVA 계획 조회는 실행 증거가 아니다."}
