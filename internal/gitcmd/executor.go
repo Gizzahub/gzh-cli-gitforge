@@ -366,6 +366,7 @@ func (e *Executor) RunOutput(ctx context.Context, dir string, args ...string) (s
 			Command:  "git " + strings.Join(args, " "),
 			ExitCode: result.ExitCode,
 			Stderr:   result.Stderr,
+			Cause:    result.Error,
 		}
 	}
 
@@ -444,6 +445,10 @@ type GitError struct {
 // Error implements the error interface.
 func (e *GitError) Error() string {
 	msg := fmt.Sprintf("git command failed: %s (exit code %d)", e.Command, e.ExitCode)
+	if e.ExitCode < 0 && e.Cause != nil {
+		// git did not start or was killed, which only Cause explains.
+		msg += ": " + e.Cause.Error()
+	}
 	if e.Stderr != "" {
 		msg += "\n" + e.Stderr
 	}

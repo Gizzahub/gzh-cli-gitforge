@@ -32,6 +32,7 @@ func (c *client) appendNonCanonical(
 	ctx context.Context,
 	repoPath, remote, currentBranch string,
 	isInUse func(name string) bool,
+	inUseReason string,
 	opts BulkCleanupOptions,
 	result *RepositoryCleanupResult,
 	toDelete []branchInfo,
@@ -112,7 +113,7 @@ func (c *client) appendNonCanonical(
 	// here, which ones were looked at and turned down. It runs last so it can
 	// see the final candidate list and skip anything already on it.
 	c.recordNonCanonicalRefusals(ctx, repoPath, remote, canonical,
-		localTarget, remoteTarget, opts.DeleteRemote, eligible, isInUse, result, toDelete)
+		localTarget, remoteTarget, opts.DeleteRemote, eligible, isInUse, inUseReason, result, toDelete)
 
 	return toDelete
 }
@@ -131,6 +132,7 @@ func (c *client) recordNonCanonicalRefusals(
 	repoPath, remote, canonical, localTarget, remoteTarget string,
 	deleteRemote bool,
 	eligible, isInUse func(string) bool,
+	inUseReason string,
 	result *RepositoryCleanupResult,
 	toDelete []branchInfo,
 ) {
@@ -149,7 +151,7 @@ func (c *client) recordNonCanonicalRefusals(
 						RetireRefusalEntry{Name: name, Location: branchLocationLocal})
 				}
 				last := &result.RetireRefusals[len(result.RetireRefusals)-1]
-				last.Reason = InUseRefusal(last.Reason)
+				last.Reason = joinRefusals(inUseReason, last.Reason)
 			}
 		}
 		if !deleteRemote {

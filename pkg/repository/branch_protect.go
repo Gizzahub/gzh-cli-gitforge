@@ -10,9 +10,11 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"syscall"
+
+	"golang.org/x/text/cases"
+	"golang.org/x/text/unicode/norm"
 
 	"github.com/gizzahub/gzh-cli-gitforge/internal/gitcmd"
 )
@@ -83,8 +85,8 @@ func RequireUnmoved(ctx context.Context, executor *gitcmd.Executor, repoPath, na
 // keeps a branch of that name both locally and on every remote. A tag or a commit
 // stands for no branch.
 //
-// The predicate ignores case. Where the filesystem does too, git accepts a base
-// typed as X for the branch x; elsewhere this keeps one branch too many at worst.
+// The predicate compares as nameMatcher does. Where the filesystem ignores case,
+// git accepts a base typed as X for the branch x.
 func BaseBranchMatcher(ctx context.Context, executor *gitcmd.Executor, repoPath, base string) func(name string) bool {
 	base = strings.TrimSpace(base)
 	remotes, _ := executor.RunLines(ctx, repoPath, "remote") //nolint:errcheck // without remotes only a base typed as a pruned ref goes unnoticed
@@ -133,27 +135,51 @@ func BaseBranchMatcher(ctx context.Context, executor *gitcmd.Executor, repoPath,
 		}
 	}
 
-	return func(name string) bool {
-		return slices.ContainsFunc(names, func(n string) bool { return strings.EqualFold(n, name) })
-	}
+	return nameMatcher(names)
 }
 
-// InUseReason says why a branch that InUseMatcher matches is not deleted.
-const InUseReason = "in use by a worktree (checked out, or being rebased or bisected)"
+// nameMatcher returns a predicate for the names that a filesystem can take for one
+// of the given ones. Some ignore case and Unicode normalization, so that git finds
+// the branch straße under the name STRASSE, and é in one code point or in two.
+// Where the filesystem does not, this matches one branch too many at worst.
+func nameMatcher(names []string) func(name string) bool {
+	fold := func(name string) string {
+		// The Unicode canonical caseless match. ToLower is for Cherokee, whose two
+		// cases Fold only swaps. A Caser is not safe to share.
+		return norm.NFD.String(cases.Fold().String(strings.ToLower(norm.NFD.String(name))))
+	}
+	folded := make(map[string]bool, len(names))
+	for _, name := range names {
+		folded[fold(name)] = true
+	}
+	return func(name string) bool { return folded[fold(name)] }
+}
+
+const (
+	// InUseReason says why a branch that InUseMatcher matches is not deleted.
+	InUseReason = "in use by a worktree (checked out, or being rebased or bisected)"
+
+	// inUseUnknownReason says why no local branch is deleted when InUseMatcher fails.
+	inUseUnknownReason = "cannot tell whether a worktree uses it"
+)
 
 // InUseRefusal adds InUseReason to the other reason for keeping a branch, if any.
 func InUseRefusal(other string) string {
+	return joinRefusals(InUseReason, other)
+}
+
+func joinRefusals(reason, other string) string {
 	if other == "" {
-		return InUseReason
+		return reason
 	}
-	return InUseReason + "; also " + other
+	return reason + "; also " + other
 }
 
 // InUseMatcher returns a predicate for the names of the branches that this
 // worktree or a linked one has checked out, or is rebasing or bisecting. git
 // refuses to delete those, but on a filesystem that ignores case, checking out
 // TOPIC puts HEAD on the branch topic and records it as TOPIC, which git does not
-// recognize. So this ignores case.
+// recognize. So this compares as nameMatcher does.
 func InUseMatcher(ctx context.Context, executor *gitcmd.Executor, repoPath string) (func(name string) bool, error) {
 	gitDirs, err := worktreeGitDirs(ctx, executor, repoPath)
 	if err != nil {
@@ -163,7 +189,7 @@ func InUseMatcher(ctx context.Context, executor *gitcmd.Executor, repoPath strin
 	for _, gitDir := range gitDirs {
 		head, err := headBranch(ctx, executor, gitDir)
 		if err != nil {
-			return nil, fmt.Errorf("failed to read the branch of a worktree: %w", err)
+			return nil, fmt.Errorf("failed to read the branch of the worktree with the git directory %s: %w", gitDir, err)
 		}
 		recorded, err := operationBranches(gitDir)
 		if err != nil {
@@ -171,10 +197,7 @@ func InUseMatcher(ctx context.Context, executor *gitcmd.Executor, repoPath strin
 		}
 		names = append(append(names, head), recorded...)
 	}
-
-	return func(name string) bool {
-		return slices.ContainsFunc(names, func(n string) bool { return strings.EqualFold(n, name) })
-	}, nil
+	return nameMatcher(names), nil
 }
 
 // worktreeGitDirs returns the git directory of every worktree of the repository.
@@ -215,21 +238,20 @@ func worktreeGitDirs(ctx context.Context, executor *gitcmd.Executor, repoPath st
 func headBranch(ctx context.Context, executor *gitcmd.Executor, gitDir string) (string, error) {
 	// Run there, as the executor refuses some characters of a path in an argument.
 	// The work tree is not used, but the one that core.worktree names may be gone.
-	args := []string{"--git-dir=.", "--work-tree=.", "symbolic-ref", "--quiet", "HEAD"}
-	result, err := executor.Run(ctx, gitDir, args...)
-	if err != nil {
+	head, err := executor.RunOutput(ctx, gitDir, "--git-dir=.", "--work-tree=.", "symbolic-ref", "--quiet", "HEAD")
+	if err == nil {
+		return strings.TrimPrefix(head, "refs/heads/"), nil
+	}
+	var gitErr *gitcmd.GitError
+	if !errors.As(err, &gitErr) || gitErr.ExitCode != 1 {
 		return "", err
 	}
-	switch result.ExitCode {
-	case 0:
-		return strings.TrimPrefix(strings.TrimSpace(result.Stdout), "refs/heads/"), nil
-	case 1:
-		return "", nil
-	default:
-		return "", &gitcmd.GitError{
-			Command: "git " + strings.Join(args, " "), ExitCode: result.ExitCode, Stderr: result.Stderr,
-		}
+	// HEAD is not symbolic. A reftable that lost its records looks the same, but
+	// only a detached HEAD has a commit.
+	if _, err := executor.RunOutput(ctx, gitDir, "--git-dir=.", "--work-tree=.", "rev-parse", "--verify", "HEAD"); err != nil {
+		return "", err
 	}
+	return "", nil
 }
 
 // operationBranches returns the branches that a rebase or bisect in the worktree

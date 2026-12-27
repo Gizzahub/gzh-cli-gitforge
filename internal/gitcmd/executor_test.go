@@ -2,6 +2,7 @@ package gitcmd
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -466,6 +467,15 @@ func TestGitError(t *testing.T) {
 				ExitCode: 1,
 			},
 			wantMsg: "git command failed: git clone (exit code 1)",
+		},
+		{
+			name: "git did not start",
+			err: &GitError{
+				Command:  "git status",
+				ExitCode: -1,
+				Cause:    errors.New("chdir /gone: no such file or directory"),
+			},
+			wantMsg: "git command failed: git status (exit code -1): chdir /gone: no such file or directory",
 		},
 	}
 

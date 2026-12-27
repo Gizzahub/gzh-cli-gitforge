@@ -389,8 +389,50 @@ func TestInUseMatcher_FailsOnUnreadableHead(t *testing.T) {
 	if err := os.Remove(filepath.Join(dir, ".git", "worktrees", "linked", "HEAD")); err != nil {
 		t.Fatal(err)
 	}
+	_, err := InUseMatcher(t.Context(), gitcmd.NewExecutor(), dir)
+	if err == nil || !strings.Contains(err.Error(), filepath.Join("worktrees", "linked")) {
+		t.Errorf("error = %v, want one that names the worktree with the unknown branch", err)
+	}
+}
+
+// git answers for a reftable without records as it does for a detached HEAD.
+func TestInUseMatcher_FailsOnEmptyReftable(t *testing.T) {
+	dir := t.TempDir()
+	if err := exec.CommandContext(t.Context(), "git", "init", "--ref-format=reftable", dir).Run(); err != nil {
+		t.Skipf("this git cannot create the repository: %v", err)
+	}
+	runGit(t, dir, "config", "user.name", "Test")
+	runGit(t, dir, "config", "user.email", "test@example.com")
+	runGit(t, dir, "commit", "--allow-empty", "-m", "one")
+	linked := filepath.Join(t.TempDir(), "linked")
+	runGit(t, dir, "worktree", "add", "-b", "topic", linked)
+	if err := os.Truncate(filepath.Join(dir, ".git", "worktrees", "linked", "reftable", "tables.list"), 0); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := InUseMatcher(t.Context(), gitcmd.NewExecutor(), dir); err == nil {
 		t.Error("no error, want one: the branch of the worktree is unknown")
+	}
+}
+
+func TestNameMatcher(t *testing.T) {
+	for _, tt := range []struct {
+		a, b string
+		want bool
+	}{
+		{"topic", "TOPIC", true},
+		{"stra\u00dfe", "STRASSE", true},
+		{"caf\u00e9", "cafe\u0301", true},
+		{"CAF\u00c9", "cafe\u0301", true},
+		{"\u13e5", "\uabb5", true},
+		{"cafe", "caf\u00e9", false},
+		{"topic", "topic2", false},
+	} {
+		if nameMatcher([]string{tt.a})(tt.b) != tt.want || nameMatcher([]string{tt.b})(tt.a) != tt.want {
+			t.Errorf("%q and %q: want match %v", tt.a, tt.b, tt.want)
+		}
+	}
+	if nameMatcher(nil)("topic") {
+		t.Error("no names match topic")
 	}
 }
 
@@ -430,6 +472,25 @@ func TestBulkCleanup_NonCanonicalKeepsTrunkOfLinkedWorktree(t *testing.T) {
 	})
 	if len(got.RetireRefusals) != 1 || !strings.Contains(got.RetireRefusals[0].Reason, InUseReason+"; also holds commits") {
 		t.Errorf("refusals = %+v, want master refused for its worktree and its commit", got.RetireRefusals)
+	}
+}
+
+func TestBulkCleanup_NonCanonicalSaysWhenUseIsUnknown(t *testing.T) {
+	dir := testutil.TempGitRepoWithCommit(t)
+	runGit(t, dir, "branch", "-M", "trunk")
+	runGit(t, dir, "branch", "master")
+	if err := os.Mkdir(filepath.Join(dir, ".git", "BISECT_START"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	got := cleanupWith(t, BulkCleanupOptions{
+		Directory: dir, IncludeNonCanonical: true,
+		CanonicalResolver: func(context.Context, string) (string, []string, error) { return "trunk", nil, nil },
+	})
+	if len(got.DeletedBranches) != 0 || got.Error == nil {
+		t.Errorf("deleted %v, error %v, want nothing deleted and an error", got.DeletedBranches, got.Error)
+	}
+	if len(got.RetireRefusals) != 1 || got.RetireRefusals[0].Reason != inUseUnknownReason {
+		t.Errorf("refusals = %+v, want master refused as its use is unknown", got.RetireRefusals)
 	}
 }
 

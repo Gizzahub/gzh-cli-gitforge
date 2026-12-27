@@ -52,10 +52,12 @@ func (c *client) collectCleanupCandidates(
 		return isBase(name) || c.isProtectedBranch(name, currentBranch, opts.ProtectPatterns)
 	}
 
+	inUseReason := InUseReason
 	isInUse, err := InUseMatcher(ctx, c.executor, repoPath)
 	if err != nil {
 		result.Error = errors.Join(result.Error, err)
 		isInUse = func(string) bool { return true } // no local branch is safe to delete
+		inUseReason = inUseUnknownReason
 	}
 	isKeptLocal := func(name string) bool { return isKept(name) || isInUse(name) }
 
@@ -127,7 +129,7 @@ func (c *client) collectCleanupCandidates(
 	}
 
 	if opts.IncludeNonCanonical {
-		toDelete = c.appendNonCanonical(ctx, repoPath, remote, currentBranch, isInUse, opts, result, toDelete)
+		toDelete = c.appendNonCanonical(ctx, repoPath, remote, currentBranch, isInUse, inUseReason, opts, result, toDelete)
 	}
 
 	if opts.DeleteRemote && opts.IncludeMerged {
