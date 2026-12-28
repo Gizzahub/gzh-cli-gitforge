@@ -227,7 +227,7 @@ func runSingleRepoCleanupBranch(ctx context.Context, excludePatterns []string) e
 
 	if report.IsEmpty() {
 		if machine {
-			return writeCleanupBranchJSON(cleanupBranchJSONFromSingle(repo, currentBranch, nil, repository.StatusNothingToDo, "", start))
+			return writeCleanupBranchJSON(cleanupBranchJSONFromSingle(repo, currentBranch, nil, repository.StatusNothingToDo, screened.retireRefusals, start))
 		}
 		if !quiet {
 			// The refusals have already gone to stderr above. This line is the
@@ -262,7 +262,7 @@ func runSingleRepoCleanupBranch(ctx context.Context, excludePatterns []string) e
 	deleted := filterCleanupEntries(entries, result.Deleted)
 	var outputErr error
 	if machine {
-		outputErr = writeCleanupBranchJSON(cleanupBranchJSONFromSingle(repo, currentBranch, deleted, repository.StatusCleanedUp, "", start))
+		outputErr = writeCleanupBranchJSON(cleanupBranchJSONFromSingle(repo, currentBranch, deleted, repository.StatusCleanedUp, screened.retireRefusals, start))
 	} else if !quiet {
 		fmt.Printf("\n✓ Deleted %d branch(es)\n", len(result.Deleted))
 	}
@@ -330,7 +330,7 @@ func runBulkCleanupBranch(ctx context.Context, directory string, excludePatterns
 				// delete a branch that became eligible since, unconfirmed.
 				return reportBulkCleanupBranch(preview, pending)
 			}
-			if shouldShowProgress(cleanupBranchBulkFlags.Format, quiet) {
+			if pending && shouldShowProgress(cleanupBranchBulkFlags.Format, quiet) {
 				fmt.Println("Aborted. No branches were deleted.")
 			}
 			return nil
@@ -627,9 +627,8 @@ func reportDryRunCleanup(
 	machine bool,
 ) error {
 	if machine {
-		out := cleanupBranchJSONFromSingle(repo, currentBranch, entries, status, "", start)
+		out := cleanupBranchJSONFromSingle(repo, currentBranch, entries, status, screened.retireRefusals, start)
 		out.Repositories[0].FailedBranches = screened.refusedEntries
-		out.Repositories[0].RetireRefusals = screened.retireRefusals
 		outputErr := writeCleanupBranchJSON(out)
 
 		return errors.Join(outputErr, dryRunRefusalError(entries, screened.refused))

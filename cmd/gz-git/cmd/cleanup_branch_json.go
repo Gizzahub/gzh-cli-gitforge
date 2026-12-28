@@ -82,7 +82,7 @@ func cleanupBranchJSONFromSingle(
 	currentBranch string,
 	entries []repository.CleanupBranchEntry,
 	status string,
-	errMsg string,
+	refusals []repository.RetireRefusalEntry,
 	start time.Time,
 ) cleanupBranchJSONOutput {
 	summary := map[string]int{status: 1}
@@ -100,11 +100,11 @@ func cleanupBranchJSONFromSingle(
 		DurationMs:     time.Since(start).Milliseconds(),
 		Summary:        summary,
 		Repositories: []cleanupBranchRepoJSONOutput{{
-			Path:     path,
-			Branch:   currentBranch,
-			Status:   status,
-			Error:    errMsg,
-			Branches: entries,
+			Path:           path,
+			Branch:         currentBranch,
+			Status:         status,
+			RetireRefusals: refusals,
+			Branches:       entries,
 		}},
 	}
 }

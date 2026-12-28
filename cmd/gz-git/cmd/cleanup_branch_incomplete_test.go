@@ -4,6 +4,7 @@
 package cmd
 
 import (
+	"encoding/json"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -77,9 +78,8 @@ func TestCleanupWithOnlyFailedListingIsNotClean(t *testing.T) {
 	}
 }
 
-// With nothing to delete there is no report, but a declined trunk still needs
-// its reason, also with --quiet.
-func TestCleanupWithOnlyDeclinedTrunkSaysWhy(t *testing.T) {
+func declinedTrunkParent(t *testing.T) string {
+	t.Helper()
 	parent := incompleteCleanupParent(t)
 	repo := filepath.Join(parent, "partial")
 	runGit(t, repo, "branch", "master")
@@ -90,12 +90,57 @@ func TestCleanupWithOnlyDeclinedTrunkSaysWhy(t *testing.T) {
 	prev := cleanupBranchNonCanon
 	t.Cleanup(func() { cleanupBranchNonCanon = prev })
 	cleanupBranchMerged, cleanupBranchNonCanon = false, true
+	return parent
+}
+
+func TestCleanupSingleJSONKeepsDeclinedTrunk(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		merged      bool
+		wantDeleted int
+	}{
+		{"nothing to delete", false, 0},
+		{"also delete merged branch", true, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			parent := declinedTrunkParent(t)
+			t.Chdir(filepath.Join(parent, "partial"))
+			cleanupBranchBulkFlags.Format = "json"
+			cleanupBranchMerged, cleanupBranchBaseBranch = tc.merged, "trunk"
+			var err error
+			out, errOut := captureOutErr(t, func() { err = runCleanupBranch(cleanupBranchCmd, nil) })
+			if err != nil {
+				t.Fatalf("cleanup: %v\n%s", err, errOut)
+			}
+			var result cleanupBranchJSONOutput
+			if err := json.Unmarshal([]byte(out), &result); err != nil || len(result.Repositories) != 1 {
+				t.Fatalf("invalid single result: %v\n%s", err, out)
+			}
+			repo := result.Repositories[0]
+			if result.DryRun || len(repo.Branches) != tc.wantDeleted {
+				t.Fatalf("unexpected deletion result: %s", out)
+			}
+			r := repo.RetireRefusals
+			if len(r) != 1 || r[0].Name != "master" || r[0].Location != "local" || !strings.Contains(r[0].Reason, "holds commits") {
+				t.Errorf("missing declined trunk or reason: %s", out)
+			}
+		})
+	}
+}
+
+// With nothing to delete there is no report, but a declined trunk still needs
+// its reason, also with --quiet.
+func TestCleanupWithOnlyDeclinedTrunkSaysWhy(t *testing.T) {
+	parent := declinedTrunkParent(t)
 
 	for _, quiet = range []bool{false, true} {
 		var err error
 		out, errOut := captureOutErr(t, func() { err = runBulkCleanupBranch(t.Context(), parent, nil) })
 		if err != nil {
 			t.Fatal(err)
+		}
+		if strings.Contains(out, "Aborted") || (!quiet && !strings.Contains(out, "No branches to clean up")) {
+			t.Errorf("quiet %v: unexpected empty preview output %q", quiet, out)
 		}
 		if !strings.Contains(errOut, "master") || !strings.Contains(errOut, "holds commits") {
 			t.Errorf("quiet %v: the declined trunk is not explained\n%s%s", quiet, out, errOut)
