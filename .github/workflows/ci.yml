@@ -138,7 +138,7 @@ jobs:
       timeout-minutes: 6
       shell: bash
       run: |
-        make -C tmp/git-compat -j2 CFLAGS=-O0 NO_CURL=1 NO_GETTEXT=1 NO_OPENSSL=1 git
+        make -C tmp/git-compat -j2 CFLAGS="-O0 -std=gnu11" NO_CURL=1 NO_GETTEXT=1 NO_OPENSSL=1 git
         compat=$(mktemp -d "$RUNNER_TEMP/git-compat.XXXXXX")
         install -m 755 tmp/git-compat/git "$compat/git"
         "$compat/git" version | grep -E '^git version 2\.30\.'
