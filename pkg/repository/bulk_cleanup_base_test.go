@@ -397,6 +397,18 @@ func TestInUseMatcher_FailsOnUnreadableHead(t *testing.T) {
 
 // git answers for a reftable without records as it does for a detached HEAD.
 func TestInUseMatcher_FailsOnEmptyReftable(t *testing.T) {
+	for _, ref := range []string{"", "refs/tags/HEAD", "refs/heads/HEAD"} {
+		t.Run("empty/"+ref, func(t *testing.T) {
+			checkBrokenReftable(t, ref, false)
+		})
+	}
+	t.Run("missing tables.list", func(t *testing.T) {
+		checkBrokenReftable(t, "", true)
+	})
+}
+
+func checkBrokenReftable(t *testing.T, ref string, missing bool) {
+	t.Helper()
 	dir := t.TempDir()
 	if err := exec.CommandContext(t.Context(), "git", "init", "--ref-format=reftable", dir).Run(); err != nil {
 		t.Skipf("this git cannot create the repository: %v", err)
@@ -406,7 +418,15 @@ func TestInUseMatcher_FailsOnEmptyReftable(t *testing.T) {
 	runGit(t, dir, "commit", "--allow-empty", "-m", "one")
 	linked := filepath.Join(t.TempDir(), "linked")
 	runGit(t, dir, "worktree", "add", "-b", "topic", linked)
-	if err := os.Truncate(filepath.Join(dir, ".git", "worktrees", "linked", "reftable", "tables.list"), 0); err != nil {
+	if ref != "" {
+		runGit(t, dir, "update-ref", ref, "HEAD")
+	}
+	tables := filepath.Join(dir, ".git", "worktrees", "linked", "reftable", "tables.list")
+	if missing {
+		if err := os.Remove(tables); err != nil {
+			t.Fatal(err)
+		}
+	} else if err := os.Truncate(tables, 0); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := InUseMatcher(t.Context(), gitcmd.NewExecutor(), dir); err == nil {

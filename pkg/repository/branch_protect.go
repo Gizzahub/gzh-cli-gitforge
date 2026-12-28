@@ -246,9 +246,9 @@ func headBranch(ctx context.Context, executor *gitcmd.Executor, gitDir string) (
 	if !errors.As(err, &gitErr) || gitErr.ExitCode != 1 {
 		return "", err
 	}
-	// HEAD is not symbolic. A reftable that lost its records looks the same, but
-	// only a detached HEAD has a commit.
-	if _, err := executor.RunOutput(ctx, gitDir, "--git-dir=.", "--work-tree=.", "rev-parse", "--verify", "HEAD"); err != nil {
+	// A missing reftable HEAD also looks detached. Verify the exact ref:
+	// rev-parse can resolve a branch or tag named HEAD instead.
+	if _, err := executor.RunOutput(ctx, gitDir, "--git-dir=.", "--work-tree=.", "show-ref", "--verify", "--head", "HEAD"); err != nil {
 		return "", err
 	}
 	return "", nil

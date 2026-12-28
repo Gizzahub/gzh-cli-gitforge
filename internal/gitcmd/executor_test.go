@@ -312,6 +312,14 @@ func TestExecutorRunQuiet(t *testing.T) {
 	}
 }
 
+func TestRunOutputPreservesStartError(t *testing.T) {
+	_, err := NewExecutor().RunOutput(t.Context(), filepath.Join(t.TempDir(), "missing"), "status")
+	var gitErr *GitError
+	if !errors.As(err, &gitErr) || !errors.Is(gitErr.Cause, os.ErrNotExist) {
+		t.Fatalf("expected GitError with a missing directory cause, got %v", err)
+	}
+}
+
 // TestExecutorRunOutput tests RunOutput method.
 func TestExecutorRunOutput(t *testing.T) {
 	if testing.Short() {
