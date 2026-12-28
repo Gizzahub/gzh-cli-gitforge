@@ -2,8 +2,14 @@
 
 **Project**: gzh-cli-gitforge
 **Version**: 2.1
-**Last Updated**: 2026-07-16
+**Last Updated**: 2026-12-28
 **Status**: Active
+
+[제품 책임 경계](PRODUCT.md#caller-policy-and-git-execution)에 따라 호출자가
+실행 권한과 작업 절차를 검증한다. CLI와 Go 라이브러리는 요청받은 저장소와
+ref에 Git 연산을 수행하고 실제 결과를 반환한다. 예를 들어 호출자가 지정한
+이전 커밋과 원격 ref의 일치 여부는 연산 조건이다. 해당 커밋의 배포 승인 여부는
+호출자가 판단한다. CLI에서 라이브러리로 정책 코드를 옮겨도 책임은 달라지지 않는다.
 
 > 상세 설계는 주제별로 [`docs/10-architecture/`](docs/10-architecture/README.md)에
 > 분할되어 있습니다. 이 문서는 개요와 진입점 역할을 합니다.

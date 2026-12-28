@@ -1,5 +1,14 @@
 # gzh-cli-gitforge
 
+## Product boundary
+
+Read [Caller policy and Git execution](PRODUCT.md#caller-policy-and-git-execution)
+before changing a command or library operation. In review, ask whether each new
+refusal follows from the requested Git operation or from a workflow rule.
+Implement workflow rules in the caller. Keep explicit Git constraints and
+surface failures unchanged. Existing policy options below describe compatibility
+behavior and do not set a precedent for new commands.
+
 ## Development workflow
 
 Agents follow `gzh-cli-devbox:AGENTS.md#development-workflow` for the shared

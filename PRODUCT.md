@@ -3,7 +3,7 @@
 **Project**: gzh-cli-gitforge
 **Doc Type**: Goals + Constraints + Quality Gates
 **Status**: Active
-**Last Updated**: 2026-10-03
+**Last Updated**: 2026-12-28
 
 ______________________________________________________________________
 
@@ -12,12 +12,38 @@ ______________________________________________________________________
 gzh-cli-gitforge provides a Git-focused CLI and Go library that:
 
 - speeds up common Git workflows,
-- enforces consistent commit practices,
+- applies commit formats selected by the caller,
 - enables parallel worktree workflows,
 - and offers repo sync for Git forge providers.
 
 This document replaces a full PRD. It defines goals, non-goals, guardrails,
 and release quality gates.
+
+### Caller policy and Git execution
+
+**The caller decides whether an operation is allowed. gz-git executes the
+requested Git operation and reports what happened.** This boundary applies to
+both the CLI and the Go library.
+
+- Before calling gz-git, the caller verifies authorization, selects the repository
+  and refs, and checks its branch, review, CI and release policies. The caller
+  also owns first-time setup, recovery decisions and the final workflow outcome.
+- gz-git checks that it can perform the exact operation requested. It validates
+  arguments, respects explicit Git constraints and reports Git errors, hook
+  refusals and remote rejections. It must not infer permission, pick a different
+  target or retry with weaker constraints.
+- After execution, the caller reconciles uncertain results against the remote
+  before deciding whether to retry. A successful Git command alone does not
+  approve a release or complete a task.
+
+For example, given an expected old commit and a requested fast-forward,
+gz-git reports a mismatch if the ref has moved. Whether the new commit passed
+review is the caller's decision. A missing workflow declaration must not become
+a new reason to reject a fully specified Git operation.
+
+Existing commands with policy checks retain their documented behavior until
+their callers take over those checks through an explicit compatibility change.
+Do not extend those checks to new operations.
 
 **Detailed Documentation**: See [docs/00-product/](docs/00-product/) for comprehensive product documentation.
 
@@ -89,7 +115,7 @@ ______________________________________________________________________
 **Safety**
 
 - Destructive operations require explicit flags or dry-run
-- Force push is blocked on protected branches unless explicitly overridden
+- Callers enforce protected-branch policy. Preserve existing push safeguards during migration.
 - Inputs must be sanitized before Git CLI execution
 
 **Documentation**
