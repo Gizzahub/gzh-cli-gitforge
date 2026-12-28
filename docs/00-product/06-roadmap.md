@@ -5,7 +5,7 @@
 이 문서는 과거 구현 기록과 현재 검증 상태를 구분한다.
 
 - 과거 구현 완료는 현재 stable 게시·설치 검증을 의미하지 않는다.
-- 현재 stable 게시·설치 증거는 issue28에서 확인한다. (28-goreleaser-brews-deprecated-and-ci-pins-latest.md (gzh-cli-devbox `docs/80-reference/82-gitforge-task-records/_archive/issue/28-goreleaser-brews-deprecated-and-ci-pins-latest.md`))
+- 검증할 버전의 [릴리스](https://github.com/Gizzahub/gzh-cli-gitforge/releases)와 같은 태그의 설치 증거를 확인한다.
 - 평가 기준: master 81d3543 (2026-10-02)
 - adoption: 미측정
 - 추가 TUI·notify backend 구현은 미승인 계획이다.
@@ -25,7 +25,7 @@
 | 5     | Repo Sync      | GitHub/GitLab sync, fork management   | 구현   |
 | 6     | Integration    | Testing, documentation, stabilization | 구현   |
 
-### Phase 7: Release & Adoption (구현 완료, stable 검증은 미완)
+### Phase 7: Release & Adoption (과거 구현 기록)
 
 **Goal**: Public release and gzh-cli integration
 
@@ -37,10 +37,8 @@
 | M7.4      | Community feedback integration | Q4 2025 | 구현   |
 | M7.5      | v0.4.0 stable release          | Q1 2026 | 구현   |
 
-이 표는 과거 구현 완료의 기록이다. 현재 stable 게시·설치 증거는 issue28에서
-확인한다. 근거 문서:
-28-goreleaser-brews-deprecated-and-ci-pins-latest.md (gzh-cli-devbox `docs/80-reference/82-gitforge-task-records/_archive/issue/28-goreleaser-brews-deprecated-and-ci-pins-latest.md`).
-게시·설치 검증이 확인될 때까지 이 단계를 stable 달성으로 표시하지 않는다.
+[v0.8.0의 릴리스 증거](../releases/0.8.0-evidence.json)는 해당 버전의 게시와 Homebrew Cask 감사, macOS 설치 결과를 기록한다.
+이 기록만으로 표의 v0.4.0 또는 다른 버전의 게시·설치 여부를 판단하지 않는다.
 
 ### Phase 8: Advanced Features (진행 중) 🔄
 
@@ -87,7 +85,7 @@
 | ------------------- | ------------------ | ------- | ---------------------------------------- |
 | v0.3.0              | Release candidate  | Q4 2025 | 구현 기록                                |
 | gzh-cli integration | Full library usage | Q4 2025 | 구현 기록                                |
-| v0.4.0 stable       | Production ready   | Q1 2026 | 구현 기록 (stable 게시·설치 검증은 미완) |
+| v0.4.0 stable       | Production ready   | Q1 2026 | 구현 기록 (게시·설치는 별도 검증) |
 
 ### Current (Phase 8)
 

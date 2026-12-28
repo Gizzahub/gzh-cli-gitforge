@@ -95,31 +95,14 @@ Details: [config-guide.md](docs/.claude-context/config-guide.md)
 
 ## Core Design: Bulk-First
 
-All commands operate in bulk mode by default.
-
-```go
-// pkg/repository/defaults.go
-DefaultLocalScanDepth = 1   // local ops (status, fetch, pull...)
-DefaultLocalParallel  = 10
-DefaultForgeParallel  = 4   // lower for API rate limits
-```
+Bulk operations use [repository defaults](pkg/repository/defaults.go).
+See [bulk defaults](docs/.claude-context/common-tasks.md#core-design-bulk-first-defaults).
 
 **Common flags**: `-d/--scan-depth` · `-j/--parallel` · `-n/--dry-run` · `--include/--exclude` · `-f/--format` (default|compact|json|llm) · `--full`
 
 ## Sync & Workspace Usage
 
-```bash
-# sync: all-in-one command
-gz-git sync                    # auto-init if no .gz-git.yaml, else sync
-gz-git sync --dry-run          # preview
-gz-git sync --check            # sync + status after
-gz-git sync -c config.yaml     # explicit config
-
-# workspace detail
-gz-git workspace init . -d 3   # scan depth 3
-gz-git workspace sync --dry-run
-gz-git workspace add https://github.com/user/repo.git
-```
+See [workspace commands](docs/.claude-context/common-tasks.md#workspace-commands).
 
 ## Handoff Usage (multi-device / multi-agent)
 
