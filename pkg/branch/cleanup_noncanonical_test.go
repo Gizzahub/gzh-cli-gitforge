@@ -368,7 +368,7 @@ func TestCleanupService_ExecuteNonCanonicalHonoursExcludePattern(t *testing.T) {
 // canonical branch "trunk" but exists ONLY as a remote-tracking ref
 // (refs/remotes/origin/master) — the local branch has already been deleted,
 // which is exactly what a previous --non-canonical run leaves behind. This is
-// the regression fixture for cleanupBranchRef: parseBranchLine/
+// the regression fixture for cleanupBranchRef: ParseBranchList/
 // normalizeCleanupBranch report this candidate with Name == "master" (bare)
 // and Ref == "refs/remotes/origin/master", and "master" alone does not
 // resolve to that ref through git's default unqualified-name lookup rules —

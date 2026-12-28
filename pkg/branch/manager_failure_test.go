@@ -23,7 +23,7 @@ import (
 // nil error unless the process could not be started, so `if _, err := Run(...);
 // err != nil` accepts every git failure as a success. In this file that turned a
 // failed `git branch` into a created branch, a failed `git checkout` into a moved
-// HEAD, a refused `git branch -d` into a deletion, and a failed `git branch -vv`
+// HEAD, a refused `git branch -d` into a deletion, and a failed `git branch --list`
 // into a repository with no branches.
 
 // gitCommit runs git in dir and fails the test if git does.

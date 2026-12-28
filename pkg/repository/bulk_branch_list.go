@@ -6,10 +6,11 @@ package repository
 import (
 	"context"
 	"fmt"
-	"strings"
 	"time"
 
 	"golang.org/x/sync/errgroup"
+
+	"github.com/gizzahub/gzh-cli-gitforge/internal/gitcmd"
 )
 
 // BulkBranchListOptions configures bulk branch list operations.
@@ -251,7 +252,7 @@ func (c *client) processBranchListRepository(ctx context.Context, rootDir, repoP
 	}
 
 	// Build git branch command
-	args := []string{"branch", "--list", "--verbose", "--verbose"}
+	args := []string{"branch", "--list", "--no-color", "--no-column", gitcmd.BranchListFormat}
 	if opts.All {
 		args = append(args, "--all")
 	}
@@ -272,12 +273,25 @@ func (c *client) processBranchListRepository(ctx context.Context, rootDir, repoP
 	}
 
 	// Parse branch output
-	branches := parseBranchListOutput(branchOutput)
+	records, err := gitcmd.ParseBranchList(branchOutput)
+	if err != nil {
+		result.Status = StatusError
+		result.Message = "Failed to parse branch list"
+		result.Error = err
+		result.Duration = time.Since(startTime)
+		return result
+	}
+	branches := make([]BranchInfo, 0, len(records))
 
 	// Count local and remote branches
 	localCount := 0
 	remoteCount := 0
-	for _, b := range branches {
+	for _, b := range records {
+		branches = append(branches, BranchInfo{
+			Name: b.Name, SHA: b.SHA,
+			IsHead: b.IsHead, IsRemote: b.IsRemote, Upstream: b.Upstream,
+			AheadBy: b.AheadBy, BehindBy: b.BehindBy,
+		})
 		if b.IsRemote {
 			remoteCount++
 		} else {
@@ -299,123 +313,6 @@ func (c *client) processBranchListRepository(ctx context.Context, rootDir, repoP
 
 	result.Duration = time.Since(startTime)
 	return result
-}
-
-// parseBranchListOutput parses git branch -vv output.
-func parseBranchListOutput(output string) []BranchInfo {
-	lines := strings.Split(strings.TrimSpace(output), "\n")
-	branches := make([]BranchInfo, 0, len(lines))
-
-	for _, line := range lines {
-		if line == "" {
-			continue
-		}
-
-		branch, ok := parseBranchLine(line)
-		if ok {
-			branches = append(branches, branch)
-		}
-	}
-
-	return branches
-}
-
-// parseBranchLine parses a single line from git branch -vv output.
-func parseBranchLine(line string) (BranchInfo, bool) {
-	branch := BranchInfo{}
-
-	// Check if this is the current branch (starts with *)
-	if strings.HasPrefix(line, "*") {
-		branch.IsHead = true
-		line = strings.TrimPrefix(line, "*")
-	}
-
-	line = strings.TrimSpace(line)
-
-	// Parse name, SHA, upstream, and message
-	parts := strings.Fields(line)
-	if len(parts) < 2 {
-		return branch, false
-	}
-
-	branch.Name = parts[0]
-	branch.SHA = parts[1]
-
-	// Check if remote branch
-	if strings.HasPrefix(branch.Name, "remotes/") {
-		branch.IsRemote = true
-		branch.Name = strings.TrimPrefix(branch.Name, "remotes/")
-	}
-
-	// Parse upstream (if present, in brackets)
-	if len(parts) > 2 && strings.HasPrefix(parts[2], "[") {
-		// Find the complete bracket content
-		bracketContent := ""
-		for i := 2; i < len(parts); i++ {
-			if bracketContent != "" {
-				bracketContent += " "
-			}
-			bracketContent += parts[i]
-			if strings.HasSuffix(parts[i], "]") {
-				break
-			}
-		}
-
-		// Remove brackets
-		bracketContent = strings.Trim(bracketContent, "[]")
-
-		// Parse upstream and ahead/behind info
-		if before, after, ok := strings.Cut(bracketContent, ":"); ok {
-			branch.Upstream = strings.TrimSpace(before)
-			statusPart := after
-			branch.AheadBy, branch.BehindBy = parseBranchAheadBehind(statusPart)
-		} else {
-			branch.Upstream = bracketContent
-		}
-	}
-
-	return branch, true
-}
-
-// parseBranchAheadBehind parses "ahead 2, behind 3" or "ahead 2" or "behind 3" from git branch -vv output.
-func parseBranchAheadBehind(status string) (ahead, behind int) {
-	status = strings.TrimSpace(status)
-
-	// Parse "ahead N"
-	if strings.Contains(status, "ahead") {
-		_, _ = fmt.Sscanf(extractNumberAfter(status, "ahead"), "%d", &ahead) //nolint:errcheck // Sscanf on a known numeric string is best-effort; zero value on failure is acceptable
-	}
-
-	// Parse "behind N"
-	if strings.Contains(status, "behind") {
-		_, _ = fmt.Sscanf(extractNumberAfter(status, "behind"), "%d", &behind) //nolint:errcheck // Sscanf on a known numeric string is best-effort; zero value on failure is acceptable
-	}
-
-	return ahead, behind
-}
-
-// extractNumberAfter extracts the number following a keyword.
-func extractNumberAfter(s, keyword string) string {
-	_, after, ok := strings.Cut(s, keyword)
-	if !ok {
-		return "0"
-	}
-
-	rest := strings.TrimSpace(after)
-
-	var num strings.Builder
-	for _, c := range rest {
-		if c >= '0' && c <= '9' {
-			num.WriteRune(c)
-		} else if num.Len() > 0 {
-			break
-		}
-	}
-
-	if num.Len() == 0 {
-		return "0"
-	}
-	return num.String()
 }
 
 // calculateBranchListSummary creates a summary of branch list results by status.

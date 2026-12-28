@@ -2,6 +2,7 @@ package branch
 
 import (
 	"context"
+	"path/filepath"
 	"testing"
 
 	"github.com/gizzahub/gzh-cli-gitforge/pkg/repository"
@@ -49,153 +50,6 @@ func TestValidateBranchName(t *testing.T) {
 				t.Errorf("validateBranchName(%q) error = %v, wantErr %v", tt.branch, err, tt.wantErr)
 			}
 		})
-	}
-}
-
-func TestManager_ParseBranchLine(t *testing.T) {
-	mgr := &manager{}
-
-	tests := []struct {
-		name     string
-		line     string
-		wantName string
-		wantSHA  string
-		// checked when set
-		wantUpstream string
-		wantHead     bool
-		wantErr      bool
-	}{
-		{
-			name:     "current branch",
-			line:     "* main  abc1234 [origin/main] Initial commit",
-			wantName: "main",
-			wantSHA:  "abc1234",
-			wantHead: true,
-			wantErr:  false,
-		},
-		{
-			name:     "non-current branch",
-			line:     "  feature/x  def5678 Add feature X",
-			wantName: "feature/x",
-			wantSHA:  "def5678",
-			wantHead: false,
-			wantErr:  false,
-		},
-		{
-			name:     "branch with upstream",
-			line:     "  feature/y  ghi9012 [origin/feature/y] Work in progress",
-			wantName: "feature/y",
-			wantSHA:  "ghi9012",
-			wantHead: false,
-			wantErr:  false,
-		},
-		{
-			name:         "branch of another worktree",
-			line:         "+ feature/z  abc1234 (/tmp/my trees/z) [origin/feature/z: ahead 1] Work (again) in progress",
-			wantName:     "feature/z",
-			wantSHA:      "abc1234",
-			wantUpstream: "origin/feature/z",
-		},
-		{
-			name:    "invalid line - too short",
-			line:    "* main",
-			wantErr: true,
-		},
-		{
-			name:    "empty line",
-			line:    "",
-			wantErr: true,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			branch, err := mgr.parseBranchLine(tt.line)
-
-			if (err != nil) != tt.wantErr {
-				t.Errorf("parseBranchLine() error = %v, wantErr %v", err, tt.wantErr)
-				return
-			}
-
-			if tt.wantErr {
-				return
-			}
-
-			if branch.Name != tt.wantName {
-				t.Errorf("Name = %q, want %q", branch.Name, tt.wantName)
-			}
-
-			if tt.wantUpstream != "" && branch.Upstream != tt.wantUpstream {
-				t.Errorf("Upstream = %q, want %q", branch.Upstream, tt.wantUpstream)
-			}
-
-			if branch.SHA != tt.wantSHA {
-				t.Errorf("SHA = %q, want %q", branch.SHA, tt.wantSHA)
-			}
-
-			if branch.IsHead != tt.wantHead {
-				t.Errorf("IsHead = %v, want %v", branch.IsHead, tt.wantHead)
-			}
-		})
-	}
-}
-
-func TestManager_ParseBranchList(t *testing.T) {
-	mgr := &manager{}
-
-	output := `* main  abc1234 [origin/main] Initial commit
-  feature/x  def5678 Add feature X
-  feature/y  ghi9012 [origin/feature/y] Work in progress`
-
-	branches, err := mgr.parseBranchList(output)
-	if err != nil {
-		t.Fatalf("parseBranchList() error = %v", err)
-	}
-
-	if len(branches) != 3 {
-		t.Fatalf("len(branches) = %d, want 3", len(branches))
-	}
-
-	// Check first branch (current)
-	if branches[0].Name != "main" {
-		t.Errorf("branches[0].Name = %q, want %q", branches[0].Name, "main")
-	}
-
-	if !branches[0].IsHead {
-		t.Error("branches[0].IsHead should be true")
-	}
-
-	// Check second branch
-	if branches[1].Name != "feature/x" {
-		t.Errorf("branches[1].Name = %q, want %q", branches[1].Name, "feature/x")
-	}
-
-	if branches[1].IsHead {
-		t.Error("branches[1].IsHead should be false")
-	}
-
-	// Check third branch
-	if branches[2].Name != "feature/y" {
-		t.Errorf("branches[2].Name = %q, want %q", branches[2].Name, "feature/y")
-	}
-
-	if branches[2].Upstream != "origin/feature/y" {
-		t.Errorf("branches[2].Upstream = %q, want %q", branches[2].Upstream, "origin/feature/y")
-	}
-}
-
-func TestManager_ParseBranchList_Empty(t *testing.T) {
-	mgr := &manager{}
-
-	output := ""
-
-	branches, err := mgr.parseBranchList(output)
-	if err != nil {
-		t.Fatalf("parseBranchList() error = %v", err)
-	}
-
-	if len(branches) != 0 {
-		t.Errorf("len(branches) = %d, want 0", len(branches))
 	}
 }
 
@@ -334,275 +188,6 @@ func isError(err, target error) bool {
 
 	// Simple check for wrapped error
 	return err.Error() != "" && target.Error() != ""
-}
-
-func TestParseAheadBehindFromStatus(t *testing.T) {
-	tests := []struct {
-		name       string
-		status     string
-		wantAhead  int
-		wantBehind int
-	}{
-		{
-			name:       "ahead only",
-			status:     "ahead 3",
-			wantAhead:  3,
-			wantBehind: 0,
-		},
-		{
-			name:       "behind only",
-			status:     "behind 5",
-			wantAhead:  0,
-			wantBehind: 5,
-		},
-		{
-			name:       "ahead and behind",
-			status:     "ahead 2, behind 3",
-			wantAhead:  2,
-			wantBehind: 3,
-		},
-		{
-			name:       "empty string",
-			status:     "",
-			wantAhead:  0,
-			wantBehind: 0,
-		},
-		{
-			name:       "no status",
-			status:     "up-to-date",
-			wantAhead:  0,
-			wantBehind: 0,
-		},
-		{
-			name:       "large numbers",
-			status:     "ahead 100, behind 50",
-			wantAhead:  100,
-			wantBehind: 50,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			ahead, behind := parseAheadBehindFromStatus(tt.status)
-			if ahead != tt.wantAhead {
-				t.Errorf("ahead = %d, want %d", ahead, tt.wantAhead)
-			}
-			if behind != tt.wantBehind {
-				t.Errorf("behind = %d, want %d", behind, tt.wantBehind)
-			}
-		})
-	}
-}
-
-func TestExtractNumber(t *testing.T) {
-	tests := []struct {
-		name    string
-		input   string
-		keyword string
-		want    string
-	}{
-		{
-			name:    "simple ahead",
-			input:   "ahead 5",
-			keyword: "ahead",
-			want:    "5",
-		},
-		{
-			name:    "keyword not found",
-			input:   "behind 3",
-			keyword: "ahead",
-			want:    "0",
-		},
-		{
-			name:    "multi-digit",
-			input:   "ahead 123",
-			keyword: "ahead",
-			want:    "123",
-		},
-		{
-			name:    "with comma after",
-			input:   "ahead 2, behind 3",
-			keyword: "ahead",
-			want:    "2",
-		},
-		{
-			name:    "empty string",
-			input:   "",
-			keyword: "ahead",
-			want:    "0",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := extractNumber(tt.input, tt.keyword)
-			if got != tt.want {
-				t.Errorf("extractNumber(%q, %q) = %q, want %q", tt.input, tt.keyword, got, tt.want)
-			}
-		})
-	}
-}
-
-func TestManager_ParseBranchLine_AheadBehind(t *testing.T) {
-	mgr := &manager{}
-
-	tests := []struct {
-		name         string
-		line         string
-		wantName     string
-		wantUpstream string
-		wantAhead    int
-		wantBehind   int
-	}{
-		{
-			name:         "branch ahead of upstream",
-			line:         "* main  abc1234 [origin/main: ahead 3] Latest commit",
-			wantName:     "main",
-			wantUpstream: "origin/main",
-			wantAhead:    3,
-			wantBehind:   0,
-		},
-		{
-			name:         "branch behind upstream",
-			line:         "  feature/x  def5678 [origin/feature/x: behind 5] Work in progress",
-			wantName:     "feature/x",
-			wantUpstream: "origin/feature/x",
-			wantAhead:    0,
-			wantBehind:   5,
-		},
-		{
-			name:         "branch ahead and behind",
-			line:         "  develop  ghi9012 [origin/develop: ahead 2, behind 4] Diverged",
-			wantName:     "develop",
-			wantUpstream: "origin/develop",
-			wantAhead:    2,
-			wantBehind:   4,
-		},
-		{
-			name:         "branch up-to-date (no status)",
-			line:         "  release/v1  jkl3456 [origin/release/v1] Release ready",
-			wantName:     "release/v1",
-			wantUpstream: "origin/release/v1",
-			wantAhead:    0,
-			wantBehind:   0,
-		},
-		{
-			name:         "branch without upstream",
-			line:         "  local-only  mno7890 Local branch",
-			wantName:     "local-only",
-			wantUpstream: "",
-			wantAhead:    0,
-			wantBehind:   0,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			branch, err := mgr.parseBranchLine(tt.line)
-			if err != nil {
-				t.Fatalf("parseBranchLine() error = %v", err)
-			}
-
-			if branch.Name != tt.wantName {
-				t.Errorf("Name = %q, want %q", branch.Name, tt.wantName)
-			}
-
-			if branch.Upstream != tt.wantUpstream {
-				t.Errorf("Upstream = %q, want %q", branch.Upstream, tt.wantUpstream)
-			}
-
-			if branch.AheadBy != tt.wantAhead {
-				t.Errorf("AheadBy = %d, want %d", branch.AheadBy, tt.wantAhead)
-			}
-
-			if branch.BehindBy != tt.wantBehind {
-				t.Errorf("BehindBy = %d, want %d", branch.BehindBy, tt.wantBehind)
-			}
-		})
-	}
-}
-
-func TestManager_ParseBranchLine_EdgeCases(t *testing.T) {
-	mgr := &manager{}
-
-	tests := []struct {
-		name    string
-		line    string
-		wantErr bool
-	}{
-		{
-			name:    "whitespace only",
-			line:    "   ",
-			wantErr: true,
-		},
-		{
-			name:    "just asterisk",
-			line:    "*",
-			wantErr: true,
-		},
-		{
-			name:    "branch with special chars",
-			line:    "  feature/my-cool_branch  abc1234 Some commit message",
-			wantErr: false,
-		},
-		{
-			name:    "very long branch name",
-			line:    "  very/long/nested/branch/name/that/goes/on/and/on  abc1234 Commit",
-			wantErr: false,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			_, err := mgr.parseBranchLine(tt.line)
-			if (err != nil) != tt.wantErr {
-				t.Errorf("parseBranchLine() error = %v, wantErr %v", err, tt.wantErr)
-			}
-		})
-	}
-}
-
-func TestExtractNumber_EdgeCases(t *testing.T) {
-	tests := []struct {
-		name    string
-		input   string
-		keyword string
-		want    string
-	}{
-		{
-			name:    "number at start",
-			input:   "ahead 10 behind 5",
-			keyword: "ahead",
-			want:    "10",
-		},
-		{
-			name:    "number at end",
-			input:   "ahead 10, behind 5",
-			keyword: "behind",
-			want:    "5",
-		},
-		{
-			name:    "no number after keyword",
-			input:   "ahead ",
-			keyword: "ahead",
-			want:    "0",
-		},
-		{
-			name:    "keyword at end without number",
-			input:   "some text ahead",
-			keyword: "ahead",
-			want:    "0",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := extractNumber(tt.input, tt.keyword)
-			if got != tt.want {
-				t.Errorf("extractNumber(%q, %q) = %q, want %q", tt.input, tt.keyword, got, tt.want)
-			}
-		})
-	}
 }
 
 func TestValidateBranchName_EdgeCases(t *testing.T) {
@@ -760,4 +345,37 @@ func TestListOptions_AllFields(t *testing.T) {
 	if opts.Remote != "origin" {
 		t.Errorf("Remote = %q, want %q", opts.Remote, "origin")
 	}
+}
+
+func TestBranchListingIgnoresWorktreePathAndSubject(t *testing.T) {
+	parent := t.TempDir()
+	dir := filepath.Join(parent, "repo")
+	gitCommit(t, parent, "init", "-b", "main", dir)
+	gitCommit(t, dir, "commit", "--allow-empty", "-m", "[fake/subject] initial")
+	gitCommit(t, dir, "remote", "add", "origin", filepath.Join(parent, "unused.git"))
+	gitCommit(t, dir, "update-ref", "refs/remotes/origin/topic", "HEAD")
+	gitCommit(t, dir, "branch", "--track", "topic", "origin/topic")
+	linked := filepath.Join(t.TempDir(), "trees) [fake] (again) here")
+	gitCommit(t, dir, "worktree", "add", linked, "topic")
+	gitCommit(t, linked, "commit", "--allow-empty", "-m", "[fake/subject] next")
+	repo := &repository.Repository{Path: dir}
+	mgr := NewManager()
+	topic, err := mgr.Get(t.Context(), repo, "topic")
+	if err != nil || topic.Upstream != "origin/topic" || topic.AheadBy != 1 || topic.IsHead {
+		t.Fatalf("linked branch: %+v, %v", topic, err)
+	}
+	main, err := mgr.Get(t.Context(), repo, "main")
+	if err != nil || main.Upstream != "" || !main.IsHead {
+		t.Fatalf("current branch: %+v, %v", main, err)
+	}
+	bulk, err := repository.NewClient().BulkBranchList(t.Context(), repository.BulkBranchListOptions{Directory: parent, Parallel: 1, MaxDepth: 1})
+	if err != nil || len(bulk.Repositories) != 1 {
+		t.Fatalf("bulk list: %+v, %v", bulk, err)
+	}
+	for _, b := range bulk.Repositories[0].Branches {
+		if b.Name == "topic" && b.Upstream == "origin/topic" && b.AheadBy == 1 && !b.IsHead {
+			return
+		}
+	}
+	t.Fatalf("linked branch missing or misreported: %+v", bulk.Repositories[0])
 }

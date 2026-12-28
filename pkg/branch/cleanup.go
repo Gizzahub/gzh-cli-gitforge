@@ -461,7 +461,7 @@ func (c *cleanupService) isBranchMerged(ctx context.Context, repo *repository.Re
 }
 
 // captureRemoteBranchSHA stores the full object name of the remote-tracking
-// ref. git branch -vv may leave an abbreviated SHA, which is not a reliable
+// ref. The branch list uses an abbreviated SHA, which is not a reliable
 // lease expect value.
 func (c *cleanupService) captureRemoteBranchSHA(ctx context.Context, repo *repository.Repository, branch *Branch) {
 	tip := branch.Ref
