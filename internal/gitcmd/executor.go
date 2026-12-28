@@ -356,7 +356,12 @@ func (e *Executor) RunQuiet(ctx context.Context, dir string, args ...string) (bo
 //
 //	branch, err := executor.RunOutput(ctx, "/path/to/repo", "rev-parse", "--abbrev-ref", "HEAD")
 func (e *Executor) RunOutput(ctx context.Context, dir string, args ...string) (string, error) {
-	result, err := e.Run(ctx, dir, args...)
+	return e.RunOutputWithEnv(ctx, dir, nil, args...)
+}
+
+// RunOutputWithEnv applies extra environment variables to this command only.
+func (e *Executor) RunOutputWithEnv(ctx context.Context, dir string, extraEnv []string, args ...string) (string, error) {
+	result, err := e.RunWithEnv(ctx, dir, extraEnv, args...)
 	if err != nil {
 		return "", err
 	}

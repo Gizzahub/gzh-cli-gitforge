@@ -382,6 +382,64 @@ func TestInUseMatcher_AcceptsAnyWorktreeEntry(t *testing.T) {
 	}
 }
 
+func TestInUseMatcher_RelativeCommonDir(t *testing.T) {
+	dir := testutil.TempGitRepoWithCommit(t)
+	runGit(t, dir, "branch", "-M", "main")
+	runGit(t, dir, "worktree", "add", "-b", "topic", filepath.Join(t.TempDir(), "linked"))
+	runGit(t, dir, "worktree", "add", "--detach", filepath.Join(t.TempDir(), "detached"))
+	executor := gitcmd.NewExecutor(gitcmd.WithEnv([]string{"GIT_COMMON_DIR=.git"}))
+	inUse, err := InUseMatcher(t.Context(), executor, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !inUse("main") || !inUse("topic") || inUse("other") {
+		t.Error("expected only main and topic to be protected")
+	}
+}
+
+func TestInUseMatcher_EmptyGitdirStillProtectsHead(t *testing.T) {
+	dir := testutil.TempGitRepoWithCommit(t)
+	runGit(t, dir, "worktree", "add", "-b", "topic", filepath.Join(t.TempDir(), "linked"))
+	if err := os.Truncate(filepath.Join(dir, ".git", "worktrees", "linked", "gitdir"), 0); err != nil {
+		t.Fatal(err)
+	}
+	inUse, err := InUseMatcher(t.Context(), gitcmd.NewExecutor(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !inUse("topic") {
+		t.Error("empty gitdir hid a linked HEAD")
+	}
+}
+
+func TestInUseMatcher_BareHead(t *testing.T) {
+	dir := t.TempDir()
+	runGit(t, dir, "init", "--bare")
+	runGit(t, dir, "symbolic-ref", "HEAD", "refs/heads/topic")
+	inUse, err := InUseMatcher(t.Context(), gitcmd.NewExecutor(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !inUse("topic") || inUse("other") {
+		t.Error("expected only the bare repository's HEAD to be protected")
+	}
+}
+
+func TestInUseMatcher_CorruptLinkedHead(t *testing.T) {
+	dir := testutil.TempGitRepoWithCommit(t)
+	runGit(t, dir, "worktree", "add", "-b", "topic", filepath.Join(t.TempDir(), "linked"))
+	head := filepath.Join(dir, ".git", "worktrees", "linked", "HEAD")
+	for _, data := range []string{"", "not an object id\n", "ref: refs/heads/\n"} {
+		if err := os.WriteFile(head, []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, err := InUseMatcher(t.Context(), gitcmd.NewExecutor(), dir)
+		if err == nil || !strings.Contains(err.Error(), filepath.Join("worktrees", "linked")) {
+			t.Errorf("HEAD %q: expected an error naming the worktree, got %v", data, err)
+		}
+	}
+}
+
 func TestInUseMatcher_FailsOnUnreadableHead(t *testing.T) {
 	dir := testutil.TempGitRepoWithCommit(t)
 	linked := filepath.Join(t.TempDir(), "linked")

@@ -187,7 +187,7 @@ func InUseMatcher(ctx context.Context, executor *gitcmd.Executor, repoPath strin
 	}
 	var names []string
 	for _, gitDir := range gitDirs {
-		head, err := headBranch(ctx, executor, gitDir)
+		head, err := headBranch(ctx, executor, repoPath, gitDir)
 		if err != nil {
 			return nil, fmt.Errorf("failed to read the branch of the worktree with the git directory %s: %w", gitDir, err)
 		}
@@ -235,12 +235,18 @@ func worktreeGitDirs(ctx context.Context, executor *gitcmd.Executor, repoPath st
 // "" if it is detached. It asks git, because how HEAD is stored varies: it can be
 // a file, a symbolic link or a reftable record. git worktree list does not do: it
 // omits the branch of a main worktree that has core.bare set.
-func headBranch(ctx context.Context, executor *gitcmd.Executor, gitDir string) (string, error) {
-	// Run there, as the executor refuses some characters of a path in an argument.
-	// The work tree is not used, but the one that core.worktree names may be gone.
-	head, err := executor.RunOutput(ctx, gitDir, "--git-dir=.", "--work-tree=.", "symbolic-ref", "--quiet", "HEAD")
+func headBranch(ctx context.Context, executor *gitcmd.Executor, repoPath, gitDir string) (string, error) {
+	// Keep the original working directory for relative GIT_COMMON_DIR values.
+	// GIT_DIR selects the worktree without passing path punctuation as arguments.
+	// The work tree itself is not used and core.worktree may point to a missing path.
+	env := []string{"GIT_DIR=" + gitDir}
+	head, err := executor.RunOutputWithEnv(ctx, repoPath, env, "--work-tree=.", "symbolic-ref", "--quiet", "HEAD")
 	if err == nil {
-		return strings.TrimPrefix(head, "refs/heads/"), nil
+		name := strings.TrimPrefix(head, "refs/heads/")
+		if name == "" {
+			return "", fmt.Errorf("empty branch name in symbolic HEAD %q", head)
+		}
+		return name, nil
 	}
 	var gitErr *gitcmd.GitError
 	if !errors.As(err, &gitErr) || gitErr.ExitCode != 1 {
@@ -248,7 +254,7 @@ func headBranch(ctx context.Context, executor *gitcmd.Executor, gitDir string) (
 	}
 	// A missing reftable HEAD also looks detached. Verify the exact ref:
 	// rev-parse can resolve a branch or tag named HEAD instead.
-	if _, err := executor.RunOutput(ctx, gitDir, "--git-dir=.", "--work-tree=.", "show-ref", "--verify", "--head", "HEAD"); err != nil {
+	if _, err := executor.RunOutputWithEnv(ctx, repoPath, env, "--work-tree=.", "show-ref", "--verify", "--head", "HEAD"); err != nil {
 		return "", err
 	}
 	return "", nil
