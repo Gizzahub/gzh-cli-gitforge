@@ -395,6 +395,15 @@ func (c *cleanupService) deleteLocalBranch(ctx context.Context, repo *repository
 			return err
 		}
 	}
+	// A worktree can start using this name without moving the branch tip,
+	// even while Execute is deleting earlier candidates.
+	isInUse, err := repository.InUseMatcher(ctx, c.executor, repo.Path)
+	if err != nil {
+		return fmt.Errorf("delete local %s: %w", branch.Name, err)
+	}
+	if isInUse(branch.Name) {
+		return fmt.Errorf("delete local %s: %s", branch.Name, repository.InUseReason)
+	}
 	return c.branchManager.Delete(ctx, repo, DeleteOptions{
 		Name:    branch.Name,
 		Force:   opts.Force,

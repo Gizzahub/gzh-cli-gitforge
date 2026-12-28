@@ -5,6 +5,7 @@ package branch
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -154,6 +155,18 @@ func TestCleanupService_ExecuteChecksAgain(t *testing.T) {
 		{"stale, unchanged", stale, func(*testing.T, string, *CleanupReport) {}, ""},
 		{"merged, branch moved", merged, move, "moved"},
 		{"stale, branch moved", stale, move, "moved"},
+		{"merged, linked worktree now uses equal name", merged, func(t *testing.T, dir string, _ *CleanupReport) {
+			t.Helper()
+			linked := filepath.Join(t.TempDir(), "linked")
+			gitCommit(t, dir, "worktree", "add", "--detach", linked, "topic")
+			gitCommit(t, linked, "symbolic-ref", "HEAD", "refs/heads/TOPIC")
+		}, repository.InUseReason},
+		{"stale, worktree state now unreadable", stale, func(t *testing.T, dir string, _ *CleanupReport) {
+			t.Helper()
+			if err := os.Mkdir(filepath.Join(dir, ".git", "BISECT_START"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}, "BISECT_START"},
 		{"merged, base rewound", merged, func(t *testing.T, dir string, _ *CleanupReport) {
 			t.Helper()
 			gitCommit(t, dir, "update-ref", "refs/heads/integ", "refs/heads/main")
