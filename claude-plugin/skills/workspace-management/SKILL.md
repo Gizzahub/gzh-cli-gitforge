@@ -117,16 +117,16 @@ ______________________________________________________________________
 gz-git workspace scan
 
 # Scan specific directory with depth
-gz-git workspace scan ~/mydevbox --depth 2
+gz-git workspace init ~/mydevbox --depth 2
 
 # Output to specific file
-gz-git workspace scan ~/mydevbox -o .gz-git.yaml
+gz-git workspace init ~/mydevbox --output-file .gz-git.yaml
 
 # Exclude patterns
-gz-git workspace scan ~/mydevbox --exclude "vendor,tmp,node_modules"
+gz-git workspace init ~/mydevbox --exclude "vendor,tmp,node_modules"
 
 # Include only matching patterns
-gz-git workspace scan ~/mydevbox --include "gzh-cli-*"
+gz-git workspace init ~/mydevbox --include "gzh-cli-*"
 ```
 
 **Workflow**: Scan first, then edit generated config to customize.
@@ -250,7 +250,7 @@ gz-git workspace sync
 
 ```bash
 # 1. Scan existing repos
-gz-git workspace scan ~/mydevbox -o .gz-git.yaml
+gz-git workspace init ~/mydevbox --output-file .gz-git.yaml
 
 # 2. Review and edit
 $EDITOR .gz-git.yaml

@@ -5,10 +5,11 @@ package cmd
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"strings"
+
+	"github.com/gizzahub/gzh-cli-gitforge/pkg/cliutil"
 
 	"github.com/spf13/cobra"
 
@@ -41,9 +42,6 @@ its plan uses existing remote-tracking refs. Patterns use Go path.Match syntax
 		Example: "  gz-git worktree sync\n  gz-git worktree sync --dry-run --format json\n  gz-git worktree sync ~/projects --scan-depth 2 --include 'feature/*'",
 		Args:    cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if format != "default" && format != "json" {
-				return fmt.Errorf("format must be default or json")
-			}
 			if depth < 1 {
 				return fmt.Errorf("scan-depth must be at least 1")
 			}
@@ -57,7 +55,7 @@ its plan uses existing remote-tracking refs. Patterns use Go path.Match syntax
 	cmd.Flags().BoolVarP(&dryRun, "dry-run", "n", false, "plan using existing tracking refs; do not fetch or change branches")
 	cmd.Flags().StringVar(&include, "include", "", "include branch glob (required parents are included)")
 	cmd.Flags().StringVar(&exclude, "exclude", "", "exclude branch glob (dependent children are blocked)")
-	cmd.Flags().StringVarP(&format, "format", "f", "default", "output format: default or json")
+	cliutil.BindOutput(cmd, &format, false, false)
 	cmd.Flags().IntVarP(&depth, "scan-depth", "d", repository.DefaultLocalScanDepth, "repository scan depth")
 	return cmd
 }
@@ -187,8 +185,8 @@ func loadWorktreeSyncConfig(root string) (*branch.WorktreeSyncConfig, error) {
 }
 
 func printWorktreeSync(cmd *cobra.Command, plans []*branch.WorktreeSyncPlan, format string) error {
-	if format == "json" {
-		return json.NewEncoder(cmd.OutOrStdout()).Encode(plans)
+	if cliutil.IsDocument(format) {
+		return cliutil.WriteDocument(cmd.OutOrStdout(), format, plans)
 	}
 	for _, plan := range plans {
 		if _, err := fmt.Fprintln(cmd.OutOrStdout(), plan.Repository); err != nil {

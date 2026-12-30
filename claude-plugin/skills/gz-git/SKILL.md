@@ -46,7 +46,9 @@ Most `gz-git` commands scan a directory for repositories and process them in par
 -r, --recursive          # Include nested repos/submodules
     --include REGEX      # Include repos matching pattern
     --exclude REGEX      # Exclude repos matching pattern
--f, --format FORMAT      # default, compact, json, llm
+-o, --output FORMAT      # text, json, yaml
+--llm                  # compact summary JSON
+--json                 # full indented JSON
     --watch              # Run continuously at intervals
     --interval DURATION  # Interval when watching
 ```
@@ -67,21 +69,21 @@ gz-git update -d 2 ~/projects --watch --interval 5m
 
 ```bash
 gz-git diff -d 2 ~/projects
-gz-git diff --staged --format compact ~/projects
+gz-git diff --staged --compact-table ~/projects
 gz-git diff --include-untracked --context 5 ~/projects
 ```
 
 ### Commit (Bulk)
 
 Default is preview; use `--yes` to commit.
-**CRITICAL FOR LLMs**: When generating commit messages automatically, ALWAYS use the `--json` flag. It is the most robust and efficient method for AI pipelines.
+**CRITICAL FOR LLMs**: When generating commit messages automatically, pass the message map with `--messages-json`. It is the most robust and efficient method for AI pipelines.
 
 ```bash
 gz-git commit --dry-run -d 2 ~/projects
 gz-git commit --yes -d 2 ~/projects
 gz-git commit --all "chore: sync all repos" --yes -d 2 ~/projects
 gz-git commit -m "frontend:feat: add login" -m "backend:fix: null check" --yes -d 2 ~/projects
-gz-git commit --json '{"repo1":"feat: one", "repo2":"fix: two"}' --yes -d 2 ~/projects  # BEST for LLMs
+gz-git commit --messages-json '{"repo1":"feat: one", "repo2":"fix: two"}' --yes -d 2 ~/projects  # BEST for LLMs
 gz-git commit --file /tmp/messages.json --yes -d 2 ~/projects
 ```
 
@@ -118,11 +120,11 @@ gz-git sync from-forge --provider gitlab --org devbox --include-subgroups --subg
 gz-git sync from-config -c sync.yaml --dry-run
 
 # Config Management
-gz-git sync config scan ~/mydevbox --strategy unified -o sync.yaml
+gz-git sync config scan ~/mydevbox --strategy unified --output-file sync.yaml
 gz-git sync config scan ~/mydevbox --strategy per-directory --no-gitignore
-gz-git sync config generate --provider gitlab --org devbox --token $TOKEN -o sync.yaml
+gz-git forge config generate --provider gitlab --org devbox --token $TOKEN --output-file sync.yaml
 gz-git sync config merge --provider gitlab --org another-group --into sync.yaml --mode append
-gz-git sync config init -o sample.yaml
+gz-git sync config init --output-file sample.yaml
 gz-git sync config validate -c sync.yaml
 ```
 
@@ -130,7 +132,7 @@ gz-git sync config validate -c sync.yaml
 
 ```bash
 gz-git watch
-gz-git watch /path/to/repo1 /path/to/repo2 --interval 5s --format llm
+gz-git watch /path/to/repo1 /path/to/repo2 --interval 5s --llm
 ```
 
 ### Stash / Tag

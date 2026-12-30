@@ -167,7 +167,7 @@ var configHierarchyCmd = &cobra.Command{
   gz-git config hierarchy --validate
 
   # Show compact format (less verbose)
-  gz-git config hierarchy --compact`),
+  gz-git config hierarchy --brief`),
 	Example: ``,
 	RunE:    runConfigHierarchy,
 }
@@ -214,7 +214,7 @@ func init() {
 	configShowCmd.Flags().BoolVar(&configLocal, "local", false, "Show project config (default)")
 
 	configHierarchyCmd.Flags().BoolVar(&validateFlag, "validate", false, "Validate all config files in hierarchy")
-	configHierarchyCmd.Flags().BoolVar(&compactFlag, "compact", false, "Show compact output")
+	configHierarchyCmd.Flags().BoolVar(&compactFlag, "brief", false, "Show compact output")
 
 	// Profile creation flags
 	configProfileCreateCmd.Flags().StringVar(&profileProvider, "provider", "", "Forge provider (github, gitlab, gitea)")

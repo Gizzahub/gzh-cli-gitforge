@@ -65,20 +65,20 @@ Most day-to-day commands are **bulk commands**: they scan a directory for Git re
 
 ### Common Bulk Flags
 
-| Flag           | Short | Description                                        | Default   |
-| -------------- | ----- | -------------------------------------------------- | --------- |
-| `--scan-depth` | `-d`  | Directory depth to scan for repositories           | `1`       |
-| `--parallel`   | `-j`  | Number of parallel operations                      | `10`      |
-| `--dry-run`    | `-n`  | Preview without executing                          | `false`   |
-| `--recursive`  | `-r`  | Recursively include nested repos and submodules    | `false`   |
-| `--include`    |       | Include repositories whose relative path matches   |           |
-| `--exclude`    |       | Exclude repositories whose relative path matches   |           |
-| `--select`     |       | `all` (every scanned repo) or `listed`             | `all`     |
-| `--repo`       |       | With `--select listed`: one repo (repeatable)      |           |
-| `--repos-from` |       | With `--select listed`: path list file (`-` stdin) |           |
-| `--format`     | `-f`  | Output format: `default`, `compact`, `json`, `llm` | `default` |
-| `--watch`      |       | Run continuously at intervals                      | `false`   |
-| `--interval`   |       | Interval when watching                             | `5m`      |
+| Flag           | Short | Description                                        | Default |
+| -------------- | ----- | -------------------------------------------------- | ------- |
+| `--scan-depth` | `-d`  | Directory depth to scan for repositories           | `1`     |
+| `--parallel`   | `-j`  | Number of parallel operations                      | `10`    |
+| `--dry-run`    | `-n`  | Preview without executing                          | `false` |
+| `--recursive`  | `-r`  | Recursively include nested repos and submodules    | `false` |
+| `--include`    |       | Include repositories whose relative path matches   |         |
+| `--exclude`    |       | Exclude repositories whose relative path matches   |         |
+| `--select`     |       | `all` (every scanned repo) or `listed`             | `all`   |
+| `--repo`       |       | With `--select listed`: one repo (repeatable)      |         |
+| `--repos-from` |       | With `--select listed`: path list file (`-` stdin) |         |
+| `--format`     | `-f`  | Output format: `text`, `json`, `yaml`              | `text`  |
+| `--watch`      |       | Run continuously at intervals                      | `false` |
+| `--interval`   |       | Interval when watching                             | `5m`    |
 
 `--include` and `--exclude` (and `defaults.scan.exclude`) match the repository
 path relative to the scan directory, slash separated, with `.` for the scan
@@ -114,16 +114,39 @@ gz-git commit --select listed --repo api -m 'api:fix: retry'
 printf 'api\nweb\n' | gz-git status --select listed --repos-from -
 ```
 
-### Output Formats
+### Output formats
 
-- `default`: human-readable, multi-line output
-- `compact`: one-line summary per repository/event
-- `json`: machine-readable output (CI / scripting)
-- `llm`: prompt-friendly output for LLM tooling
+Single-document commands accept `-o/--output` and `-f/--format` with
+`text`, `json` or `yaml`. Output selection is local to the command.
 
-The `llm` format drops zero values and empty lists. A result with nothing left to
-print is written as `RESULT: none`. The [agent interface](agent-interface.md)
-defines how automation reads `status`.
+| Option                           | Result                |
+| -------------------------------- | --------------------- |
+| `--json`                         | Full, indented JSON   |
+| `--json --compact`               | Full, one-line JSON   |
+| `--summary`                      | Indented summary JSON |
+| `--llm` or `--summary --compact` | One-line summary JSON |
+
+`--json --llm` selects full, indented JSON. `--full` and `--pretty` override
+the corresponding preset axis. Conflicting selections fail before execution.
+Summaries preserve all fields when a command has no separate projection. See
+the [status report](agent-interface.md) for the reduced status fields.
+
+Automatic selection applies to `status`, `info`, `diff`, `worktree list`,
+`version`, `doctor`, history reports, `workspace list` and workspace and forge
+status. Explicit options take precedence over `GZH_OUTPUT` (text, json, llm or
+yaml), then agent detection by `CODEX_THREAD_ID`, `CLAUDECODE=1` or a supported
+`AI_AGENT`. Other commands use their own default. `--quiet` cannot be combined
+with `--verbose` or `--debug`. Use `--output text` when a script expects text.
+
+For short human tables use `--compact-table`. The old `--format llm` produced
+labelled text. Use `--llm` for JSON. Use `--messages-json` for commit message
+input, `--output-file` for config or plan paths, `--full-config` for generated
+config fields and `--force` for operations that used `-f`. Use `--export-format`
+for CSV and Markdown history exports. The root's Markdown reference uses
+`--help-format llm`. Text-only commands, interactive prompts and wire protocols
+have their own help. `integrate` keeps its existing `--json` wire format. Watch
+streams emit one object per event. Commands that delegate to Git or another
+process leave arguments after `--` with that process.
 
 ## Core Operations (Bulk)
 
@@ -134,7 +157,7 @@ Scan repositories and show working tree + ahead/behind summary.
 ```bash
 gz-git status [directory] [flags]
 gz-git status -d 2 ~/projects
-gz-git status --format compact ~/projects
+gz-git status --compact-table ~/projects
 gz-git status --watch --interval 30s -d 2 ~/projects
 ```
 
@@ -214,7 +237,7 @@ gz-git diff [directory] [flags]
 gz-git diff -d 2 ~/projects
 gz-git diff --staged ~/projects
 gz-git diff --include-untracked --context 5 ~/projects
-gz-git diff --no-content --format compact ~/projects
+gz-git diff --no-content --compact-table ~/projects
 ```
 
 Each repository is named by its path relative to the scan directory, slash
@@ -222,8 +245,7 @@ separated, with `.` for the scan directory itself; `commit` uses the same
 names, so a diff result's `path` is a valid commit message key. In JSON output
 `truncated` is always present: `true` means the diff is incomplete because of
 the size limit, either `diff_content` was cut or an untracked file was left out
-(see `omitted_files`). The `llm` format drops false values, so there an absent
-`TRUNCATED` means false. A nested repository that is not a submodule is left
+(see `omitted_files`). The JSON summary retains the same truncation markers. A nested repository that is not a submodule is left
 out of the diff, as `commit` leaves it out, and is named in every format
 (`nested_repos` in JSON and llm, a "left out nested repository" line or list
 in text), even when the repository holding it is otherwise clean; a run whose
@@ -267,7 +289,7 @@ gz-git commit --stage staged --file messages.json --yes
 | `--file <path\|->`             | Read the per-repo message map (JSON or YAML) from a file or stdin. An empty or null map is an error.                                                                                                            |
 | `--auto-message`               | With a message map, generate a message for each dirty repository the map leaves out instead of refusing.                                                                                                        |
 
-**Message maps.** At most one of `--file`, `--json` and `--yaml` may be given;
+**Message maps.** At most one of `--file`, `--messages-json` and `--yaml` may be given;
 piped stdin is read only when none of them is. `-m repo:message` entries are
 laid over the map. A key is the repository path relative to the scan directory
 (`group/api`), its last segment (`api`), or its absolute path; the scan
@@ -370,7 +392,7 @@ Monitor repositories for changes in real-time.
 gz-git watch [paths...] [flags]
 gz-git watch
 gz-git watch /path/to/repo1 /path/to/repo2
-gz-git watch --interval 5s --format compact
+gz-git watch --interval 5s --compact-table
 ```
 
 More details: [docs/commands/watch.md](watch.md).
@@ -391,7 +413,7 @@ gz-git forge from --provider gitlab --org mygroup --path ./repos --base-url http
 Generate a workspace config from a forge provider (GitHub, GitLab, Gitea).
 
 ```bash
-gz-git forge config generate --provider gitlab --org mygroup -o .gz-git.yaml
+gz-git forge config generate --provider gitlab --org mygroup --output-file .gz-git.yaml
 gz-git workspace sync
 ```
 
@@ -428,8 +450,8 @@ stray branches. Bulk like the rest — `-d/--scan-depth` applies.
 ```bash
 gz-git info                       # current directory, depth 1
 gz-git info -d 3 ~/projects       # scan 3 levels deep
-gz-git info --compact             # drop columns nothing has anything to report in
-gz-git info --full                # per-repository detail block instead of the table
+gz-git info --hide-empty             # drop columns nothing has anything to report in
+gz-git info --details                # per-repository detail block instead of the table
 gz-git info --audit               # machine-readable branch audit (JSON)
 ```
 

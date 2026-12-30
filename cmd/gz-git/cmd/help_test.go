@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/gizzahub/gzh-cli-gitforge/pkg/cliutil"
+
 	"github.com/spf13/pflag"
 )
 
@@ -30,7 +32,11 @@ func runRootHelp(t *testing.T, args ...string) (string, error) {
 			if c.Name() != "help" {
 				continue
 			}
+			cliutil.ResetOutput(c)
 			c.Flags().VisitAll(func(f *pflag.Flag) {
+				if cliutil.IsOutputFlag(f.Name) {
+					return
+				}
 				_ = f.Value.Set(f.DefValue)
 				f.Changed = false
 			})
@@ -137,7 +143,7 @@ func TestHelpRejectsAmbiguousFlagUse(t *testing.T) {
 		want string
 	}{
 		{name: "format without all", args: []string{"--format", "json"}, want: "--format requires --all"},
-		{name: "unknown format", args: []string{"--all", "--format", "yaml"}, want: "unsupported --format"},
+		{name: "unknown format", args: []string{"--all", "--format", "bogus"}, want: "unsupported output format"},
 		{name: "unknown topic", args: []string{"--all", "no-such-command"}, want: "unknown help topic"},
 	}
 	for _, tc := range cases {

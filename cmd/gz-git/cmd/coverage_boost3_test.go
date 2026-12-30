@@ -138,9 +138,7 @@ func TestDisplayDiffResultsAll(t *testing.T) {
 	// format via package flag if any
 	for _, format := range []string{"default", "compact", "json", "llm"} {
 		// set diff format flag if exists
-		if f := diffCmd.Flags().Lookup("format"); f != nil {
-			_ = f.Value.Set(format)
-		}
+		diffFlags.Format = format
 		captureStdout(t, func() {
 			displayDiffResults(res)
 			displayDiffResultsDefault(res)

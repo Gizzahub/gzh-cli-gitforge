@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gizzahub/gzh-cli-gitforge/pkg/cliutil"
+
 	"github.com/spf13/cobra"
 
 	"github.com/gizzahub/gzh-cli-gitforge/pkg/branch"
@@ -49,7 +51,7 @@ By default:
   gz-git info --verbose
 
   # Shorter lines: hide columns that have nothing to report anywhere
-  gz-git info --compact
+  gz-git info --hide-empty
 
   # Machine-readable branch audit for an agent to act on
   gz-git info --audit
@@ -66,14 +68,30 @@ func init() {
 
 	// Add info-specific flags
 	infoCmd.Flags().IntVar(&itemLimit, "limit", 10, "max items to show in lists (branches, remotes)")
-	infoCmd.Flags().BoolVar(&infoFull, "full", false, "show the per-repository detail block instead of the one-line table")
-	infoCmd.Flags().BoolVar(&infoCompact, "compact", false,
+	infoCmd.Flags().BoolVar(&infoFull, "details", false, "show the per-repository detail block instead of the one-line table")
+	infoCmd.Flags().BoolVar(&infoCompact, "hide-empty", false,
 		"drop table columns that have nothing to report for any repository")
 	infoCmd.Flags().BoolVar(&infoAudit, "audit", false,
 		"emit a machine-readable branch audit (JSON) with typed findings and remediations")
 }
 
+func validateInfoOutput(cmd *cobra.Command) error {
+	if infoAudit && (infoFull || infoCompact || cliutil.HasOutputSelection(cmd) && !cliutil.IsDocument(infoFlags.Format)) {
+		return fmt.Errorf("--audit requires JSON or YAML output")
+	}
+	if (infoFull || infoCompact) && cliutil.HasOutputSelection(cmd) && cliutil.IsDocument(infoFlags.Format) {
+		return fmt.Errorf("--details and --hide-empty require text output")
+	}
+	if (infoFull || infoCompact) && !cliutil.HasOutputSelection(cmd) {
+		infoFlags.Format = "default"
+	}
+	return nil
+}
+
 func runInfo(cmd *cobra.Command, args []string) error {
+	if err := validateInfoOutput(cmd); err != nil {
+		return err
+	}
 	ctx := context.Background()
 
 	// Load config with profile support
@@ -154,10 +172,14 @@ func runInfo(cmd *cobra.Command, args []string) error {
 	)
 
 	if infoAudit {
-		return runInfoAudit(cmd.OutOrStdout(), result, enrichment, directory, autofixOverrides, time.Now())
+		format := infoFlags.Format
+		if !cliutil.HasOutputSelection(cmd) {
+			format = "json"
+		}
+		return runInfoAudit(cmd.OutOrStdout(), format, result, enrichment, directory, autofixOverrides, time.Now())
 	}
 
-	if infoFlags.Format == "json" || infoFlags.Format == "llm" {
+	if cliutil.IsMachineFormat(infoFlags.Format) {
 		return displayInfoResultsStructured(result, enrichment, infoFlags.Format)
 	}
 
@@ -166,7 +188,7 @@ func runInfo(cmd *cobra.Command, args []string) error {
 		return nil
 	}
 
-	renderInfoTable(cmd.OutOrStdout(), result, enrichment, verbose, infoCompact)
+	renderInfoTable(cmd.OutOrStdout(), result, enrichment, verbose, infoCompact || infoFlags.Format == "compact")
 
 	return nil
 }
@@ -381,7 +403,7 @@ func displayInfoResultsStructured(result *repository.BulkStatusResult, enrichmen
 	return writeBulkOutput(format, output)
 }
 
-// The functions below read the remote owner, which only --full reports now:
+// The functions below read the remote owner, which only --details reports now:
 // the table's REMOTE column is presence-only, so "which owner" moved here.
 
 // ownerNote flags a repository whose remote points at a different owner than

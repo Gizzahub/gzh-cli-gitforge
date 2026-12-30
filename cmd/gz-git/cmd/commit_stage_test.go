@@ -101,7 +101,7 @@ func TestCommitFileRejectsEmptyAndConflictingSources(t *testing.T) {
 
 	commitJSON = `{"svc":"x"}`
 	if err := runCommit(commitCmd, []string{parent}); err == nil || !strings.Contains(err.Error(), "give only one") {
-		t.Errorf("--file with --json error = %v, want a single-source refusal", err)
+		t.Errorf("--file with --messages-json error = %v, want a single-source refusal", err)
 	}
 	if headSubject(t, repo) != before {
 		t.Error("a commit was created despite the refusal")

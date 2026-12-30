@@ -19,7 +19,7 @@ import (
 // only when a flag is set is still declared mutating. Read-only means the
 // command changes no repository, remote, forge, config, credential or run
 // state. Printing, writing only a file the caller names (for example
-// --output), temporary files and directories that are always removed, and
+// --output-file), temporary files and directories that are always removed, and
 // gz-git's own empty config directories created on first use stay read-only.
 // A file gz-git keeps on its own initiative (history snapshots, failure
 // diagnostics under its state directory) is declared as filesystem. A fetch

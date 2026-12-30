@@ -17,17 +17,17 @@ This skill covers synchronization from Git forges (GitHub, GitLab, Gitea) using 
 
 ## Overview
 
-| Command                | Purpose                                    |
-| ---------------------- | ------------------------------------------ |
-| `sync from-forge`      | Clone/update repos directly from forge API |
-| `sync config generate` | Generate config file from forge API        |
-| `sync status`          | Check repository health and divergence     |
-| `sync setup`           | Interactive setup wizard                   |
+| Command                 | Purpose                                    |
+| ----------------------- | ------------------------------------------ |
+| `sync from-forge`       | Clone/update repos directly from forge API |
+| `forge config generate` | Generate config file from forge API        |
+| `sync status`           | Check repository health and divergence     |
+| `sync setup`            | Interactive setup wizard                   |
 
 **Key Difference**:
 
 - `sync from-forge`: One-off direct sync (no config file)
-- `sync config generate` + `workspace sync`: Config-based workflow
+- `forge config generate` + `workspace sync`: Config-based workflow
 
 ______________________________________________________________________
 
@@ -214,22 +214,22 @@ Generate `.gz-git.yaml` from forge API for `workspace sync`:
 
 ```bash
 # Generate config from GitLab
-gz-git sync config generate \
+gz-git forge config generate \
   --provider gitlab \
   --org devbox \
   --target ~/repos \
   --token $GITLAB_TOKEN \
-  -o .gz-git.yaml
+  --output-file .gz-git.yaml
 
 # With subgroups
-gz-git sync config generate \
+gz-git forge config generate \
   --provider gitlab \
   --org parent-group \
   --target ~/repos \
   --token $GITLAB_TOKEN \
   --include-subgroups \
   --subgroup-mode flat \
-  -o .gz-git.yaml
+  --output-file .gz-git.yaml
 
 # Then use workspace commands
 gz-git workspace sync
@@ -346,12 +346,12 @@ gz-git sync from-forge \
   --include-subgroups
 
 # 2. Generate config for future syncs
-gz-git sync config generate \
+gz-git forge config generate \
   --provider gitlab \
   --org devbox \
   --target ~/mydevbox \
   --token $GITLAB_TOKEN \
-  -o ~/mydevbox/.gz-git.yaml
+  --output-file ~/mydevbox/.gz-git.yaml
 
 # 3. Future syncs via workspace
 cd ~/mydevbox
@@ -483,17 +483,17 @@ ______________________________________________________________________
 
 ## Quick Reference
 
-| Task                   | Command                                        |
-| ---------------------- | ---------------------------------------------- |
-| Sync GitHub org        | `sync from-forge --provider github --org NAME` |
-| Sync GitLab group      | `sync from-forge --provider gitlab --org NAME` |
-| Include subgroups      | `--include-subgroups --subgroup-mode flat`     |
-| Self-hosted GitLab     | `--base-url URL --ssh-port PORT`               |
-| Generate config        | `sync config generate -o .gz-git.yaml`         |
-| Check status           | `sync status --target DIR`                     |
-| Dry run                | `--dry-run`                                    |
-| Preserve local changes | `--strategy pull`                              |
-| Use profile            | `--profile work`                               |
+| Task                   | Command                                            |
+| ---------------------- | -------------------------------------------------- |
+| Sync GitHub org        | `sync from-forge --provider github --org NAME`     |
+| Sync GitLab group      | `sync from-forge --provider gitlab --org NAME`     |
+| Include subgroups      | `--include-subgroups --subgroup-mode flat`         |
+| Self-hosted GitLab     | `--base-url URL --ssh-port PORT`                   |
+| Generate config        | `forge config generate --output-file .gz-git.yaml` |
+| Check status           | `sync status --target DIR`                         |
+| Dry run                | `--dry-run`                                        |
+| Preserve local changes | `--strategy pull`                                  |
+| Use profile            | `--profile work`                                   |
 
 ______________________________________________________________________
 
@@ -510,5 +510,5 @@ ______________________________________________________________________
 **Recommended Workflow**:
 
 1. `sync from-forge` for initial clone
-1. `sync config generate` to create config
+1. `forge config generate` to create config
 1. `workspace sync` for daily operations

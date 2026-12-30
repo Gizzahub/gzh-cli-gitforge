@@ -49,7 +49,7 @@ GitLab의 비어 있는 프로젝트에 템플릿의 특정 커밋을 복사해 
 Worker 설정을 지원한다. 이미 적용된 값도 속성의 전체 값이 정확히 같아야 한다.
 
 ```sh
-gz-git forge bootstrap plan --input /absolute/path/request.json --output /absolute/path/plan.json
+gz-git forge bootstrap plan --input /absolute/path/request.json --output-file /absolute/path/plan.json
 gz-git forge bootstrap apply --plan /absolute/path/plan.json --confirm 'sha256:실제-계획-다이제스트' --commit-model 'gpt-6.1-sol'
 ```
 
@@ -80,7 +80,7 @@ CE 저장소 ID와 시드 출처는 기록한다. 시드 자체에도 실제 루
 템플릿 프로젝트의 이름·설정·목적지 경로를 명시한다.
 
 ```sh
-gz-git forge bootstrap plan --input /absolute/path/template-request.json --seed-dir /absolute/path/prepared-template --output /absolute/path/template-plan.json
+gz-git forge bootstrap plan --input /absolute/path/template-request.json --seed-dir /absolute/path/prepared-template --output-file /absolute/path/template-plan.json
 ```
 
 이 경로는 기존 저장소의 CE 실행을 우회하는 일반 작업 경로가 아니다. 도구가

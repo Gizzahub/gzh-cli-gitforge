@@ -41,7 +41,7 @@ gz-git workspace init . --template
 gz-git workspace init . --explain-defaults
 
 # 출력 파일 지정
-gz-git workspace init . -o myworkspace.yaml
+gz-git workspace init . --output-file myworkspace.yaml
 ```
 
 ### Kind 옵션
@@ -180,7 +180,7 @@ gz-git workspace sync --strategy reset
 
 # 출력 포맷 지정
 gz-git workspace sync --format json
-gz-git workspace sync --format llm
+gz-git workspace sync --llm
 ```
 
 ### Preview 출력 예시
@@ -228,9 +228,9 @@ git -C /path/to/repo config --local workflow.integrationBranch master
 `workspace sync`는 다음 포맷을 지원합니다.
 
 - `default`: 사람 친화형 미리보기/요약 출력
-- `compact`: 더 간결한 요약 출력
-- `json`: 기계 파싱용 JSON 출력 (`--verbose`와 함께 pretty JSON)
-- `llm`: LLM 친화형 구조화 텍스트 출력
+- `--json`: 들여쓴 전체 JSON
+- `--json --compact`: 한 줄 전체 JSON
+- `--llm`: 한 줄 요약 JSON
 
 ### Strategy
 
@@ -426,7 +426,7 @@ Forge API에서 config 생성 (`forge config generate`와 동일).
 gz-git workspace generate-config \
   --provider gitlab \
   --org mygroup \
-  -o .gz-git.yaml
+  --output-file .gz-git.yaml
 ```
 
 ## Config 형식
@@ -533,7 +533,7 @@ gz-git workspace sync
 
 ```bash
 # 1. Config 생성
-gz-git workspace init . -o team-workspace.yaml
+gz-git workspace init . --output-file team-workspace.yaml
 
 # 2. Git에 커밋
 git add team-workspace.yaml
@@ -551,7 +551,7 @@ gz-git workspace generate-config \
   --provider gitlab \
   --org myteam \
   --include-subgroups \
-  -o .gz-git.yaml
+  --output-file .gz-git.yaml
 
 # 정기 동기화
 gz-git workspace sync

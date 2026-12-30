@@ -139,7 +139,7 @@ func editMessagesInEditor(result *repository.BulkCommitResult) (messages map[str
 		// Check for specific error types
 		exitErr := &exec.ExitError{}
 		if errors.As(err, &exitErr) {
-			return nil, fmt.Errorf("editor exited with code %d: consider using --json instead", exitErr.ExitCode())
+			return nil, fmt.Errorf("editor exited with code %d: consider using --messages-json instead", exitErr.ExitCode())
 		}
 		return nil, fmt.Errorf("failed to run editor '%s': %w", editor, err)
 	}

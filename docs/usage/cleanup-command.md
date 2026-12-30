@@ -60,20 +60,20 @@ JSON 스키마: `gz-git.cleanup.branch/v1`.
 
 ## 주요 옵션
 
-| 옵션                                               | 설명                                                             | 기본값    |
-| -------------------------------------------------- | ---------------------------------------------------------------- | --------- |
-| `--merged` / `--stale` / `--gone` / `--superseded` | 정리 타입 (하나 이상 필수)                                       | 없음      |
-| `--bots`                                           | 봇 이름만 (`dependabot/` `renovate/` `github-actions/`)          | false     |
-| `--stale-days`                                     | stale 기준 일수                                                  | 30        |
-| `-n, --dry-run`                                    | 미리보기                                                         | true      |
-| `--force`                                          | 실제 삭제 (dry-run 해제)                                         | false     |
-| `-y, --yes`                                        | 벌크 삭제 확인 생략 (비대화형에서 필요)                          | false     |
-| `-r, --remote`                                     | `--merged`(조상) 또는 `--superseded`(버전 충족)일 때만 원격 삭제 | false     |
-| `--protect`                                        | 추가 보호 이름 (쉼표 구분)                                       | 없음      |
-| `--base`                                           | merge 판정 base. 커밋으로 해석되지 않으면 오류                   | 자동      |
-| `--format`                                         | `default`, `compact`, `json`, `llm`                              | `default` |
-| `-d, --scan-depth`                                 | 스캔 깊이                                                        | 1         |
-| `-j, --parallel`                                   | 병렬 수                                                          | 10        |
+| 옵션                                               | 설명                                                             | 기본값 |
+| -------------------------------------------------- | ---------------------------------------------------------------- | ------ |
+| `--merged` / `--stale` / `--gone` / `--superseded` | 정리 타입 (하나 이상 필수)                                       | 없음   |
+| `--bots`                                           | 봇 이름만 (`dependabot/` `renovate/` `github-actions/`)          | false  |
+| `--stale-days`                                     | stale 기준 일수                                                  | 30     |
+| `-n, --dry-run`                                    | 미리보기                                                         | true   |
+| `--force`                                          | 실제 삭제 (dry-run 해제)                                         | false  |
+| `-y, --yes`                                        | 벌크 삭제 확인 생략 (비대화형에서 필요)                          | false  |
+| `-r, --remote`                                     | `--merged`(조상) 또는 `--superseded`(버전 충족)일 때만 원격 삭제 | false  |
+| `--protect`                                        | 추가 보호 이름 (쉼표 구분)                                       | 없음   |
+| `--base`                                           | merge 판정 base. 커밋으로 해석되지 않으면 오류                   | 자동   |
+| `--format`                                         | `text`, `json`, `yaml`                                           | `text` |
+| `-d, --scan-depth`                                 | 스캔 깊이                                                        | 1      |
+| `-j, --parallel`                                   | 병렬 수                                                          | 10     |
 
 `--force`는 `git branch -D`가 아니다. dry-run을 끄는 스위치다.
 

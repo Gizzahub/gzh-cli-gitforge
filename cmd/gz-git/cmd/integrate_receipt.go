@@ -50,7 +50,7 @@ Exit Codes:
 func init() {
 	integrateCmd.AddCommand(integrateReceiptCmd)
 	integrateReceiptCmd.Flags().StringVar(&integrateReceiptRecord, "record", "", "durable-evidence record of the run to read: <id>@<generation> (required)")
-	integrateReceiptCmd.Flags().BoolVar(&integrateReceiptJSON, "json", false, "print the receipt document as JSON (default prints a human summary)")
+	cliutil.BindProtocol(integrateReceiptCmd, &integrateReceiptJSON, false)
 }
 
 func runIntegrateReceipt(cmd *cobra.Command, args []string) error {
@@ -68,7 +68,7 @@ func runIntegrateReceipt(cmd *cobra.Command, args []string) error {
 		ExecutionID: executionID,
 		Generation:  generation,
 	})
-	if !quiet {
+	if !quiet || integrateReceiptJSON {
 		out := cmd.OutOrStdout()
 		if integrateReceiptJSON {
 			data, marshalErr := json.Marshal(receipt)

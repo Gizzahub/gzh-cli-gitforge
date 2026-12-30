@@ -59,7 +59,6 @@ func (r *ValidationResult) HasIssues() bool {
 
 func (f CommandFactory) newValidateCmd() *cobra.Command {
 	var configPath string
-	var verbose bool
 
 	cmd := &cobra.Command{
 		Use:   "validate",
@@ -93,7 +92,7 @@ func (f CommandFactory) newValidateCmd() *cobra.Command {
 			}
 
 			// Print results
-			printValidationResult(out, result, verbose)
+			printValidationResult(out, result, cliutil.Verbose(cmd))
 
 			// For workspace config, also try to load with existing loader for additional validation
 			// Skip this for clone config as it uses a different loader
@@ -116,7 +115,6 @@ func (f CommandFactory) newValidateCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVarP(&configPath, "config", "c", "", "Path to config file (auto-detects "+DefaultConfigFile+")")
-	cmd.Flags().BoolVarP(&verbose, "verbose", "v", false, "Show all suggestions and recommendations")
 
 	return cmd
 }

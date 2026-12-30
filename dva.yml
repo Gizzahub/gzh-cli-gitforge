@@ -33,7 +33,7 @@ ci:
     staged-integrity:
       run: make verify-commit
     canonical-full:
-      run: make verify-full
+      run: 'MDFORMAT_BASE="${DVA_BASE:-${MDFORMAT_BASE:-origin/master}}" make verify-full'
     integrate-gate:
       run: 'make quality-check-validate && MDFORMAT_BASE="${DVA_BASE:?missing integration base}" make verify-full'
     validate-ce-context:

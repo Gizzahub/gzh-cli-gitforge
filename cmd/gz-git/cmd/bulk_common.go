@@ -103,7 +103,7 @@ func addBulkFlagsWithOpts(cmd *cobra.Command, flags *BulkCommandFlags, opts Bulk
 	}
 
 	if !opts.SkipFormat {
-		cmd.Flags().StringVar(&flags.Format, "format", "default", "output format: default, compact, json, llm")
+		cliutil.BindOutput(cmd, &flags.Format, cmd == statusCmd || cmd == infoCmd || cmd == diffCmd || cmd == worktreeListCmd, true)
 	}
 	if !opts.SkipDryRun {
 		cmd.Flags().BoolVarP(&flags.DryRun, "dry-run", "n", false, "show what would be done without doing it")
@@ -657,12 +657,12 @@ func writeBulkOutput(format string, output any) error {
 // writeBulkOutputTo reports a failed write to its caller: a script reading the
 // machine format must not see exit 0 for a document it never received.
 func writeBulkOutputTo(w io.Writer, format string, output any) error {
-	switch format {
-	case "json":
-		if err := cliutil.WriteJSON(w, output, true); err != nil {
+	switch {
+	case cliutil.IsDocument(format):
+		if err := cliutil.WriteDocument(w, format, output); err != nil {
 			return fmt.Errorf("write json output: %w", err)
 		}
-	case "llm":
+	case format == "llm":
 		if err := cliutil.WriteLLM(w, output); err != nil {
 			return fmt.Errorf("write llm output: %w", err)
 		}

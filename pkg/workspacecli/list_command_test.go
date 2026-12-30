@@ -153,7 +153,7 @@ func TestListCmdRelativeConfigIsReportedAbsolute(t *testing.T) {
 
 func TestListCmdRefusals(t *testing.T) {
 	path := writeWorkspaceListConfig(t, t.TempDir())
-	if _, err := runListCmd(t, "-c", path, "--format", "csv"); err == nil || !strings.Contains(err.Error(), "invalid format") {
+	if _, err := runListCmd(t, "-c", path, "--format", "csv"); err == nil || !strings.Contains(err.Error(), "unsupported output format") {
 		t.Errorf("csv format: err = %v", err)
 	}
 	if _, err := runListCmd(t, "-c", path, "extra"); err == nil {

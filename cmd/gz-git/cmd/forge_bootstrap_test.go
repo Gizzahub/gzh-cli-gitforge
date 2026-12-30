@@ -14,7 +14,7 @@ func TestForgeBootstrapFlagsAndEffects(t *testing.T) {
 	for _, item := range []struct {
 		path  []string
 		flags []string
-	}{{[]string{"forge", "bootstrap", "plan"}, []string{"input", "output", "seed-dir"}}, {[]string{"forge", "bootstrap", "apply"}, []string{"plan", "confirm", "commit-model"}}} {
+	}{{[]string{"forge", "bootstrap", "plan"}, []string{"input", "output-file", "seed-dir"}}, {[]string{"forge", "bootstrap", "apply"}, []string{"plan", "confirm", "commit-model"}}} {
 		command, _, err := rootCmd.Find(item.path)
 		if err != nil {
 			t.Fatal(err)

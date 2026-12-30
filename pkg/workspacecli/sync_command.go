@@ -106,6 +106,10 @@ Config File Structure (Reference):
       url: https://github.com/owner/my-project.git
       path: ./repos/my-project  # Optional: defaults to name if omitted`),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			verbose = cliutil.Verbose(cmd) || cmd.Flags().Changed("verbose-preview")
+			if cliutil.IsDocument(format) && interactive {
+				return fmt.Errorf("--interactive requires text output")
+			}
 			ctx := cmd.Context()
 
 			// Auto-detect config file if not specified
@@ -261,12 +265,12 @@ Config File Structure (Reference):
 				// the zero result through the same renderer so machine stdout
 				// carries exactly one result document, never a plain sentence.
 				out := cmd.OutOrStdout()
-				switch format {
-				case "json":
-					if err := displaySyncResultsJSON(out, reposync.ExecutionResult{}, 0, verbose); err != nil {
+				switch {
+				case cliutil.IsDocument(format):
+					if err := cliutil.WriteDocument(out, format, prepareSyncResultJSON(reposync.ExecutionResult{}, 0)); err != nil {
 						return fmt.Errorf("failed to display JSON output: %w", err)
 					}
-				case "llm":
+				case format == "llm":
 					if err := displaySyncResultsLLM(out, reposync.ExecutionResult{}, 0); err != nil {
 						return fmt.Errorf("failed to display LLM output: %w", err)
 					}
@@ -422,9 +426,9 @@ Config File Structure (Reference):
 			}
 
 			// Display machine output if requested
-			switch format {
-			case "json":
-				if err := displaySyncResultsJSON(out, execResult, durationMs, verbose); err != nil {
+			switch {
+			case cliutil.IsDocument(format):
+				if err := cliutil.WriteDocument(out, format, prepareSyncResultJSON(execResult, durationMs)); err != nil {
 					return fmt.Errorf("failed to display JSON output: %w", err)
 				}
 				// Skip recursive child diff printing for machine format for now
@@ -432,7 +436,7 @@ Config File Structure (Reference):
 					return fmt.Errorf("workspace integration participation reconcile failed: %w", participationErr)
 				}
 				return errSyncPartialFailure(execResult)
-			case "llm":
+			case format == "llm":
 				if err := displaySyncResultsLLM(out, execResult, durationMs); err != nil {
 					return fmt.Errorf("failed to display LLM output: %w", err)
 				}
@@ -495,16 +499,16 @@ Config File Structure (Reference):
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Preview without making changes")
 	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "Skip confirmation prompt (auto-approve, deprecated: now default behavior)")
 	cmd.Flags().BoolVarP(&interactive, "interactive", "i", false, "Ask for confirmation before executing (default: auto-proceed)")
-	cmd.Flags().BoolVarP(&verbose, "verbose", "v", false, "Show detailed repository preview (file changes, conflicts)")
 	cmd.Flags().StringVar(&stateFile, "state-file", "", "Path to persist run state for resume")
-	cmd.Flags().BoolVar(&fullOutput, "full", false, "Output all fields (name, path) even if redundant")
+	cmd.Flags().BoolVar(&fullOutput, "full-config", false, "Output all fields (name, path) even if redundant")
 	cmd.Flags().BoolVar(&recursive, "recurse-workspaces", false, "Recursively sync child workspaces containing "+DefaultConfigFile)
 	cmd.Flags().BoolVarP(&recursive, "recursive", "R", false, "deprecated: use --recurse-workspaces")
 	if err := cmd.Flags().MarkDeprecated("recursive", "use --recurse-workspaces instead"); err != nil {
 		panic(err)
 	}
 	cmd.Flags().IntVar(&recursiveDepth, "recursive-depth", 3, "Maximum recursion depth for --recurse-workspaces")
-	cmd.Flags().StringVar(&format, "format", "default", "Output format (default, compact, json, llm)")
+	cliutil.BindOutput(cmd, &format, false, false)
+	cmd.Flags().Bool("verbose-preview", false, "Show detailed preview")
 	cmd.Flags().BoolVar(&pushAfterSync, "push", false, "Push after successful sync (only repos with local commits ahead)")
 
 	return cmd

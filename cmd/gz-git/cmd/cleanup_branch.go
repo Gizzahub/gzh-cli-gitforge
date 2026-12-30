@@ -359,7 +359,7 @@ func runBulkCleanupBranch(ctx context.Context, directory string, excludePatterns
 func reportBulkCleanupBranch(result *repository.BulkCleanupResult, dryRun bool) error {
 	format := cleanupBranchBulkFlags.Format
 	var outputErr error
-	if format == "json" || format == "llm" {
+	if cliutil.IsMachineFormat(format) {
 		outputErr = writeCleanupBranchJSON(cleanupBranchJSONFromBulk(result, dryRun))
 	} else if !quiet || format == "default" || format == "compact" {
 		printBulkCleanupBranchResult(result, dryRun)

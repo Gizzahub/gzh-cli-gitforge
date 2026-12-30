@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gizzahub/gzh-cli-gitforge/pkg/cliutil"
+
 	"github.com/gizzahub/gzh-cli-gitforge/pkg/repository"
 )
 
@@ -83,7 +85,7 @@ type bulkJSONRepoEnvelope struct {
 
 // RenderBulkResults writes bulk operation results using the shared renderer.
 func RenderBulkResults(w io.Writer, cfg BulkRenderConfig, in BulkRenderInput) error {
-	if cfg.Format == "json" || cfg.Format == "llm" {
+	if cliutil.IsMachineFormat(cfg.Format) {
 		return renderBulkStructured(w, cfg.Format, in)
 	}
 

@@ -4,7 +4,6 @@
 package cmd
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"strings"
@@ -47,7 +46,7 @@ read with man gz-git-<command>, for example man gz-git-integrate-run.`,
 		},
 	}
 	c.Flags().BoolVar(&opts.all, "all", false, "print the whole command tree under [command] in one run")
-	c.Flags().StringVar(&opts.format, "format", "text", "output format for --all: text or json")
+	cliutil.BindOutput(c, &opts.format, false, false)
 	return c
 }
 
@@ -63,7 +62,7 @@ func runHelp(c *cobra.Command, args []string, opts *helpOptions) error {
 	}
 
 	if !opts.all {
-		if c.Flags().Changed("format") {
+		if cliutil.HasOutputSelection(c) {
 			return cliutil.NewExitError(2, fmt.Errorf("--format requires --all"))
 		}
 		target.InitDefaultHelpFlag()
@@ -72,10 +71,10 @@ func runHelp(c *cobra.Command, args []string, opts *helpOptions) error {
 	}
 
 	switch opts.format {
-	case "text":
+	case "default":
 		return writeReferenceText(c.OutOrStdout(), target)
-	case "json":
-		return writeReferenceJSON(c.OutOrStdout(), target)
+	case "json", "json-compact", "json-summary", "json-summary-compact", "yaml":
+		return writeReferenceJSON(c.OutOrStdout(), target, opts.format)
 	default:
 		return cliutil.NewExitError(2, fmt.Errorf("unsupported --format %q (want text or json)", opts.format))
 	}
@@ -158,7 +157,7 @@ type commandReference struct {
 	Commands    []referenceCommand `json:"commands"`
 }
 
-func writeReferenceJSON(w io.Writer, target *cobra.Command) error {
+func writeReferenceJSON(w io.Writer, target *cobra.Command, format string) error {
 	ref := commandReference{
 		Schema:      commandReferenceSchema,
 		Version:     target.Root().Version,
@@ -174,9 +173,7 @@ func writeReferenceJSON(w io.Writer, target *cobra.Command) error {
 		ref.Commands = append(ref.Commands, rc)
 		return nil
 	})
-	enc := json.NewEncoder(w)
-	enc.SetIndent("", "  ")
-	if err := enc.Encode(ref); err != nil {
+	if err := cliutil.WriteDocument(w, format, ref); err != nil {
 		return fmt.Errorf("write help reference: %w", err)
 	}
 	return nil

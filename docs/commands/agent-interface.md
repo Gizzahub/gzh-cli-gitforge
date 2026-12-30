@@ -4,7 +4,7 @@ The `agent_interface` declaration in `engineering.json` covers one query:
 
 ```bash
 gz-git status [directory] --skip-fetch --format json
-gz-git status [directory] --skip-fetch --format llm
+gz-git status [directory] --skip-fetch --llm
 ```
 
 It reports the state of the repositories the scan finds. Find the command and its
@@ -52,15 +52,17 @@ Exit code 0 does not mean every repository is healthy, so read the counts:
 - `network_status: ok` is not evidence that a remote is reachable, because no
   remote was checked. Ahead and behind counts come from the last fetch.
 
-## The `llm` format
+## Output selection
 
-`llm` prints the result as plain text with upper-case labels and leaves out zero
-counts. A missing `ERROR` count means no repository is in the `error` state. No
-repositories at all is `RESULT: none` with exit code 0.
-
-Use `json` when a program parses the result.
+`--json` and `-o json` print the full indented report. `--compact` removes
+indentation, while `--summary` selects the counts and per-repository path,
+health, branch, recommendation and error when available. `--llm` combines
+summary and compact. A scan of an empty directory returns zero counts and an
+empty array. Use `--json` to retrieve the detailed network and divergence data.
+Explicit output options override `GZH_OUTPUT`, then agent detection. Use
+`--output text` to select human output. The process test exercises these modes
+and verifies that conflicts fail with empty stdout.
 
 ## Outside this scope
 
-`--watch`, the `default` and `compact` formats, `status` without `--skip-fetch`,
-and every other command.
+`--watch`, human tables, `status` without `--skip-fetch` and other commands.

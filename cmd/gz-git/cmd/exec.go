@@ -142,7 +142,7 @@ func runExec(cmd *cobra.Command, args []string) error {
 }
 
 func displayExecResults(result *repository.BulkExecResult) error {
-	if execFlags.Format == "json" || execFlags.Format == "llm" {
+	if cliutil.IsMachineFormat(execFlags.Format) {
 		return displayExecResultsStructured(result, execFlags.Format)
 	}
 

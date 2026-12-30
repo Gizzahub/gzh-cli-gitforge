@@ -28,7 +28,11 @@ var (
 func resetIntegrateRunFlags(t *testing.T) {
 	t.Helper()
 	reset := func() {
+		cliutil.ResetOutput(integrateRunCmd)
 		integrateRunCmd.Flags().VisitAll(func(f *pflag.Flag) {
+			if cliutil.IsOutputFlag(f.Name) {
+				return
+			}
 			if err := f.Value.Set(f.DefValue); err != nil {
 				t.Fatalf("reset --%s: %v", f.Name, err)
 			}
@@ -155,6 +159,9 @@ func runIntegrateRunJSON(t *testing.T, dir string, args []string, flags ...strin
 	integrateRunCmd.SetOut(&stdout)
 	t.Cleanup(func() { integrateRunCmd.SetOut(nil) })
 	t.Chdir(dir)
+	if err := integrateRunCmd.ValidateArgs(args); err != nil {
+		t.Fatal(err)
+	}
 	err := runIntegrateRun(integrateRunCmd, args)
 	var protocol integrate.RunProtocol
 	if unmarshalErr := json.Unmarshal(stdout.Bytes(), &protocol); unmarshalErr != nil {

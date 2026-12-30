@@ -122,13 +122,13 @@ func (f CommandFactory) newInitCmd() *cobra.Command {
 		},
 	}
 
-	cmd.Flags().StringVarP(&opts.Output, "output", "o", opts.Output, "Output config file name")
+	cmd.Flags().StringVar(&opts.Output, "output-file", opts.Output, "Output config file name")
 	cmd.Flags().IntVarP(&opts.Depth, "scan-depth", "d", opts.Depth, "Directory scan depth")
 	cmd.Flags().StringVar(&opts.ExcludePattern, "exclude", "", "Exclude patterns (comma-separated)")
 	cmd.Flags().StringVar(&opts.IncludePattern, "include", "", "Force include patterns (comma-separated)")
 	cmd.Flags().BoolVar(&opts.NoGitIgnore, "no-gitignore", true, "Ignore .gitignore patterns (default: true for devbox pattern)")
 	cmd.Flags().Lookup("no-gitignore").NoOptDefVal = "true" // --no-gitignore without value means true
-	cmd.Flags().BoolVarP(&opts.Force, "force", "f", false, "Overwrite existing config file")
+	cmd.Flags().BoolVar(&opts.Force, "force", false, "Overwrite existing config file")
 	cmd.Flags().BoolVar(&opts.Template, "template", false, "Create empty template without scanning")
 	cmd.Flags().BoolVar(&opts.ExplainDefaults, "explain-defaults", false, "Include commented defaults for omitted fields")
 	cmd.Flags().StringVarP(&opts.Kind, "kind", "k", opts.Kind, "Config kind: workspace (hierarchical) or repositories (flat list)")

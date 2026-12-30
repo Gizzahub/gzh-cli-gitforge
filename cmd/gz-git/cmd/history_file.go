@@ -51,7 +51,7 @@ var blameCmd = &cobra.Command{
   gz-git history blame src/main.go
 
   # Export as JSON
-  gz-git history blame --format json src/main.go`),
+  gz-git history blame src/main.go`),
 	Example: ``,
 	Args:    cobra.ExactArgs(1),
 	RunE:    runHistoryBlame,
@@ -66,7 +66,7 @@ func init() {
 	fileCmd.Flags().IntVar(&fileHistoryMax, "max", 0, "maximum number of commits")
 	fileCmd.Flags().BoolVar(&fileHistoryFollow, "follow", false, "follow file renames")
 	fileCmd.Flags().StringVar(&fileHistoryAuthor, "author", "", "filter by author")
-	fileCmd.Flags().StringVar(&fileHistoryFormat, "format", "table", "output format: table, json, csv, markdown, llm")
+	bindHistoryOutput(fileCmd, &fileHistoryFormat)
 }
 
 func runHistoryFile(cmd *cobra.Command, args []string) error {
@@ -103,7 +103,7 @@ func runHistoryFile(cmd *cobra.Command, args []string) error {
 		Author:   fileHistoryAuthor,
 	}
 
-	if !quiet {
+	if !quiet && !cliutil.IsDocument(fileHistoryFormat) {
 		fmt.Printf("Analyzing file history for '%s'...\n", filePath)
 	}
 
@@ -114,6 +114,9 @@ func runHistoryFile(cmd *cobra.Command, args []string) error {
 	}
 
 	// Format output
+	if cliutil.IsDocument(fileHistoryFormat) {
+		return cliutil.WriteDocument(cmd.OutOrStdout(), fileHistoryFormat, fileHistory)
+	}
 	format, err := parseOutputFormat(fileHistoryFormat)
 	if err != nil {
 		return err

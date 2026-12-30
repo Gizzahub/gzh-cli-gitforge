@@ -5,7 +5,6 @@ package cmd
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"os"
 
@@ -55,7 +54,7 @@ func init() {
 		"write the recommended values (default is a read-only audit)")
 	configRecommendedCmd.Flags().BoolVar(&recommendedLocal, "local", false,
 		"target the current repository's config instead of the global one")
-	configRecommendedCmd.Flags().StringVar(&recommendedFormat, "format", "", "output format (json)")
+	cliutil.BindOutput(configRecommendedCmd, &recommendedFormat, false, false)
 }
 
 func runConfigRecommended(cmd *cobra.Command, args []string) error {
@@ -87,11 +86,14 @@ func runConfigRecommended(cmd *cobra.Command, args []string) error {
 
 	applied, err := gitsettings.Apply(ctx, executor, scope, dir, report.Statuses)
 	if err != nil {
+		if cliutil.IsDocument(recommendedFormat) {
+			return cliutil.NewExitError(2, err)
+		}
 		printAppliedSettings(report.Scope, applied)
 		return cliutil.NewExitError(2, err)
 	}
 
-	if recommendedFormat == "json" {
+	if cliutil.IsDocument(recommendedFormat) {
 		return encodeJSON(map[string]any{"scope": report.Scope, "applied": applied})
 	}
 
@@ -101,7 +103,7 @@ func runConfigRecommended(cmd *cobra.Command, args []string) error {
 
 // reportRecommended prints the audit and maps drift onto exit code 1.
 func reportRecommended(report *gitsettings.Report) error {
-	if recommendedFormat == "json" {
+	if cliutil.IsDocument(recommendedFormat) {
 		if err := encodeJSON(report); err != nil {
 			return cliutil.NewExitError(2, err)
 		}
@@ -117,9 +119,7 @@ func reportRecommended(report *gitsettings.Report) error {
 }
 
 func encodeJSON(v any) error {
-	enc := json.NewEncoder(os.Stdout)
-	enc.SetIndent("", "  ")
-	return enc.Encode(v)
+	return cliutil.WriteDocument(os.Stdout, recommendedFormat, v)
 }
 
 func printRecommendedReport(report *gitsettings.Report) {

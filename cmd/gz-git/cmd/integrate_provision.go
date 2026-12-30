@@ -223,9 +223,9 @@ func init() {
 	integrateProvisionSiblingsCmd.AddCommand(integrateProvisionReleaseCmd)
 	integrateProvisionSiblingsCmd.AddCommand(integrateProvisionInspectCmd)
 	integrateProvisionAcquireCmd.Flags().StringSliceVar(&provisionSources, "source", nil, "declared sibling source as name=/absolute/primary-checkout")
-	integrateProvisionAcquireCmd.Flags().Bool("json", true, "print JSON response")
+	cliutil.BindProtocol(integrateProvisionAcquireCmd, new(bool), true)
 	integrateProvisionReleaseCmd.Flags().StringVar(&provisionLeaseID, "lease", "", "opaque sibling lease ID")
-	integrateProvisionReleaseCmd.Flags().Bool("json", true, "print JSON response")
-	integrateProvisionInspectCmd.Flags().Bool("json", true, "print JSON response")
+	cliutil.BindProtocol(integrateProvisionReleaseCmd, new(bool), true)
+	cliutil.BindProtocol(integrateProvisionInspectCmd, new(bool), true)
 	_ = integrateProvisionReleaseCmd.MarkFlagRequired("lease")
 }

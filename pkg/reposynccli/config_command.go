@@ -6,6 +6,8 @@ package reposynccli
 import (
 	"github.com/spf13/cobra"
 
+	"github.com/gizzahub/gzh-cli-core/cli"
+
 	"github.com/gizzahub/gzh-cli-gitforge/pkg/cliutil"
 )
 
@@ -15,7 +17,7 @@ func (f CommandFactory) newConfigCmd() *cobra.Command {
 		Use:   "config",
 		Short: "Generate config from Git forge",
 		Long: cliutil.QuickStartHelp(`  # Generate config from GitLab
-  gz-git forge config generate --provider gitlab --org devbox -o .gz-git.yaml
+  gz-git forge config generate --provider gitlab --org devbox --output-file .gz-git.yaml
 
   # Then use with workspace
   gz-git workspace sync`),
@@ -29,7 +31,9 @@ func (f CommandFactory) newConfigCmd() *cobra.Command {
 		},
 	}
 
-	cmd.AddCommand(f.newConfigGenerateCmd())
+	generate := f.newConfigGenerateCmd()
+	cli.DeclareTextOutput(generate)
+	cmd.AddCommand(generate)
 
 	return cmd
 }

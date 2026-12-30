@@ -153,7 +153,7 @@ func TestRenderInfoTable_KeepsColumnsByDefault(t *testing.T) {
 }
 
 // TestRenderInfoTable_CompactDropsAllEmptyColumns covers the compression rule,
-// now behind --compact: a column no repository has anything to say in must not
+// now behind --hide-empty: a column no repository has anything to say in must not
 // occupy its header width.
 func TestRenderInfoTable_CompactDropsAllEmptyColumns(t *testing.T) {
 	withColors(t, false)
@@ -171,7 +171,7 @@ func TestRenderInfoTable_CompactDropsAllEmptyColumns(t *testing.T) {
 		t.Errorf("REPOSITORY and BRANCH must always survive:\n%s", out)
 	}
 	if strings.Contains(row, cellNormal) {
-		t.Errorf("--compact removes empty columns rather than filling them:\n%s", out)
+		t.Errorf("--hide-empty removes empty columns rather than filling them:\n%s", out)
 	}
 	if strings.Contains(out, "REMOTE ONLY") {
 		t.Errorf("REMOTE ONLY should be dropped when it is empty for every repository:\n%s", out)
@@ -344,7 +344,7 @@ func TestRemoteOwner(t *testing.T) {
 	}
 }
 
-// TestOwnerNote covers the --full replacement for the table's old owner
+// TestOwnerNote covers the --details replacement for the table's old owner
 // callout: only a remote pointing away from the workspace majority is worth a
 // line, and the comparison must not trip on case.
 func TestOwnerNote(t *testing.T) {
@@ -680,7 +680,7 @@ func TestInfoLegend_NamesBothComparisons(t *testing.T) {
 		},
 		{
 			// Nothing to disambiguate with one column on screen, and a legend
-			// for a column --compact dropped points at nothing.
+			// for a column --hide-empty dropped points at nothing.
 			name:    "base dropped by compact",
 			headers: []string{"REPOSITORY", "BRANCH"},
 			want:    "",
@@ -702,7 +702,7 @@ func TestInfoLegend_NamesBothComparisons(t *testing.T) {
 }
 
 // TestRenderInfoTable_LegendPrecedesHeader checks the legend lands where it can
-// be read before the table it explains, and that --compact dropping the BASE
+// be read before the table it explains, and that --hide-empty dropping the BASE
 // column takes the legend with it rather than explaining an absent comparison.
 func TestRenderInfoTable_LegendPrecedesHeader(t *testing.T) {
 	withColors(t, false)
@@ -721,9 +721,9 @@ func TestRenderInfoTable_LegendPrecedesHeader(t *testing.T) {
 
 	compactOut, _ := cleanRepoTable(t, true)
 	if strings.Contains(compactOut, "BASE") {
-		t.Fatalf("test assumes --compact drops BASE for a clean repo:\n%s", compactOut)
+		t.Fatalf("test assumes --hide-empty drops BASE for a clean repo:\n%s", compactOut)
 	}
 	if strings.Contains(compactOut, "vs base branch") {
-		t.Errorf("legend must not explain a column --compact dropped:\n%s", compactOut)
+		t.Errorf("legend must not explain a column --hide-empty dropped:\n%s", compactOut)
 	}
 }

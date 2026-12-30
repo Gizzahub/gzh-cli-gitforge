@@ -33,7 +33,11 @@ func recordCommands() map[string]struct {
 // Changed included, so a test can parse a fresh argument list.
 func resetRecordFlags(t *testing.T, c *cobra.Command) {
 	t.Helper()
+	cliutil.ResetOutput(c)
 	c.Flags().VisitAll(func(f *pflag.Flag) {
+		if cliutil.IsOutputFlag(f.Name) {
+			return
+		}
 		if setErr := f.Value.Set(f.DefValue); setErr != nil {
 			t.Fatalf("reset --%s: %v", f.Name, setErr)
 		}

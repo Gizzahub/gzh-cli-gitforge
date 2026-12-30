@@ -5,6 +5,8 @@ package workspacecli
 
 import (
 	"github.com/spf13/cobra"
+
+	"github.com/gizzahub/gzh-cli-core/cli"
 )
 
 // DefaultConfigFile is the default workspace config filename.
@@ -68,14 +70,17 @@ Examples:
 	// Management
 	initCmd := f.newInitCmd()
 	initCmd.GroupID = mgmtGroup.ID
+	cli.DeclareTextOutput(initCmd)
 	root.AddCommand(initCmd)
 
 	addCmd := f.newAddCmd()
 	addCmd.GroupID = mgmtGroup.ID
+	cli.DeclareTextOutput(addCmd)
 	root.AddCommand(addCmd)
 
 	generateCmd := f.newGenerateCmd()
 	generateCmd.GroupID = mgmtGroup.ID
+	cli.DeclareTextOutput(generateCmd)
 	root.AddCommand(generateCmd)
 
 	// Operations
@@ -90,11 +95,13 @@ Examples:
 
 	validateCmd := f.newValidateCmd()
 	validateCmd.GroupID = diagGroup.ID
+	cli.DeclareTextOutput(validateCmd)
 	root.AddCommand(validateCmd)
 
 	listCmd := f.newListCmd()
 	listCmd.GroupID = diagGroup.ID
 	root.AddCommand(listCmd)
 
+	cli.DeclareTextOutput(root)
 	return root
 }

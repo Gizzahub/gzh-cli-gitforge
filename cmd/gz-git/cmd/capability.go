@@ -47,5 +47,5 @@ func supportsCapability(name string) bool {
 }
 
 func init() {
-	rootCmd.AddCommand(newCapabilityCommand())
+	rootCmd.AddCommand(textOutput(newCapabilityCommand()))
 }

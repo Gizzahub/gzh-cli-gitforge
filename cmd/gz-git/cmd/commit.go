@@ -22,7 +22,7 @@ var (
 	commitMessages []string // -m, --message: per-repo messages
 	commitYes      bool
 	commitEdit     bool
-	commitJSON     string // --json: inline JSON messages
+	commitJSON     string // --messages-json: inline JSON messages
 	commitYAML     string // --yaml: inline YAML messages
 
 	commitAllowConflicted bool // --allow-conflicted: commit repos with unmerged paths
@@ -44,7 +44,7 @@ var commitCmd = &cobra.Command{
   gz-git commit --all "chore: update dependencies"
 
   # Commit using inline JSON (Best for LLM pipelines and scripts)
-  gz-git commit --json '{"repo1":"feat: add feature", "repo2":"fix: bug fix"}'
+  gz-git commit --messages-json '{"repo1":"feat: add feature", "repo2":"fix: bug fix"}'
 
   # Commit using piped JSON or YAML (Best for workflow integration)
   cat messages.yaml | gz-git commit --yes
@@ -78,7 +78,7 @@ func init() {
 	commitCmd.Flags().StringVar(&commitAll, "all", "", "common commit message for all repositories")
 	commitCmd.Flags().BoolVarP(&commitYes, "yes", "y", false, "auto-approve without confirmation")
 	commitCmd.Flags().BoolVarP(&commitEdit, "edit", "e", false, "edit messages in $EDITOR before committing")
-	commitCmd.Flags().StringVar(&commitJSON, "json", "", `inline JSON with per-repo messages (e.g., '{"repo":"message"}')`)
+	commitCmd.Flags().StringVar(&commitJSON, "messages-json", "", `inline JSON with per-repo messages (e.g., '{"repo":"message"}')`)
 	commitCmd.Flags().StringVar(&commitYAML, "yaml", "", `inline YAML with per-repo messages`)
 	commitCmd.Flags().BoolVar(&commitAllowConflicted, "allow-conflicted", false, "commit repositories that still have unmerged paths (writes conflict markers into history)")
 	commitCmd.Flags().StringVar(&commitStage, "stage", string(repository.StageAll), "what each commit records: all (git add -A), tracked (git add -u) or staged (the index as it is)")
@@ -223,7 +223,7 @@ func prepareCommitRun(cmd *cobra.Command, args []string) (commitRunConfig, error
 		return commitRunConfig{}, err
 	}
 	if commitAutoMessage && customMessages == nil {
-		return commitRunConfig{}, fmt.Errorf("--auto-message fills gaps in a message map; give one with --file, --json, --yaml, -m or stdin")
+		return commitRunConfig{}, fmt.Errorf("--auto-message fills gaps in a message map; give one with --file, --messages-json, --yaml, -m or stdin")
 	}
 
 	repoSelection, err := resolveBulkSelection(directory, &commitFlags)
@@ -291,7 +291,7 @@ func checkCommitMessages(config commitRunConfig, preview *repository.BulkCommitR
 
 func displayCommitResults(result *repository.BulkCommitResult) error {
 	// JSON or LLM output mode
-	if commitFlags.Format == "json" || commitFlags.Format == "llm" {
+	if cliutil.IsMachineFormat(commitFlags.Format) {
 		return displayCommitResultsStructured(result, commitFlags.Format)
 	}
 

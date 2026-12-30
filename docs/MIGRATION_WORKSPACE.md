@@ -12,7 +12,7 @@ In the latest release, config-based repository management has been moved from th
 | --------------------------------- | ------------------------------- | ------------------------ |
 | `gz-git sync from-config -c FILE` | `gz-git workspace sync -c FILE` | Sync repos from config   |
 | `gz-git sync config init`         | `gz-git workspace init`         | Create sample config     |
-| `gz-git sync config scan DIR`     | `gz-git workspace scan DIR`     | Scan and generate config |
+| `gz-git workspace init DIR`       | `gz-git workspace scan DIR`     | Scan and generate config |
 | `gz-git sync config validate`     | `gz-git workspace validate`     | Validate config file     |
 | N/A                               | `gz-git workspace add URL`      | Add repo to config       |
 | N/A                               | `gz-git workspace status`       | Check workspace health   |
@@ -26,7 +26,7 @@ The following commands are available for Git Forge API operations:
 gz-git forge from --provider gitlab --org devbox --path ./repos
 
 # Generate config from forge (for later use with workspace)
-gz-git forge config generate --provider gitlab --org devbox -o .gz-git.yaml
+gz-git forge config generate --provider gitlab --org devbox --output-file .gz-git.yaml
 
 # Check repository health (remote-focused)
 gz-git forge status --path ~/repos
@@ -41,7 +41,7 @@ gz-git forge status --path ~/repos
 gz-git sync config init
 
 # Scan directory
-gz-git sync config scan ~/mydevbox -o .gz-git.yaml
+gz-git workspace init ~/mydevbox --output-file .gz-git.yaml
 
 # Validate config
 gz-git sync config validate -c .gz-git.yaml
@@ -112,7 +112,7 @@ gz-git workspace status
 
 ```bash
 # Generate config from GitLab organization
-gz-git forge config generate --provider gitlab --org myorg -o .gz-git.yaml
+gz-git forge config generate --provider gitlab --org myorg --output-file .gz-git.yaml
 
 # Edit config as needed, then sync
 gz-git workspace sync
@@ -138,7 +138,7 @@ gz-git workspace sync
 
 1. **`sync from-config` removed** - Use `workspace sync` instead
 1. **`sync config init` removed** - Use `workspace init` instead
-1. **`sync config scan` removed** - Use `workspace scan` instead
+1. **`workspace init` removed** - Use `workspace scan` instead
 1. **`sync config validate` removed** - Use `workspace validate` instead
 1. **`sync config merge` removed** - Planned for future `workspace merge`
 

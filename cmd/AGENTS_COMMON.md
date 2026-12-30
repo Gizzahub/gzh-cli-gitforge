@@ -72,6 +72,12 @@ if err := gitcmd.SanitizeBranchName(branch); err != nil {
 
 ______________________________________________________________________
 
+## Output policy
+
+Use the v2 API from gzh-cli-core for all commands, including command groups and hidden entries.
+Describe fixed protocols in help and preserve their wire format.
+The command tree test checks missing declarations and flag ownership.
+
 ## Testing Patterns
 
 ### Unit Test Structure

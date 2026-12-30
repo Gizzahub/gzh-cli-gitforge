@@ -66,7 +66,7 @@ Exit Codes:
 func init() {
 	integrateCmd.AddCommand(integrateCleanupCmd)
 	integrateCleanupCmd.Flags().StringVar(&integrateCleanupRecord, "record", "", "durable-evidence record of the run to finish reclaiming: <id>@<generation> (required)")
-	integrateCleanupCmd.Flags().BoolVar(&integrateCleanupJSON, "json", false, "print the machine JSON protocol document instead of the human report")
+	cliutil.BindProtocol(integrateCleanupCmd, &integrateCleanupJSON, false)
 	integrateCleanupCmd.Flags().BoolVar(&integrateCleanupReclaimDeferredRemote, "reclaim-deferred-remote", false, "allow the exact leased deletion of a remote ref retained by a deferred integration")
 }
 
@@ -90,7 +90,7 @@ func runIntegrateCleanup(cmd *cobra.Command, args []string) error {
 		ReclaimDeferredRemote: integrateCleanupReclaimDeferredRemote,
 	})
 	exit := integrate.CleanupExitCode(err)
-	if !quiet {
+	if !quiet || integrateCleanupJSON {
 		out := cmd.OutOrStdout()
 		if integrateCleanupJSON {
 			proto := integrate.BuildCleanupProtocol(report, err, exit)

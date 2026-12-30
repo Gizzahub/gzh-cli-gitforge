@@ -42,6 +42,7 @@ func (f CommandFactory) newStatusCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// Use reposynccli's loader, placing paths where workspace sync does
 			loader := configDirSpecLoader{base: reposynccli.FileSpecLoader{}}
+			opts.Verbose = cliutil.Verbose(cmd)
 			return reposynccli.RunStatus(cmd, opts, loader)
 		},
 	}
@@ -54,8 +55,7 @@ func (f CommandFactory) newStatusCmd() *cobra.Command {
 	cmd.Flags().DurationVar(&opts.Timeout, "timeout", opts.Timeout, "Timeout for remote fetch per repository")
 	cmd.Flags().IntVarP(&opts.Parallel, "parallel", "j", opts.Parallel, "Parallel health checks")
 
-	cmd.Flags().BoolVarP(&opts.Verbose, "verbose", "v", false, "Verbose output")
-	cmd.Flags().StringVar(&opts.Format, "format", "default", "Output format: default, json, compact, llm")
+	cliutil.BindOutput(cmd, &opts.Format, true, true)
 	cmd.Flags().BoolVar(&opts.UseTUI, "tui", false, "Interactive TUI mode")
 
 	cmd.Flags().BoolVar(&opts.SaveHistory, "save-history", false, "Save health snapshot to history")

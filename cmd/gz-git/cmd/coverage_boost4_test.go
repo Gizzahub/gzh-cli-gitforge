@@ -188,9 +188,7 @@ func TestSwitchBranchBulk(t *testing.T) {
 	if f := cmd.Flags().Lookup("scan-depth"); f != nil {
 		_ = f.Value.Set("1")
 	}
-	if f := cmd.Flags().Lookup("format"); f != nil {
-		_ = f.Value.Set("json")
-	}
+	switchFlags.Format = "json"
 	captureStdout(t, func() {
 		if cmd.RunE != nil {
 			if err := cmd.RunE(cmd, []string{"develop", parent}); err != nil {

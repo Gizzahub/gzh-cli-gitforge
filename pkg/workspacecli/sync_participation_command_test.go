@@ -45,24 +45,23 @@ func TestSyncCommandMachineOutputPrecedesParticipationConflict(t *testing.T) {
 			cmd.SilenceUsage = true
 			cmd.SetOut(&output)
 			cmd.SetErr(&errorOutput)
-			cmd.SetArgs([]string{"-c", configPath, "--format", format})
+			if format == "llm" {
+				cmd.SetArgs([]string{"-c", configPath, "--llm"})
+			} else {
+				cmd.SetArgs([]string{"-c", configPath, "--format", format})
+			}
 			err := cmd.Execute()
 			if err == nil || !strings.Contains(err.Error(), "workspace integration participation reconcile failed") {
 				t.Fatalf("conflict error = %v, stdout=%q stderr=%q", err, output.String(), errorOutput.String())
 			}
 
-			if format == "json" {
+			if format == "json" || format == "llm" {
 				var parsed SyncResultJSON
 				if err := json.Unmarshal(bytes.TrimSpace(output.Bytes()), &parsed); err != nil {
 					t.Fatalf("structured JSON missing before conflict: %v\n%s", err, output.String())
 				}
 				if parsed.Total != 1 || parsed.Succeeded != 1 {
 					t.Fatalf("JSON result = total %d succeeded %d, want 1/1", parsed.Total, parsed.Succeeded)
-				}
-			} else {
-				llm := strings.ToLower(output.String())
-				if !strings.Contains(llm, "total") || !strings.Contains(llm, "succeeded") || !strings.Contains(llm, "fresh") {
-					t.Fatalf("LLM result missing before conflict: %q", output.String())
 				}
 			}
 		})
@@ -108,7 +107,11 @@ func runSyncParticipationCommand(t *testing.T, configPath, format string) {
 	cmd := CommandFactory{}.newSyncCmd()
 	cmd.SetOut(&output)
 	cmd.SetErr(&output)
-	cmd.SetArgs([]string{"-c", configPath, "--format", format})
+	if format == "llm" {
+		cmd.SetArgs([]string{"-c", configPath, "--llm"})
+	} else {
+		cmd.SetArgs([]string{"-c", configPath, "--format", format})
+	}
 	if err := cmd.Execute(); err != nil {
 		t.Fatalf("workspace sync: %v\n%s", err, output.String())
 	}

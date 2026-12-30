@@ -26,7 +26,7 @@ import (
 // Saying nothing is not the same as not being there, and the default view
 // keeps the difference visible: a normal cell prints cellNormal, so the column
 // stays in place and the reader can see that it was checked and had nothing to
-// report. --compact takes the further step of removing columns that came back
+// report. --hide-empty takes the further step of removing columns that came back
 // empty everywhere, which shortens the line at the cost of a header set that
 // changes between runs.
 const (
@@ -170,7 +170,7 @@ func fillNormalCells(rows []infoRow) {
 // REPOSITORY is populated for every rendered row, so at least one column
 // always remains.
 //
-// This runs only under --compact. It buys a shorter line by making the header
+// This runs only under --hide-empty. It buys a shorter line by making the header
 // set depend on the data, which means two runs of the same command can print
 // different columns — worth it when the caller has asked for brevity, and
 // confusing when they have not.
@@ -278,7 +278,7 @@ func hoistUniformBase(headers []string, rows []infoRow) []string {
 // push and pull move, so without that stated a large BASE ↑ reads as unpushed
 // work and a clean push looks like it silently did nothing.
 //
-// Clauses follow the surviving columns, since --compact drops columns that came
+// Clauses follow the surviving columns, since --hide-empty drops columns that came
 // back empty everywhere. With only one of the two on screen there is no pair to
 // confuse, and the line is omitted rather than explaining a distinction the
 // table is not currently drawing.

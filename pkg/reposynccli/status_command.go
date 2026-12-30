@@ -61,6 +61,7 @@ func (f CommandFactory) newStatusCmd() *cobra.Command {
   # Auto-detect config in current directory
   gz-git forge status`),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			opts.Verbose = cliutil.Verbose(cmd)
 			return f.runStatus(cmd, opts)
 		},
 	}
@@ -76,8 +77,7 @@ func (f CommandFactory) newStatusCmd() *cobra.Command {
 	cmd.Flags().IntVarP(&opts.Parallel, "parallel", "j", opts.Parallel, "Number of parallel health checks")
 
 	// Output options
-	cmd.Flags().BoolVarP(&opts.Verbose, "verbose", "v", false, "Verbose output (show detailed diagnostics)")
-	cmd.Flags().StringVar(&opts.Format, "format", "default", "Output format: default, json, compact, llm")
+	cliutil.BindOutput(cmd, &opts.Format, true, true)
 	cmd.Flags().BoolVar(&opts.UseTUI, "tui", false, "Interactive TUI mode")
 
 	// History options
@@ -89,6 +89,9 @@ func (f CommandFactory) newStatusCmd() *cobra.Command {
 
 // RunStatus executes the status checks.
 func RunStatus(cmd *cobra.Command, opts *StatusOptions, loader SpecLoader) error { //nolint:gocognit // status command orchestrates multiple code paths; complexity is inherent to its scope
+	if opts.UseTUI && cliutil.IsMachineFormat(opts.Format) {
+		return fmt.Errorf("--tui requires text output")
+	}
 	ctx := cmd.Context()
 
 	// Load repositories from config or scan directory
@@ -99,7 +102,9 @@ func RunStatus(cmd *cobra.Command, opts *StatusOptions, loader SpecLoader) error
 		detected, detectErr := detectConfigFile(".")
 		if detectErr == nil {
 			opts.ConfigFile = detected
-			fmt.Fprintf(cmd.OutOrStdout(), "Using config: %s\n", detected)
+			if !cliutil.IsMachineFormat(opts.Format) {
+				fmt.Fprintf(cmd.OutOrStdout(), "Using config: %s\n", detected)
+			}
 		} else {
 			// Fall back to scanning current directory
 			opts.Path = "."
@@ -135,6 +140,9 @@ func RunStatus(cmd *cobra.Command, opts *StatusOptions, loader SpecLoader) error
 	}
 
 	if len(repos) == 0 {
+		if cliutil.IsDocument(opts.Format) {
+			return printHealthReportJSON(cmd, &reposync.HealthReport{}, opts.Format)
+		}
 		fmt.Fprintln(cmd.OutOrStdout(), "No repositories found")
 		return nil
 	}
@@ -149,7 +157,7 @@ func RunStatus(cmd *cobra.Command, opts *StatusOptions, loader SpecLoader) error
 	}
 
 	// Add progress indicator for non-JSON formats
-	if opts.Format != "json" && opts.Format != "compact" {
+	if !cliutil.IsMachineFormat(opts.Format) && opts.Format != "compact" {
 		progress := NewStatusProgressIndicator(cmd.OutOrStdout(), len(repos), false)
 		diagOpts.Progress = &DiagnosticProgressAdapter{indicator: progress}
 		defer progress.Done()
@@ -177,7 +185,7 @@ func RunStatus(cmd *cobra.Command, opts *StatusOptions, loader SpecLoader) error
 			if err := store.Save(ctx, report); err != nil {
 				fmt.Fprintf(cmd.ErrOrStderr(), "Warning: failed to save history: %v\n", err)
 			} else {
-				fmt.Fprintf(cmd.OutOrStdout(), "✓ Snapshot saved to %s\n", historyDir)
+				fmt.Fprintf(cmd.ErrOrStderr(), "✓ Snapshot saved to %s\n", historyDir)
 			}
 		}
 	}
@@ -187,10 +195,10 @@ func RunStatus(cmd *cobra.Command, opts *StatusOptions, loader SpecLoader) error
 		return runTUI(report)
 	}
 
-	switch opts.Format {
-	case "json":
-		return printHealthReportJSON(cmd, report, opts.Verbose)
-	case "compact":
+	switch {
+	case cliutil.IsDocument(opts.Format):
+		return printHealthReportJSON(cmd, report, opts.Format)
+	case opts.Format == "compact":
 		printHealthReportCompact(cmd, report)
 	default:
 		printHealthReport(cmd, report, opts.Verbose)
@@ -284,7 +292,7 @@ func formatRepoName(repo reposync.RepoSpec) string {
 }
 
 // printHealthReportJSON outputs the health report in JSON format.
-func printHealthReportJSON(cmd *cobra.Command, report *reposync.HealthReport, verbose bool) error {
+func printHealthReportJSON(cmd *cobra.Command, report *reposync.HealthReport, format string) error {
 	out := cmd.OutOrStdout()
 
 	// Create JSON-friendly structure
@@ -350,7 +358,7 @@ func printHealthReportJSON(cmd *cobra.Command, report *reposync.HealthReport, ve
 		CheckedAt: report.CheckedAt.Format(time.RFC3339),
 	}
 
-	return cliutil.WriteJSON(out, jsonReport, verbose)
+	return cliutil.WriteDocument(out, format, jsonReport)
 }
 
 // printHealthReportCompact outputs a compact one-line-per-repo summary.

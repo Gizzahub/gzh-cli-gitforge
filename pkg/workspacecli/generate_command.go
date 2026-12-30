@@ -24,17 +24,17 @@ func (f CommandFactory) newGenerateCmd() *cobra.Command {
 		Use:   "generate-config",
 		Short: "Generate workspace config from Git forge",
 		Long: cliutil.QuickStartHelp(`  # Generate config from GitLab
-  gz-git workspace generate-config --provider gitlab --org devbox -o .gz-git.yaml \
+  gz-git workspace generate-config --provider gitlab --org devbox --output-file .gz-git.yaml \
     --token $GITLAB_TOKEN --path ~/repos
 
   # Include subgroups with flat naming
   gz-git workspace generate-config --provider gitlab --org parent-group \
-    --include-subgroups --subgroup-mode flat -o .gz-git.yaml \
+    --include-subgroups --subgroup-mode flat --output-file .gz-git.yaml \
     --token $GITLAB_TOKEN --path ~/repos
 
   # Generate from GitHub
   gz-git workspace generate-config --provider github --org myorg \
-    --clone-proto ssh -o .gz-git.yaml \
+    --clone-proto ssh --output-file .gz-git.yaml \
     --token $GITHUB_TOKEN --path ~/repos`),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return reposynccli.RunConfigGenerate(cmd, opts)
@@ -61,7 +61,7 @@ func (f CommandFactory) newGenerateCmd() *cobra.Command {
 	cmd.Flags().IntVar(&opts.MaxRetries, "max-retries", opts.MaxRetries, "Max retry attempts")
 
 	// Output
-	cmd.Flags().StringVarP(&opts.Output, "output", "o", opts.Output, "Output file path")
+	cmd.Flags().StringVar(&opts.Output, "output-file", opts.Output, "Output file path")
 
 	// Filters
 	cmd.Flags().BoolVar(&opts.IncludeArchived, "include-archived", false, "Include archived repositories")

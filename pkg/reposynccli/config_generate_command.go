@@ -62,27 +62,27 @@ func (f CommandFactory) newConfigGenerateCmd() *cobra.Command {
 		Use:   "generate",
 		Short: "Generate config from Git forge (GitHub, GitLab, Gitea)",
 		Long: cliutil.QuickStartHelp(`  # Generate config from GitLab
-  gz-git forge config generate --provider gitlab --org devbox -o sync.yaml \
+  gz-git forge config generate --provider gitlab --org devbox --output-file sync.yaml \
     --token $GITLAB_TOKEN --path ~/repos
 
   # Include subgroups with flat naming
   gz-git forge config generate --provider gitlab --org parent-group \
-    --include-subgroups --subgroup-mode flat -o sync.yaml \
+    --include-subgroups --subgroup-mode flat --output-file sync.yaml \
     --token $GITLAB_TOKEN --path ~/repos
 
   # Generate from GitHub with HTTPS clone
   gz-git forge config generate --provider github --org myorg \
-    --clone-proto https -o sync.yaml \
+    --clone-proto https --output-file sync.yaml \
     --token $GITHUB_TOKEN --path ~/repos
 
   # Self-hosted GitLab with custom SSH port
   gz-git forge config generate --provider gitlab --org mygroup \
-    --base-url https://gitlab.company.com --ssh-port 2224 -o sync.yaml \
+    --base-url https://gitlab.company.com --ssh-port 2224 --output-file sync.yaml \
     --token $GITLAB_TOKEN --path ~/repos
 
   # Generate config for selected repositories by name or full path
   gz-git forge config generate --provider github --org myorg \
-    --include "api|web" --exclude "archive" -o sync.yaml \
+    --include "api|web" --exclude "archive" --output-file sync.yaml \
     --token $GITHUB_TOKEN --path ~/repos`),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return f.runConfigGenerate(cmd, opts)
@@ -109,7 +109,7 @@ func (f CommandFactory) newConfigGenerateCmd() *cobra.Command {
 	cmd.Flags().IntVar(&opts.MaxRetries, "max-retries", opts.MaxRetries, "Max retry attempts")
 
 	// Output
-	cmd.Flags().StringVarP(&opts.Output, "output", "o", opts.Output, "Output file path")
+	cmd.Flags().StringVar(&opts.Output, "output-file", opts.Output, "Output file path")
 
 	// Filters
 	cmd.Flags().BoolVar(&opts.IncludeArchived, "include-archived", false, "Include archived repositories")
@@ -121,7 +121,7 @@ func (f CommandFactory) newConfigGenerateCmd() *cobra.Command {
 	cmd.Flags().StringVar(&opts.SubgroupMode, "subgroup-mode", opts.SubgroupMode, "Subgroup mode: flat (dash-separated) or nested (directories)")
 
 	// Output format
-	cmd.Flags().BoolVar(&opts.FullOutput, "full", false, "Output all fields (name, path) even if redundant")
+	cmd.Flags().BoolVar(&opts.FullOutput, "full-config", false, "Output all fields (name, path) even if redundant")
 
 	// Metadata filters
 	cmd.Flags().StringVar(&opts.FilterLanguage, "language", "", "Filter by language (comma-separated, e.g., go,rust)")

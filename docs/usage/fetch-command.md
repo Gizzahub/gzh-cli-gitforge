@@ -90,13 +90,13 @@ gz-git fetch --all-remotes=false ~/workspace
 gz-git fetch
 
 # 간결한 형식 (오류만 표시)
-gz-git fetch --format compact
+gz-git fetch --compact-table
 
 # JSON 형식
 gz-git fetch --format json
 
 # LLM 친화적 형식
-gz-git fetch --format llm
+gz-git fetch --llm
 ```
 
 ## 필터링

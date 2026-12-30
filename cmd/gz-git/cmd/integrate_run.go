@@ -155,7 +155,7 @@ func init() {
 	integrateRunCmd.Flags().StringVar(&integrateRunPushDeadline, "push-deadline", "", "RFC3339 deadline for the pinned integration write; requires --source, --record, --owner and a pinned --target")
 	integrateRunCmd.Flags().BoolVar(&integrateRunDeferRemoteReclaim, "defer-remote-reclaim", false, "retain the exact remote task ref after a pinned integration; requires a durable execution record")
 	integrateRunCmd.Flags().BoolVar(&integrateRunReportTargetWorktrees, "report-target-worktrees", false, "leave checked-out target worktrees untouched and report them instead of fast-forwarding the first one")
-	integrateRunCmd.Flags().BoolVar(&integrateRunJSON, "json", false, "print the machine JSON protocol document instead of the human report")
+	cliutil.BindProtocol(integrateRunCmd, &integrateRunJSON, false)
 }
 
 // executionContextFromArgs enforces the all-or-nothing rule: any context
@@ -232,7 +232,7 @@ func runIntegrateRun(cmd *cobra.Command, args []string) error {
 		err = fmt.Errorf("reclaim incomplete")
 		exit = cliutil.ExitReclaimIncomplete
 	}
-	if !quiet {
+	if !quiet || integrateRunJSON {
 		if integrateRunJSON {
 			if report != nil && report.Check != nil && !report.Check.Ready {
 				if _, printErr := fmt.Fprint(cmd.ErrOrStderr(), integrate.FormatCheck(report.Check)); printErr != nil {

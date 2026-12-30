@@ -17,7 +17,7 @@ var TabularFormats = []string{"default", "compact", "json", "llm", "table", "csv
 
 // ValidateFormat checks if the given format is in the allowed list.
 func ValidateFormat(format string, allowed []string) error {
-	if slices.Contains(allowed, format) {
+	if slices.Contains(allowed, format) || IsDocument(format) && slices.Contains(allowed, "json") {
 		return nil
 	}
 	return fmt.Errorf("invalid format: %s (allowed: %s)", format, strings.Join(allowed, ", "))
@@ -26,5 +26,5 @@ func ValidateFormat(format string, allowed []string) error {
 // IsMachineFormat returns true for formats intended for machine consumption.
 func IsMachineFormat(format string) bool {
 	f := strings.ToLower(format)
-	return f == "json" || f == "llm" || f == "csv"
+	return IsDocument(f) || f == "llm" || f == "csv"
 }

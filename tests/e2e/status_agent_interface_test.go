@@ -203,32 +203,47 @@ func TestStatusAgentInterfaceProcess(t *testing.T) {
 		t.Errorf("status changed refs:\n%s\nwant:\n%s", after, refsBefore)
 	}
 
-	llmCases := []struct {
-		name string
-		args []string
-		code int
-		want []string
-	}{
-		{"empty", []string{empty}, 0, []string{"RESULT: none\n"}},
-		{"healthy", []string{healthy}, 0, []string{"TOTAL_REPOSITORIES: 1\n", "HEALTHY: 1\n"}},
-		{"quiet keeps the result", []string{"--quiet", healthy}, 0, []string{"TOTAL_REPOSITORIES: 1\n"}},
-		{"partial failure", []string{partial}, 2, []string{"TOTAL_REPOSITORIES: 2\n", "ERROR: 1\n", conflict}},
-	}
-	for _, tc := range llmCases {
+	for _, tc := range jsonCases {
 		t.Run("llm "+tc.name, func(t *testing.T) {
-			stdout, stderr, code := status(t, append([]string{"--format", "llm"}, tc.args...)...)
-			if code != tc.code {
-				t.Fatalf("exit code = %d, want %d; stderr %q", code, tc.code, stderr)
+			stdout, stderr, code := status(t, append([]string{"--llm"}, tc.args...)...)
+			if code != tc.code || strings.Count(stdout, "\n") != 1 {
+				t.Fatalf("exit code = %d, want %d; stdout %q stderr %q", code, tc.code, stdout, stderr)
 			}
-			if tc.code == 0 && strings.Contains(stdout, "ERROR:") {
-				t.Errorf("stdout has an error count without a failure:\n%s", stdout)
+			var got report
+			if err := json.Unmarshal([]byte(stdout), &got); err != nil {
+				t.Fatal(err)
 			}
-			for _, want := range tc.want {
-				if !strings.Contains(stdout, want) {
-					t.Errorf("stdout misses %q:\n%s", want, stdout)
+			if got.Summary.Error != tc.failed || got.Summary.Healthy != tc.healthy ||
+				got.Summary.Warning != tc.warning || got.Total != len(got.Repositories) {
+				t.Errorf("incomplete summary: %s", stdout)
+			}
+			for _, repo := range got.Repositories {
+				if !filepath.IsAbs(repo.Path) || repo.NetworkStatus != "" {
+					t.Errorf("unexpected summary row: %+v", repo)
 				}
 			}
 		})
+	}
+	for _, mode := range []struct {
+		flags            []string
+		compact, summary bool
+	}{
+		{[]string{"--json"}, false, false},
+		{[]string{"--json", "--compact"}, true, false},
+		{[]string{"--summary"}, false, true},
+		{[]string{"--llm"}, true, true},
+		{[]string{"--llm", "--json"}, false, false},
+		{[]string{"--llm", "--full"}, true, false},
+		{[]string{"--llm", "--pretty"}, false, true},
+	} {
+		stdout, stderr, code := status(t, append(mode.flags, healthy)...)
+		var got report
+		if err := json.Unmarshal([]byte(stdout), &got); err != nil || code != 0 || len(got.Repositories) != 1 {
+			t.Fatalf("%v: %q, %q, exit %d, err %v", mode.flags, stdout, stderr, code, err)
+		}
+		if (strings.Count(stdout, "\n") == 1) != mode.compact || (got.Repositories[0].NetworkStatus == "") != mode.summary {
+			t.Errorf("%v: unexpected result %q", mode.flags, stdout)
+		}
 	}
 
 	file := filepath.Join(empty, "file")
@@ -236,10 +251,12 @@ func TestStatusAgentInterfaceProcess(t *testing.T) {
 		t.Fatal(err)
 	}
 	failures := map[string][]string{
-		"missing directory": {"--format", "json", filepath.Join(empty, "missing")},
-		"regular file":      {"--format", "json", file},
-		"unknown format":    {"--format", "bogus", empty},
-		"verbose bad regex": {"--format", "json", "--verbose", "--include", "[", healthy},
+		"missing directory":  {"--format", "json", filepath.Join(empty, "missing")},
+		"regular file":       {"--format", "json", file},
+		"unknown format":     {"--format", "bogus", empty},
+		"conflicting format": {"--json", "-o", "text", healthy},
+		"conflicting layout": {"--compact", "--pretty", healthy},
+		"verbose bad regex":  {"--format", "json", "--verbose", "--include", "[", healthy},
 	}
 	// Root and Windows ignore the mode bits, so the case cannot be set up there.
 	if runtime.GOOS != "windows" && os.Geteuid() != 0 {

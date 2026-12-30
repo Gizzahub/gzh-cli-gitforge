@@ -55,7 +55,7 @@ defaults:
   # --- Output settings ---
   # output:
   #   compact: true           # Omit redundant fields (path when equals name)
-  #   format: default         # Output format: default, compact, json, llm
+  #   format: default         # Output format: text, json, yaml
 
 {{- end}}
 

@@ -9,6 +9,8 @@ import (
 	"os"
 	"strings"
 
+	"github.com/gizzahub/gzh-cli-core/cli"
+
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
@@ -156,6 +158,11 @@ func printCommandRecursive(cmd *cobra.Command, level int) {
 func Execute(version string) {
 	appVersion = version
 	rootCmd.Version = version
+	prepareOutputTree()
+	if err := cli.ValidateOutputTree(rootCmd); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(cliutil.ExitToolError)
+	}
 	setCommandGroups(rootCmd)
 	applyUsageTemplateRecursive(rootCmd, buildUsageTemplate())
 
@@ -176,6 +183,7 @@ func executeCommand(command *cobra.Command) error {
 }
 
 func resetScanDepthFlags(command *cobra.Command) {
+	cliutil.ResetOutput(command)
 	for _, name := range []string{"scan-depth", "help"} {
 		if flag := command.LocalNonPersistentFlags().Lookup(name); flag != nil {
 			_ = flag.Value.Set(flag.DefValue)
@@ -225,12 +233,15 @@ func applyUsageTemplateRecursive(cmd *cobra.Command, tmpl string) {
 
 func init() {
 	// Global flags
-	rootCmd.PersistentFlags().BoolVarP(&verbose, "verbose", "v", false, "verbose output")
-	rootCmd.PersistentFlags().BoolVarP(&quiet, "quiet", "q", false, "quiet output (errors only)")
+	var global cli.GlobalFlags
+	cli.AddGlobalV2Flags(rootCmd, &global)
+	rootCmd.PersistentPreRun = func(_ *cobra.Command, _ []string) {
+		verbose, quiet = global.Verbose || global.Debug, global.Quiet
+	}
 	rootCmd.PersistentFlags().StringVar(&profileOverride, "profile", "", "override active profile (e.g., --profile work)")
 
 	// Local flags for root command
-	rootCmd.Flags().StringVar(&rootFormat, "format", "", "output format for help (supported: llm)")
+	rootCmd.Flags().StringVar(&rootFormat, "help-format", "", "output format for help (supported: llm)")
 
 	// Help shows each command's declared effect (see command_effect.go).
 	cobra.AddTemplateFunc("commandEffect", effectSummary)

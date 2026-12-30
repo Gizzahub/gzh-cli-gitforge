@@ -133,7 +133,7 @@ func runSwitch(cmd *cobra.Command, args []string) error {
 // displaySwitchResults displays the results of a bulk switch operation.
 func displaySwitchResults(result *repository.BulkSwitchResult, format string) error {
 	// JSON or LLM output mode
-	if format == "json" || format == "llm" {
+	if cliutil.IsMachineFormat(format) {
 		return displaySwitchResultsStructured(result, format)
 	}
 

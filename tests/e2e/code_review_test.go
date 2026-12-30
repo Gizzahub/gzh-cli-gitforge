@@ -59,7 +59,7 @@ func TestCodeReviewWorkflow(t *testing.T) {
 
 	t.Run("export stats as CSV", func(t *testing.T) {
 		// Export as CSV
-		output := repo.RunGzhGit("history", "stats", "--format", "csv")
+		output := repo.RunGzhGit("history", "stats", "--export-format", "csv")
 
 		// Should be CSV format
 		AssertContains(t, output, ",")
@@ -67,7 +67,7 @@ func TestCodeReviewWorkflow(t *testing.T) {
 
 	t.Run("export stats as markdown table", func(t *testing.T) {
 		// Export as markdown
-		output := repo.RunGzhGit("history", "stats", "--format", "markdown")
+		output := repo.RunGzhGit("history", "stats", "--export-format", "markdown")
 
 		// Should contain markdown table markers
 		AssertContains(t, output, "|")

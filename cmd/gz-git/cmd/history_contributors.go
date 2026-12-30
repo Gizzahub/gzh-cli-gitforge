@@ -54,7 +54,7 @@ func init() {
 	contributorsCmd.Flags().IntVar(&contribTop, "top", 0, "show only top N contributors")
 	contributorsCmd.Flags().IntVar(&contribMinCommits, "min-commits", 0, "minimum commits threshold")
 	contributorsCmd.Flags().StringVar(&contribSortBy, "sort", "commits", "sort by: commits, additions, deletions, recent")
-	contributorsCmd.Flags().StringVar(&contribFormat, "format", "table", "output format: table, json, csv, markdown, llm")
+	bindHistoryOutput(contributorsCmd, &contribFormat)
 }
 
 func runHistoryContributors(cmd *cobra.Command, args []string) error {
@@ -97,7 +97,7 @@ func runHistoryContributors(cmd *cobra.Command, args []string) error {
 		SortBy:     sortBy,
 	}
 
-	if !quiet {
+	if !quiet && !cliutil.IsDocument(contribFormat) {
 		fmt.Println("Analyzing contributors...")
 	}
 
@@ -113,6 +113,9 @@ func runHistoryContributors(cmd *cobra.Command, args []string) error {
 	}
 
 	// Format output
+	if cliutil.IsDocument(contribFormat) {
+		return cliutil.WriteDocument(cmd.OutOrStdout(), contribFormat, contributors)
+	}
 	format, err := parseOutputFormat(contribFormat)
 	if err != nil {
 		return err

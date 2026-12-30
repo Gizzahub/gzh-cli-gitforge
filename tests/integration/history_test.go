@@ -44,16 +44,16 @@ func TestHistoryStatsCommand(t *testing.T) {
 	})
 
 	t.Run("csv format", func(t *testing.T) {
-		output := repo.RunGzhGitSuccess("history", "stats", "--format", "csv")
+		output := repo.RunGzhGitSuccess("history", "stats", "--export-format", "csv")
 
 		// Should be CSV format
 		if !strings.Contains(output, ",") {
-			t.Logf("Expected CSV format, got: %s", output)
+			t.Errorf("Expected CSV format, got: %s", output)
 		}
 	})
 
 	t.Run("markdown format", func(t *testing.T) {
-		output := repo.RunGzhGitSuccess("history", "stats", "--format", "markdown")
+		output := repo.RunGzhGitSuccess("history", "stats", "--export-format", "markdown")
 
 		// Should contain markdown table
 		AssertContains(t, output, "|")

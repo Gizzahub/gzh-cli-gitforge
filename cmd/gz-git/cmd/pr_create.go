@@ -48,8 +48,9 @@ var prCreateCmd = &cobra.Command{
 func init() {
 	prCmd.AddCommand(prCreateCmd)
 	addBulkFlagsWithOpts(prCreateCmd, &prCreateFlags, BulkFlagOptions{
-		SkipWatch: true,
-		SkipFetch: true,
+		SkipFormat: true,
+		SkipWatch:  true,
+		SkipFetch:  true,
 	})
 	prCreateCmd.Flags().StringVar(&prCreateTitle, "title", "", "PR title (default: derived from the branch name)")
 	prCreateCmd.Flags().StringVar(&prCreateBody, "body", "", "PR body")

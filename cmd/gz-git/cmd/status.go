@@ -35,7 +35,7 @@ var statusCmd = &cobra.Command{
   gz-git status --exclude "test.*" ~/projects
 
   # Compact output format
-  gz-git status --format compact ~/projects
+  gz-git status --compact-table ~/projects
 
   # Quick check (skip network fetch)
   gz-git status --skip-fetch
@@ -115,7 +115,7 @@ func runStatus(cmd *cobra.Command, args []string) error {
 
 	// Handle no repositories found
 	if len(result.Results) == 0 {
-		if statusFlags.Format == "json" || statusFlags.Format == "llm" {
+		if cliutil.IsMachineFormat(statusFlags.Format) {
 			if err := displayDiagnosticResultsStructured(result, statusFlags.Format); err != nil {
 				return err
 			}
@@ -229,7 +229,7 @@ func FormatUpstreamFixHint(branch, remote string) string {
 
 func displayDiagnosticResults(report *reposync.HealthReport) error {
 	// JSON or LLM output mode
-	if statusFlags.Format == "json" || statusFlags.Format == "llm" {
+	if cliutil.IsMachineFormat(statusFlags.Format) {
 		return displayDiagnosticResultsStructured(report, statusFlags.Format)
 	}
 
@@ -363,6 +363,22 @@ func displayDiagnosticResultsStructured(report *reposync.HealthReport, format st
 		output.Repositories = append(output.Repositories, repoJSON)
 	}
 
+	if cliutil.IsSummary(format) {
+		type row struct {
+			Path           string `json:"path"`
+			Health         string `json:"health_status"`
+			Branch         string `json:"branch,omitempty"`
+			Recommendation string `json:"recommendation,omitempty"`
+			Error          string `json:"error,omitempty"`
+		}
+		rows := make([]row, 0, len(output.Repositories))
+		for _, repo := range output.Repositories {
+			rows = append(rows, row{repo.Path, repo.HealthStatus, repo.Branch, repo.Recommendation, repo.Error})
+		}
+		return writeBulkOutput(format, map[string]any{
+			"total_repositories": output.TotalRepositories, "summary": output.Summary, "repositories": rows,
+		})
+	}
 	return writeBulkOutput(format, output)
 }
 

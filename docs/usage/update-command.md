@@ -73,13 +73,13 @@ Summary: 3 success, 2 up-to-date, 1 skipped
 gz-git update
 
 # 간결한 형식
-gz-git update --format compact
+gz-git update --compact-table
 
 # JSON 형식
 gz-git update --format json
 
 # LLM 친화적 형식
-gz-git update --format llm
+gz-git update --llm
 ```
 
 ## 필터링

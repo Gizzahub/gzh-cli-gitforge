@@ -5,7 +5,6 @@ package cmd
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"os"
 
@@ -49,7 +48,7 @@ func init() {
 	doctorCmd.Flags().BoolVar(&doctorSkipForge, "skip-forge", false, "skip forge API connectivity checks")
 	doctorCmd.Flags().BoolVar(&doctorSkipRepo, "skip-repo", false, "skip repository health checks")
 	doctorCmd.Flags().IntVarP(&doctorScanDepth, "scan-depth", "d", 1, "directory depth to scan for repositories")
-	doctorCmd.Flags().StringVar(&doctorFormat, "format", "", "output format (json)")
+	cliutil.BindOutput(doctorCmd, &doctorFormat, true, false)
 }
 
 func runDoctor(cmd *cobra.Command, args []string) error {
@@ -64,7 +63,7 @@ func runDoctor(cmd *cobra.Command, args []string) error {
 
 	report := doctor.Run(ctx, opts)
 
-	if doctorFormat == "json" {
+	if cliutil.IsDocument(doctorFormat) {
 		return printDoctorJSON(report)
 	}
 
@@ -73,9 +72,7 @@ func runDoctor(cmd *cobra.Command, args []string) error {
 }
 
 func printDoctorJSON(report *doctor.Report) error {
-	enc := json.NewEncoder(os.Stdout)
-	enc.SetIndent("", "  ")
-	return enc.Encode(report)
+	return cliutil.WriteDocument(os.Stdout, doctorFormat, report)
 }
 
 func printDoctorReport(report *doctor.Report) {

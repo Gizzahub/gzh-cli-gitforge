@@ -156,13 +156,13 @@ gz-git switch develop ~/projects
 gz-git switch develop
 
 # 간결한 형식 (오류만 표시)
-gz-git switch develop --format compact
+gz-git switch develop --compact-table
 
 # JSON 형식
 gz-git switch develop --format json
 
 # LLM 친화적 형식
-gz-git switch develop --format llm
+gz-git switch develop --llm
 ```
 
 ## 필터링

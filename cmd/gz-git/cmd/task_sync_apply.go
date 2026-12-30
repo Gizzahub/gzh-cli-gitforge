@@ -68,6 +68,6 @@ func taskSyncExit(err error) error {
 }
 
 func init() {
-	rootCmd.AddCommand(newTaskSyncApplyCommand())
-	rootCmd.AddCommand(newTaskSyncApplyWireCommand(tasksync.ApplyV2Protocol, "Serve one Git-only candidate apply exchange on stdio", tasksync.RunApplyV2))
+	rootCmd.AddCommand(textOutput(newTaskSyncApplyCommand()))
+	rootCmd.AddCommand(textOutput(newTaskSyncApplyWireCommand(tasksync.ApplyV2Protocol, "Serve one Git-only candidate apply exchange on stdio", tasksync.RunApplyV2)))
 }

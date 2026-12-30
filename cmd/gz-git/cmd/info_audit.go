@@ -4,7 +4,6 @@
 package cmd
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"sort"
@@ -30,6 +29,7 @@ const defaultStaleStashAfter = 14 * 24 * time.Hour
 // anyway before acting.
 func runInfoAudit(
 	w io.Writer,
+	format string,
 	result *repository.BulkStatusResult,
 	enrichment map[string]infoEnrichment,
 	directory string,
@@ -37,10 +37,7 @@ func runInfoAudit(
 	now time.Time,
 ) error {
 	audit := buildAudit(result, enrichment, directory, autofixOverrides, now)
-
-	enc := json.NewEncoder(w)
-	enc.SetIndent("", "  ")
-	if err := enc.Encode(audit); err != nil {
+	if err := cliutil.WriteDocument(w, format, audit); err != nil {
 		return cliutil.NewExitError(cliutil.ExitPartialFailed,
 			fmt.Errorf("failed to write audit: %w", err))
 	}

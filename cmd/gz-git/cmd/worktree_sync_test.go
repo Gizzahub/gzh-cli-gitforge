@@ -94,7 +94,7 @@ func TestWorktreeSyncCommandJSONAndPrimaryConfig(t *testing.T) {
 }
 
 func TestWorktreeSyncCommandRejectsInvalidFlags(t *testing.T) {
-	for _, args := range [][]string{{"--format", "yaml"}, {"--scan-depth", "0"}} {
+	for _, args := range [][]string{{"--format", "bogus"}, {"--scan-depth", "0"}} {
 		cmd := newWorktreeSyncCommand()
 		cmd.SetOut(&bytes.Buffer{})
 		cmd.SetErr(&bytes.Buffer{})

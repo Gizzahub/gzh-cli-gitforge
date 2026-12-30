@@ -181,5 +181,5 @@ func genMarkdownTree(c *cobra.Command, dir string) error {
 }
 
 func init() {
-	rootCmd.AddCommand(newGenDocsCommand())
+	rootCmd.AddCommand(textOutput(newGenDocsCommand()))
 }

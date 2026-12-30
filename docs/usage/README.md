@@ -86,7 +86,7 @@ gz-git workspace sync
 
 ```bash
 # GitLab org에서 config 생성
-gz-git forge config generate --provider gitlab --org myorg -o .gz-git.yaml
+gz-git forge config generate --provider gitlab --org myorg --output-file .gz-git.yaml
 
 # 동기화
 gz-git workspace sync

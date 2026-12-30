@@ -140,7 +140,7 @@ Best for: Team-shared YAML config, local workspace management, declarative setup
 
 ```bash
 # Option A: Scan existing repos → generate config
-gz-git workspace scan ~/mydevbox -o .gz-git.yaml
+gz-git workspace init ~/mydevbox --output-file .gz-git.yaml
 
 # Option B: Create empty config
 gz-git workspace init
@@ -173,7 +173,7 @@ repositories:
 | Command                | Purpose                      |
 | ---------------------- | ---------------------------- |
 | `workspace init`       | Create empty .gz-git.yaml    |
-| `workspace scan <dir>` | Scan repos → generate config |
+| `workspace init <dir>` | Scan repos → generate config |
 | `workspace sync`       | Clone/update from config     |
 | `workspace status`     | Health check                 |
 | `workspace add <url>`  | Add repo to config           |
@@ -191,7 +191,7 @@ prepare:
 	@$(GZ) workspace sync -c $(CONFIG)
 
 scan:
-	@$(GZ) workspace scan . -o $(CONFIG) --depth 2
+	@$(GZ) workspace init . --output-file $(CONFIG) --depth 2
 
 status:
 	@$(GZ) workspace status -c $(CONFIG)
@@ -267,11 +267,11 @@ gz-git sync from-forge --org my-projects
 
 ```bash
 # Fetch org repos → generate workspace config
-gz-git sync config generate \
+gz-git forge config generate \
   --provider gitlab \
   --org devbox \
   --token $TOKEN \
-  -o .gz-git.yaml
+  --output-file .gz-git.yaml
 
 # Then use workspace CLI
 gz-git workspace sync
@@ -293,7 +293,7 @@ prepare:
 
 # Generate config and sync
 prepare-forge:
-	@$(GZ) sync config generate --org $(ORG) -o .gz-git.yaml
+	@$(GZ) forge config generate --org $(ORG) --output-file .gz-git.yaml
 	@$(GZ) workspace sync
 
 status:
@@ -318,7 +318,7 @@ ______________________________________________________________________
 
 ```bash
 # Start with Forge Sync to get org repos
-gz-git sync config generate --org devbox -o .gz-git.yaml
+gz-git forge config generate --org devbox --output-file .gz-git.yaml
 
 # Manually add extra repos to config
 gz-git workspace add https://github.com/other/repo.git
@@ -342,7 +342,7 @@ ______________________________________________________________________
 
 ### Makefile → Workspace CLI
 
-1. Run `gz-git workspace scan .` to generate config
+1. Run `gz-git workspace init .` to generate config
 1. Review and edit `.gz-git.yaml`
 1. Replace Makefile target with `gz-git workspace sync`
 1. Share config with team
@@ -351,7 +351,7 @@ ______________________________________________________________________
 
 1. Create profile: `gz-git config profile create`
 1. Test: `gz-git sync from-forge --org myorg --dry-run`
-1. Generate config: `gz-git sync config generate -o .gz-git.yaml`
+1. Generate config: `gz-git forge config generate --output-file .gz-git.yaml`
 1. Verify: `gz-git workspace sync`
 
 ______________________________________________________________________

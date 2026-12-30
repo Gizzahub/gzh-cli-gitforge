@@ -313,7 +313,7 @@ func TestCleanTextReportsUnreadableRepository(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Chdir(parent)
-	out, err := runMachineCommand(t, "clean --force DIR", parent, "default", false)
+	out, err := runMachineCommand(t, "clean --force DIR", parent, "text", false)
 	var exit *cliutil.ExitError
 	if !errors.As(err, &exit) || !strings.Contains(out, "failed") {
 		t.Errorf("error = %v, want a partial failure naming the repository:\n%s", err, out)

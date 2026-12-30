@@ -6,6 +6,8 @@ package reposynccli
 import (
 	"fmt"
 
+	"github.com/gizzahub/gzh-cli-core/cli"
+
 	"github.com/spf13/cobra"
 
 	"github.com/gizzahub/gzh-cli-gitforge/pkg/cliutil"
@@ -80,16 +82,19 @@ See 'gz-git workspace' for managing synced repositories via config file.`),
 	// Sync Operations
 	fromForgeCmd := f.newFromForgeCmd()
 	fromForgeCmd.GroupID = syncGroup.ID
+	cli.DeclareTextOutput(fromForgeCmd)
 	root.AddCommand(fromForgeCmd)
 
 	setupCmd := f.newSetupCmd()
 	setupCmd.GroupID = syncGroup.ID
+	cli.DeclareTextOutput(setupCmd)
 	root.AddCommand(setupCmd)
 
 	// Configuration
 	configCmd := f.newConfigCmd()
 
 	configCmd.GroupID = configGroup.ID
+	cli.DeclareTextOutput(configCmd)
 	root.AddCommand(configCmd)
 
 	// Diagnostics
@@ -97,6 +102,7 @@ See 'gz-git workspace' for managing synced repositories via config file.`),
 	statusCmd.GroupID = diagGroup.ID
 	root.AddCommand(statusCmd)
 
+	cli.DeclareTextOutput(root)
 	return root
 }
 

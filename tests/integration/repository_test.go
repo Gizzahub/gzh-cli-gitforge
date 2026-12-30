@@ -74,7 +74,7 @@ func TestInfoCommand(t *testing.T) {
 	})
 
 	t.Run("detail view", func(t *testing.T) {
-		output := repo.RunGzhGitSuccess("info", "--full")
+		output := repo.RunGzhGitSuccess("info", "--details")
 
 		AssertContains(t, output, "📦")               // Repository indicator
 		AssertContains(t, output, "Current Branch:") // Branch info
@@ -83,7 +83,7 @@ func TestInfoCommand(t *testing.T) {
 	})
 
 	t.Run("verbose detail output", func(t *testing.T) {
-		output := repo.RunGzhGitSuccess("info", "--full", "--verbose")
+		output := repo.RunGzhGitSuccess("info", "--details", "--verbose")
 
 		AssertContains(t, output, "📦")               // Repository indicator
 		AssertContains(t, output, "Current Branch:") // Branch info

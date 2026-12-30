@@ -85,6 +85,7 @@ func TestPrintDoctorReportAndJSON(t *testing.T) {
 		t.Errorf("category/message missing: %q", out)
 	}
 
+	doctorFormat = "json"
 	out = captureStdout(t, func() {
 		if err := printDoctorJSON(report); err != nil {
 			t.Fatalf("printDoctorJSON: %v", err)

@@ -124,7 +124,7 @@ RunE: func(cmd *cobra.Command, args []string) error {
 
 - Use `fmt.Println` for normal output
 - Use `fmt.Fprintln(os.Stderr, ...)` for errors
-- Consider `--json` flag for structured output
+- Declare a core output policy on every command. Use `cliutil.BindOutput` for single documents and `cli.DeclareTextOutput` for human-only commands. Check the registered tree with `cli.ValidateOutputTree`.
 
 ______________________________________________________________________
 

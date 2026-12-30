@@ -46,7 +46,7 @@ var watchCmd = &cobra.Command{
   gz-git watch --include-clean
 
   # Compact output format
-  gz-git watch --format compact`),
+  gz-git watch --compact-table`),
 	Example: ``,
 	RunE:    runWatch,
 }
@@ -57,7 +57,8 @@ func init() {
 	// Flags
 	watchCmd.Flags().DurationVar(&watchInterval, "interval", 2*time.Second, "polling interval for checking changes")
 	watchCmd.Flags().BoolVar(&watchIncludeClean, "include-clean", false, "notify when repository becomes clean")
-	watchCmd.Flags().StringVar(&watchOutputFormat, "format", "default", "output format: default, compact, json, llm")
+	cliutil.BindOutput(watchCmd, &watchOutputFormat, false, true)
+	watchCmd.Long += "\n\nWatch emits one JSON object per event. Pretty and YAML output are unavailable."
 	watchCmd.Flags().BoolVar(&watchNotifySound, "notify", false, "play sound on changes (not yet implemented; flag reserved)")
 	// Hidden until the sound backend is implemented; passing it emits a
 	// "not implemented" warning at startup instead of failing.
@@ -68,13 +69,19 @@ func runWatch(cmd *cobra.Command, args []string) error {
 	ctx := context.Background()
 
 	// Validate format (reuse centralized validator from bulk_common.go)
+	if watchOutputFormat == "yaml" || cmd.Flags().Changed("pretty") {
+		return fmt.Errorf("watch requires text or one JSON object per event")
+	}
+	if cliutil.IsDocument(watchOutputFormat) {
+		watchOutputFormat = "json"
+	}
 	if err := validateBulkFormat(watchOutputFormat); err != nil {
 		return err
 	}
 
 	// Warn once if --notify was requested: the feature is not implemented yet
 	// (real sound support is tracked separately). Goes to stderr so it never
-	// pollutes a --format json/llm stdout stream.
+	// pollutes a JSON stdout stream.
 	if watchNotifySound {
 		fmt.Fprintln(os.Stderr, "warning: --notify is not yet implemented; no sound will play")
 	}

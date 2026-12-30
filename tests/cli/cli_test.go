@@ -262,34 +262,34 @@ func TestCLIInfo(t *testing.T) {
 	}
 }
 
-// TestCLIInfoCompact tests the shorter line behind --compact. It asserts only
+// TestCLIInfoCompact tests the shorter line behind --hide-empty. It asserts only
 // that the fixed columns survive: which of the optional ones get dropped
 // depends on the state of the checkout the test runs in, so asserting their
 // absence would make this test fail on a dirty tree rather than on a bug.
 func TestCLIInfoCompact(t *testing.T) {
 	repoRoot := filepath.Join("..", "..")
-	cmd := exec.Command(getBinaryPath(), "info", "--compact", repoRoot) //nolint:noctx // test helper, no context needed
+	cmd := exec.Command(getBinaryPath(), "info", "--hide-empty", repoRoot) //nolint:noctx // test helper, no context needed
 	output, err := cmd.CombinedOutput()
 	if err != nil {
-		t.Fatalf("Failed to run info --compact command: %v\nOutput: %s", err, output)
+		t.Fatalf("Failed to run info --hide-empty command: %v\nOutput: %s", err, output)
 	}
 
 	outputStr := string(output)
 	for _, expected := range []string{"REPOSITORY", "BRANCH", "repositories"} {
 		if !strings.Contains(outputStr, expected) {
-			t.Errorf("Expected info --compact output to contain '%s', got: %s", expected, outputStr)
+			t.Errorf("Expected info --hide-empty output to contain '%s', got: %s", expected, outputStr)
 		}
 	}
 }
 
-// TestCLIInfoFull tests the per-repository detail view behind --full, which is
+// TestCLIInfoDetails tests the per-repository detail view behind --details, which is
 // where the prose fields the compact table deliberately omits still live.
-func TestCLIInfoFull(t *testing.T) {
+func TestCLIInfoDetails(t *testing.T) {
 	repoRoot := filepath.Join("..", "..")
-	cmd := exec.Command(getBinaryPath(), "info", "--full", repoRoot) //nolint:noctx // test helper, no context needed
+	cmd := exec.Command(getBinaryPath(), "info", "--details", repoRoot) //nolint:noctx // test helper, no context needed
 	output, err := cmd.CombinedOutput()
 	if err != nil {
-		t.Fatalf("Failed to run info --full command: %v\nOutput: %s", err, output)
+		t.Fatalf("Failed to run info --details command: %v\nOutput: %s", err, output)
 	}
 
 	outputStr := string(output)
@@ -302,7 +302,7 @@ func TestCLIInfoFull(t *testing.T) {
 
 	for _, expected := range expectedStrings {
 		if !strings.Contains(outputStr, expected) {
-			t.Errorf("Expected info --full output to contain '%s', got: %s", expected, outputStr)
+			t.Errorf("Expected info --details output to contain '%s', got: %s", expected, outputStr)
 		}
 	}
 }

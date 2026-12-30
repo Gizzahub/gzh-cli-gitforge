@@ -57,5 +57,5 @@ func runObserve(cmd *cobra.Command, args []string) error {
 }
 
 func init() {
-	rootCmd.AddCommand(newObserveCommand())
+	rootCmd.AddCommand(textOutput(newObserveCommand()))
 }

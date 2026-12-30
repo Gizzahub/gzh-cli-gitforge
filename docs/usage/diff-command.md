@@ -140,13 +140,13 @@ Use --max-size to increase limit
 gz-git diff
 
 # 간결한 형식 (파일 목록만)
-gz-git diff --format compact
+gz-git diff --compact-table
 
 # JSON 형식
 gz-git diff --format json
 
 # LLM 친화적 형식
-gz-git diff --format llm
+gz-git diff --llm
 ```
 
 ## 필터링
@@ -314,7 +314,7 @@ gz-git commit \
 
 ```bash
 # LLM 친화적 형식으로 출력
-gz-git diff --format llm ~/workspace > changes.txt
+gz-git diff --llm ~/workspace > changes.txt
 
 # LLM에게 전달:
 # "다음 변경사항을 리뷰해주세요:"
@@ -380,7 +380,7 @@ gz-git diff ~/workspace  # 수십 repos × 수백 줄
 gz-git diff --no-content ~/workspace
 
 # ✓ 또는 compact 형식
-gz-git diff --format compact ~/workspace
+gz-git diff --compact-table ~/workspace
 ```
 
 ### Context 라인
@@ -425,7 +425,7 @@ gz-git diff --no-content ~/workspace
 
 ```bash
 # 파일 목록만 빠르게
-gz-git diff --no-content --format compact ~/workspace
+gz-git diff --no-content --compact-table ~/workspace
 ```
 
 ### Commit 준비
@@ -448,10 +448,10 @@ gz-git commit --yes
 
 ```bash
 # LLM 형식으로 변경사항 추출
-gz-git diff --format llm --no-content ~/workspace > summary.txt
+gz-git diff --llm --no-content ~/workspace > summary.txt
 
 # 상세 diff가 필요하면
-gz-git diff --format llm ~/workspace > full-diff.txt
+gz-git diff --llm ~/workspace > full-diff.txt
 ```
 
 ### CI/CD 검증

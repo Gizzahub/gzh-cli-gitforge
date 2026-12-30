@@ -285,8 +285,7 @@ func runCleanWatch(ctx context.Context, client repository.Client, opts repositor
 }
 
 func displayCleanResults(result *repository.BulkCleanResult, dryRun bool) error {
-	switch cleanFlags.Format {
-	case "json", "llm":
+	if cliutil.IsMachineFormat(cleanFlags.Format) {
 		return displayCleanResultsStructured(result, cleanFlags.Format)
 	}
 

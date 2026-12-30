@@ -49,7 +49,7 @@ func init() {
 	statsCmd.Flags().StringVar(&statsUntil, "until", "", "end date (e.g., '2024-12-31', 'yesterday')")
 	statsCmd.Flags().StringVarP(&statsBranch, "branch", "b", "", "specific branch (default: current)")
 	statsCmd.Flags().StringVar(&statsAuthor, "author", "", "filter by author")
-	statsCmd.Flags().StringVar(&statsFormat, "format", "table", "output format: table, json, csv, markdown, llm")
+	bindHistoryOutput(statsCmd, &statsFormat)
 }
 
 func runHistoryStats(cmd *cobra.Command, args []string) error {
@@ -86,7 +86,7 @@ func runHistoryStats(cmd *cobra.Command, args []string) error {
 		Author: statsAuthor,
 	}
 
-	if !quiet {
+	if !quiet && !cliutil.IsDocument(statsFormat) {
 		fmt.Println("Analyzing commit history...")
 	}
 
@@ -97,6 +97,9 @@ func runHistoryStats(cmd *cobra.Command, args []string) error {
 	}
 
 	// Format output
+	if cliutil.IsDocument(statsFormat) {
+		return cliutil.WriteDocument(cmd.OutOrStdout(), statsFormat, stats)
+	}
 	format, err := parseOutputFormat(statsFormat)
 	if err != nil {
 		return err
@@ -128,5 +131,25 @@ func parseOutputFormat(format string) (history.OutputFormat, error) {
 		return history.FormatLLM, nil
 	default:
 		return history.FormatTable, fmt.Errorf("unknown format: %s (valid: %s)", format, strings.Join(ValidHistoryFormats, ", "))
+	}
+}
+
+func bindHistoryOutput(cmd *cobra.Command, format *string) {
+	cliutil.BindOutput(cmd, format, true, false)
+	var export string
+	cmd.Flags().StringVar(&export, "export-format", "", "Export as csv or markdown")
+	args := cmd.Args
+	cmd.Args = func(c *cobra.Command, values []string) error {
+		if err := args(c, values); err != nil {
+			return err
+		}
+		if export == "" {
+			return nil
+		}
+		if cliutil.HasOutputSelection(c) || (export != "csv" && export != "markdown") {
+			return fmt.Errorf("--export-format requires csv or markdown without output options")
+		}
+		*format = export
+		return nil
 	}
 }

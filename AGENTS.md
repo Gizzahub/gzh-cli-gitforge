@@ -53,7 +53,7 @@ See [verification stages](docs/dev-verification.md).
 | `status`                | Health check (fetch + divergence + recommend)                                                                                                                                   |
 | `fetch` / `pull`        | Fetch/pull all repos                                                                                                                                                            |
 | `push`                  | Push all repos (refspec: `develop:master`)                                                                                                                                      |
-| `commit`                | Commit all dirty repos (**ALWAYS use `--json`**)                                                                                                                                |
+| `commit`                | Commit all dirty repos (use `--messages-json` for inline message maps)                                                                                                          |
 | `handoff check`         | Can I walk away? Reports work that exists only here                                                                                                                             |
 | `handoff end`           | Commit + push all movable work (screens for secrets)                                                                                                                            |
 | `handoff start`         | Pull --rebase + prune all repos on arrival                                                                                                                                      |
@@ -95,7 +95,11 @@ Details: [config-guide.md](docs/.claude-context/config-guide.md)
 Bulk operations use [repository defaults](pkg/repository/defaults.go).
 See [bulk defaults](docs/.claude-context/common-tasks.md#core-design-bulk-first-defaults).
 
-**Common flags**: `-d/--scan-depth` · `-j/--parallel` · `-n/--dry-run` · `--include/--exclude` · `-f/--format` (default|compact|json|llm) · `--full`
+**Common flags**: `-d/--scan-depth` · `-j/--parallel` · `-n/--dry-run` · `--include/--exclude` · `-o/--output` (text|json|yaml) · `--llm` · `--json`
+
+Use the [output policy](docs/commands/README.md#output-formats) for new commands.
+Register each command with core and check the live tree in `TestOutputPoliciesOnRegisteredTree`.
+For status queries, the agent default is compact summary JSON. Request `--json` for full detail.
 
 ## Sync & Workspace Usage
 
@@ -133,7 +137,7 @@ gz-git forge from --provider gitlab --org mygroup --path ~/repos \
 # Filter: --language go --min-stars 100 --last-push-within 30d
 # Subgroups: --include-subgroups --subgroup-mode flat
 
-gz-git forge config generate --provider gitlab --org devbox -o .gz-git.yaml
+gz-git forge config generate --provider gitlab --org devbox --output-file .gz-git.yaml
 gz-git forge status -c sync.yaml --verbose
 ```
 

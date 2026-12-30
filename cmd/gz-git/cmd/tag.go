@@ -149,7 +149,7 @@ func init() {
 
 	// Create flags
 	tagCreateCmd.Flags().StringVarP(&tagMessage, "message", "m", "", "tag message (creates annotated tag)")
-	tagCreateCmd.Flags().BoolVarP(&tagForce, "force", "f", false, "force overwrite existing tag")
+	tagCreateCmd.Flags().BoolVar(&tagForce, "force", false, "force overwrite existing tag")
 
 	// Auto flags
 	tagAutoCmd.Flags().StringVar(&tagBump, "bump", "patch", "version bump type: major, minor, patch")
@@ -524,7 +524,7 @@ func runTagStatus(cmd *cobra.Command, args []string) error {
 
 func printBulkTagResult(result *repository.BulkTagResult, operation string, dryRun bool, format string) error {
 	// JSON or LLM output mode
-	if format == "json" || format == "llm" {
+	if cliutil.IsMachineFormat(format) {
 		return displayTagResultsStructured(result, operation, format)
 	}
 

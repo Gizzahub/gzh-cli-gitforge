@@ -62,7 +62,7 @@ func readOnlyBootstrapPlanFixture(t *testing.T) (args []string, verify func()) {
 	}
 	savedInput, savedOutput, savedSeed := bootstrapRequestFile, bootstrapPlanFile, bootstrapSeed
 	t.Cleanup(func() { bootstrapRequestFile = savedInput; bootstrapPlanFile = savedOutput; bootstrapSeed = savedSeed })
-	args = []string{"forge", "bootstrap", "plan", "--input", input, "--output", output}
+	args = []string{"forge", "bootstrap", "plan", "--input", input, "--output-file", output}
 	verify = func() {
 		t.Helper()
 		if reads.Load() != 1 || writes.Load() != 0 {

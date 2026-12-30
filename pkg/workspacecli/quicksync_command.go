@@ -36,7 +36,6 @@ func (f CommandFactory) NewQuickSyncCmd() *cobra.Command {
 		dryRun         bool
 		yes            bool
 		interactive    bool
-		verbose        bool
 		stateFile      string
 		fullOutput     bool
 		recursive      bool
@@ -120,6 +119,9 @@ Auto-Init Behavior:
 			if effectiveConfig == "" {
 				detected, detectErr := detectConfigFile(workDir)
 				if detectErr != nil {
+					if cliutil.IsDocument(format) {
+						return fmt.Errorf("machine output requires an existing workspace config, or pass --config")
+					}
 					// Config not found → auto-init branch
 					if dryRun {
 						// --dry-run: never write files
@@ -184,7 +186,9 @@ Auto-Init Behavior:
 					// searches upward, so this may be a parent workspace's config
 					// rather than one in workDir. Making it visible prevents the
 					// silent "wrong workspace" surprise.
-					fmt.Fprintf(out, "Using config: %s\n", detected)
+					if !cliutil.IsDocument(format) {
+						fmt.Fprintf(out, "Using config: %s\n", detected)
+					}
 				}
 			}
 
@@ -195,39 +199,7 @@ Auto-Init Behavior:
 			if err != nil {
 				absConfig = effectiveConfig // fall back to the input path on error
 			}
-			syncArgs := []string{"--config", absConfig}
-
-			flags := cmd.Flags()
-			addIfChanged := func(name, argName string) {
-				if flags.Changed(name) {
-					f := flags.Lookup(name)
-					if f == nil {
-						return
-					}
-					if f.Value.Type() == "bool" {
-						if f.Value.String() == "true" {
-							syncArgs = append(syncArgs, "--"+argName)
-						}
-					} else {
-						syncArgs = append(syncArgs, "--"+argName, f.Value.String())
-					}
-				}
-			}
-
-			addIfChanged("strategy", "strategy")
-			addIfChanged("parallel", "parallel")
-			addIfChanged("max-retries", "max-retries")
-			addIfChanged("resume", "resume")
-			addIfChanged("dry-run", "dry-run")
-			addIfChanged("yes", "yes")
-			addIfChanged("interactive", "interactive")
-			addIfChanged("verbose", "verbose")
-			addIfChanged("state-file", "state-file")
-			addIfChanged("full", "full")
-			addIfChanged("recursive", "recursive")
-			addIfChanged("recursive-depth", "recursive-depth")
-			addIfChanged("format", "format")
-			addIfChanged("push", "push")
+			syncArgs := quickSyncArgs(cmd, absConfig)
 
 			// ── 4. Delegate to workspace sync ─────────────────────────────────
 			syncCmd := f.newSyncCmd()
@@ -274,16 +246,22 @@ Auto-Init Behavior:
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Preview without making changes (skips auto-init too)")
 	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "Skip confirmation prompts")
 	cmd.Flags().BoolVarP(&interactive, "interactive", "i", false, "Ask for confirmation before executing")
-	cmd.Flags().BoolVarP(&verbose, "verbose", "v", false, "Show detailed repository preview")
 	cmd.Flags().StringVar(&stateFile, "state-file", "", "Path to persist run state for resume")
-	cmd.Flags().BoolVar(&fullOutput, "full", false, "Output all fields (name, path) even if redundant")
+	cmd.Flags().BoolVar(&fullOutput, "full-config", false, "Output all fields (name, path) even if redundant")
 	cmd.Flags().BoolVar(&recursive, "recurse-workspaces", false, "Recursively sync child workspaces")
 	cmd.Flags().BoolVarP(&recursive, "recursive", "R", false, "deprecated: use --recurse-workspaces")
 	if err := cmd.Flags().MarkDeprecated("recursive", "use --recurse-workspaces instead"); err != nil {
 		panic(err)
 	}
 	cmd.Flags().IntVar(&recursiveDepth, "recursive-depth", 3, "Maximum recursion depth for --recurse-workspaces")
-	cmd.Flags().StringVar(&format, "format", "default", "Output format (default, compact, json, llm)")
+	cliutil.BindOutput(cmd, &format, false, false)
+	args := cmd.Args
+	cmd.Args = func(c *cobra.Command, values []string) error {
+		if err := args(c, values); err != nil {
+			return err
+		}
+		return validateQuickSyncOutput(format, interactive, check)
+	}
 
 	// ── Auto-init flags ───────────────────────────────────────────────────────
 	cmd.Flags().IntVar(&initDepth, "init-depth", 2,
@@ -302,4 +280,38 @@ Auto-Init Behavior:
 		"Push after successful sync (only repos with local commits ahead)")
 
 	return cmd
+}
+
+// Forward only explicit arguments so workspace config defaults remain effective.
+func quickSyncArgs(cmd *cobra.Command, config string) []string {
+	args := []string{"--config", config}
+	flags := cmd.Flags()
+	for _, name := range []string{
+		"strategy", "parallel", "max-retries", "resume", "dry-run", "yes",
+		"interactive", "state-file", "full-config", "recursive", "recursive-depth",
+		"output", "format", "json", "llm", "summary", "full", "compact", "pretty", "push",
+	} {
+		if !flags.Changed(name) {
+			continue
+		}
+		flag := flags.Lookup(name)
+		if flag.Value.Type() == "bool" {
+			if flag.Value.String() == "true" {
+				args = append(args, "--"+name)
+			}
+			continue
+		}
+		args = append(args, "--"+name, flag.Value.String())
+	}
+	if cliutil.Verbose(cmd) {
+		args = append(args, "--verbose-preview")
+	}
+	return args
+}
+
+func validateQuickSyncOutput(format string, interactive, check bool) error {
+	if cliutil.IsDocument(format) && (interactive || check) {
+		return fmt.Errorf("--interactive and --check require text output")
+	}
+	return nil
 }

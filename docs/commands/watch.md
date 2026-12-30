@@ -30,9 +30,9 @@ gz-git watch /path/to/repo1 /path/to/repo2
 gz-git watch --interval 5s
 
 # Output formats
-gz-git watch --format compact
+gz-git watch --compact-table
 gz-git watch --format json
-gz-git watch --format llm
+gz-git watch --llm
 
 # Notify on changes (macOS/Linux)
 gz-git watch --notify
@@ -40,10 +40,10 @@ gz-git watch --notify
 
 ## Output Formats
 
-- `default`: detailed output (timestamp + repo + change + files)
-- `compact`: one line per event
-- `json`: newline-delimited JSON events
-- `llm`: prompt-friendly, stable formatting
+- `--output text`: detailed output (timestamp + repo + change + files)
+- `--compact-table`: one text line per event
+- `--json`: newline-delimited JSON events
+- `--llm`: the same one-line JSON events. The stream rejects `--pretty` and YAML.
 
 Design notes for watch output: [docs/design/WATCH_OUTPUT_FORMATS.md](../design/WATCH_OUTPUT_FORMATS.md).
 

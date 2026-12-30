@@ -54,7 +54,7 @@ gz-git commit -m "repo1:fix: bug" -m "repo2:feat: feature" --yes
 | --------------- | --------------------------- | -------------------------- | ------------------- |
 | **Per-repo**    | `-m "repo:message"`         | 각 repo마다 다른 메시지    | **가장 일반적**     |
 | **공통**        | `--all "message"`           | 모든 repo에 동일 메시지    | 단순 업데이트       |
-| **인라인 JSON** | `--json '{...}'`            | CLI에서 직접 JSON 입력     | **LLM/자동화 최적** |
+| **인라인 JSON** | `--messages-json '{...}'`   | CLI에서 직접 JSON 입력     | **LLM/자동화 최적** |
 | **인라인 YAML** | `--yaml '...'`              | CLI에서 직접 YAML 입력     | **LLM/자동화 최적** |
 | **직접 파이프** | `cat file \| gz-git commit` | stdin으로 JSON/YAML 파이프 | CI/CD               |
 
@@ -131,7 +131,7 @@ echo 'gzh-cli: "feat: add"' | gz-git commit --yes
 파일 생성 없이 CLI에서 직접 JSON 입력:
 
 ```bash
-gz-git commit --json '{"gzh-cli":"feat: add feature","gzh-cli-gitforge":"fix: bug"}' --yes
+gz-git commit --messages-json '{"gzh-cli":"feat: add feature","gzh-cli-gitforge":"fix: bug"}' --yes
 ```
 
 **장점**:
@@ -152,7 +152,7 @@ steps:
     action: "echo '{{generate.output}}' | gz-git commit --yes"
 ```
 
-**우선순위**: 파이프라인(`stdin`) > `--json` > `--yaml` > `-m`
+**우선순위**: 파이프라인(`stdin`) > `--messages-json` > `--yaml` > `-m`
 
 ## Interactive 모드
 
@@ -189,7 +189,7 @@ gzh-cli-quality:docs: update documentation
 | `-j, --parallel`   | 병렬 처리 수                                                                          | 10      |
 | `-m, --message`    | Per-repo 메시지 (`repo:msg`)                                                          | -       |
 | `--all`            | 공통 메시지 (모든 repo)                                                               | -       |
-| `--json`           | 인라인 JSON 메시지                                                                    | -       |
+| `--messages-json`  | 인라인 JSON 메시지                                                                    | -       |
 | `-y, --yes`        | 확인 없이 실행                                                                        | false   |
 | `-e, --edit`       | 에디터에서 메시지 편집 후 커밋 (`--all` 메시지로 시작, `--dry-run`과 함께 쓸 수 없음) | false   |
 | `--include`        | 포함 패턴 (regex)                                                                     | -       |
@@ -206,13 +206,13 @@ gzh-cli-quality:docs: update documentation
 gz-git commit --yes
 
 # 간결한 형식
-gz-git commit --format compact --yes
+gz-git commit --compact-table --yes
 
 # JSON 형식
 gz-git commit --format json --yes
 
 # LLM 친화적 형식
-gz-git commit --format llm --yes
+gz-git commit --llm --yes
 ```
 
 ## 필터링

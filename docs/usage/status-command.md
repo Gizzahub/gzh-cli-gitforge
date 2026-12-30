@@ -83,13 +83,13 @@ Summary: 1 clean, 1 warning, 1 dirty, 1 unreachable
 gz-git status
 
 # 간결한 형식
-gz-git status --format compact
+gz-git status --compact-table
 
 # JSON 형식
 gz-git status --format json
 
 # LLM 친화적 형식
-gz-git status --format llm
+gz-git status --llm
 ```
 
 ## 스캔 깊이
@@ -137,5 +137,5 @@ fi
 
 ```bash
 # cron job으로 상태 체크
-gz-git status ~/projects --format llm | mail -s "Git Status Report" admin@example.com
+gz-git status ~/projects --llm | mail -s "Git Status Report" admin@example.com
 ```

@@ -40,5 +40,5 @@ func newIntegrateReclaimRefCmd() *cobra.Command {
 }
 
 func init() {
-	integrateCmd.AddCommand(newIntegrateReclaimRefCmd())
+	integrateCmd.AddCommand(textOutput(newIntegrateReclaimRefCmd()))
 }

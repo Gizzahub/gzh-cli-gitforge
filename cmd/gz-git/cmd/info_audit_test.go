@@ -43,7 +43,7 @@ func TestRunInfoAudit_CleanWorkspaceExitsZero(t *testing.T) {
 		"/ws/a": {Base: repository.BaseBranchInfo{Name: "master", Source: "heuristic"}},
 	}
 
-	err := runInfoAudit(&out, scan, enr, "/ws", nil, auditNow)
+	err := runInfoAudit(&out, "json", scan, enr, "/ws", nil, auditNow)
 	if err != nil {
 		t.Fatalf("clean workspace returned error: %v", err)
 	}
@@ -72,7 +72,7 @@ func TestRunInfoAudit_FindingsExitOne(t *testing.T) {
 		"/ws/a": {Base: repository.BaseBranchInfo{Name: "master", Source: "heuristic", Behind: 9}},
 	}
 
-	err := runInfoAudit(&out, scan, enr, "/ws", nil, auditNow)
+	err := runInfoAudit(&out, "json", scan, enr, "/ws", nil, auditNow)
 	if code := cliutil.ExitCodeForError(err); code != cliutil.ExitToolError {
 		t.Errorf("exit code = %d, want %d (grep convention: findings present)", code, cliutil.ExitToolError)
 	}
@@ -104,7 +104,7 @@ func TestRunInfoAudit_IntegrationUpstreamJSONContract(t *testing.T) {
 		},
 	}
 
-	err := runInfoAudit(&out, scan, enr, "/ws", nil, auditNow)
+	err := runInfoAudit(&out, "json", scan, enr, "/ws", nil, auditNow)
 	if code := cliutil.ExitCodeForError(err); code != cliutil.ExitToolError {
 		t.Fatalf("exit code = %d, want findings exit %d", code, cliutil.ExitToolError)
 	}
@@ -136,7 +136,7 @@ func TestRunInfoAudit_BlockerIsNotAnExecutionError(t *testing.T) {
 		},
 	)
 
-	err := runInfoAudit(&out, scan, map[string]infoEnrichment{}, "/ws", nil, auditNow)
+	err := runInfoAudit(&out, "json", scan, map[string]infoEnrichment{}, "/ws", nil, auditNow)
 	// A repository mid-rebase is a finding about the repository, not a failure
 	// of the tool; exit 2 is reserved for the latter.
 	if code := cliutil.ExitCodeForError(err); code != cliutil.ExitToolError {

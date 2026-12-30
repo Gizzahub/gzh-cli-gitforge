@@ -78,7 +78,7 @@ gz-git forge from --provider github --org myorg --path ./repos --token $GITHUB_T
 Or generate a workspace config and sync via `workspace`:
 
 ```bash
-gz-git forge config generate --provider github --org myorg -o .gz-git.yaml
+gz-git forge config generate --provider github --org myorg --output-file .gz-git.yaml
 gz-git workspace sync
 ```
 

@@ -398,7 +398,7 @@ func remoteTrackingBranch(ref string, remotes map[string]string) (remote, branch
 // remoteCell reports whether the repository has a remote at all. Presence is
 // the normal case, so it says nothing; "no remote" marks the repository that
 // cannot push or pull — a freshly `git init`ed one. Which owner a remote
-// points at is detail rather than state, and detail lives in --full.
+// points at is detail rather than state, and detail lives in --details.
 func remoteCell(repo *repository.RepositoryStatusResult) infoCell {
 	if repo.RemoteURL == "" {
 		return infoCell{text: "no remote", color: cliutil.ColorRed}

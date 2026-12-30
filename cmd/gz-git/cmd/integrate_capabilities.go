@@ -51,7 +51,7 @@ func newIntegrateCapabilitiesCommand() *cobra.Command {
 	}
 	// JSON is the only output; --json is accepted like the other integrate
 	// machine commands (integrate provision), so a caller can always pass it.
-	cmd.Flags().Bool("json", true, "print JSON response")
+	cliutil.BindProtocol(cmd, new(bool), true)
 	return cmd
 }
 

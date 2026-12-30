@@ -8,17 +8,18 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/gizzahub/gzh-cli-gitforge/pkg/cliutil"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 )
 
 // bulkFormatUsage identifies the commands that register the shared bulk --format.
-const bulkFormatUsage = "output format: default, compact, json, llm"
+const bulkFormatUsage = "Use a short human-readable table"
 
 // machineCommands lists one safe invocation of every bulk command. DIR stands
 // for the scanned directory. TestMachineCommandTableIsComplete fails when a
@@ -71,7 +72,11 @@ func findMachineCommand(t *testing.T, line string) *cobra.Command {
 // flag values in package variables, which other tests also assign directly.
 func resetFlags(t *testing.T, command *cobra.Command) {
 	t.Helper()
+	cliutil.ResetOutput(command)
 	reset := func(flag *pflag.Flag) {
+		if cliutil.IsOutputFlag(flag.Name) {
+			return
+		}
 		var err error
 		if list, ok := flag.Value.(pflag.SliceValue); ok && flag.DefValue == "[]" {
 			err = list.Replace(nil)
@@ -97,7 +102,11 @@ func runMachineCommand(t *testing.T, line, dir, format string, silent bool) (str
 			args = append(args, arg)
 			continue
 		}
-		args = append(args, "--format", format)
+		if format == "llm" {
+			args = append(args, "--llm")
+		} else if format != "" {
+			args = append(args, "--format", format)
+		}
 		if silent {
 			args = append(args, "--quiet")
 		}
@@ -127,12 +136,12 @@ func TestMachineCommandTableIsComplete(t *testing.T) {
 		for _, child := range command.Commands() {
 			walk(child)
 		}
-		flag := command.Flags().Lookup("format")
+		flag := command.Flags().Lookup("compact-table")
 		if flag == nil || flag.Usage != bulkFormatUsage {
 			return
 		}
 		name := strings.TrimPrefix(command.CommandPath(), rootCmd.Name()+" ")
-		if _, excluded := notOneDocument[name]; !excluded && !listed[command] {
+		if _, excluded := notOneDocument[name]; !excluded && !listed[command] && !strings.HasPrefix(name, "workspace ") && !strings.HasPrefix(name, "forge ") && name != "sync" {
 			t.Errorf("%q takes the bulk --format but is not in machineCommands", name)
 		}
 	}
@@ -147,30 +156,6 @@ func resetMachineCommandState(t *testing.T) {
 	t.Cleanup(func() {
 		cleanFlags, cleanForce, cleanYes, worktreeListFlags = prevClean, prevForce, prevYes, prevList
 	})
-}
-
-// llmTopLevel matches an unindented line of the llm format: an upper-case key.
-var llmTopLevel = regexp.MustCompile(`^[A-Z][A-Z0-9_]*:`)
-
-// addMultiLineValues records each line of the multi-line strings in value. The
-// llm formatter writes those lines without indentation.
-func addMultiLineValues(value any, lines map[string]bool) {
-	switch value := value.(type) {
-	case map[string]any:
-		for _, child := range value {
-			addMultiLineValues(child, lines)
-		}
-	case []any:
-		for _, child := range value {
-			addMultiLineValues(child, lines)
-		}
-	case string:
-		if strings.Contains(value, "\n") {
-			for _, line := range strings.Split(value, "\n") {
-				lines[line] = true
-			}
-		}
-	}
 }
 
 // A script that asked for a machine format must always receive one document and
@@ -196,16 +181,8 @@ func TestMachineFormatAlwaysWritesOneDocument(t *testing.T) {
 					}
 
 					out, err = runMachineCommand(t, line, dir, "llm", silent)
-					if strings.TrimSpace(out) == "" {
-						t.Errorf("quiet=%t: llm output is empty (command error: %v)", silent, err)
-					}
-					values := map[string]bool{}
-					addMultiLineValues(document, values)
-					for text := range strings.Lines(out) {
-						text = strings.TrimSuffix(text, "\n")
-						if strings.TrimSpace(text) != "" && !strings.HasPrefix(text, " ") && !llmTopLevel.MatchString(text) && !values[text] {
-							t.Errorf("quiet=%t: %q is not in the llm format:\n%s", silent, text, out)
-						}
+					if !json.Valid([]byte(out)) || strings.Count(out, "\n") != 1 {
+						t.Errorf("quiet=%t: --llm is not one JSON line (command error: %v): %q", silent, err, out)
 					}
 				}
 			})

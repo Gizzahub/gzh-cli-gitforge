@@ -93,7 +93,7 @@ var forgeBootstrapCmd = &cobra.Command{
 func init() {
 	forgeBootstrapCmd.AddCommand(forgeBootstrapPlanCmd, forgeBootstrapApplyCmd)
 	forgeBootstrapPlanCmd.Flags().StringVar(&bootstrapRequestFile, "input", "", "request JSON file")
-	forgeBootstrapPlanCmd.Flags().StringVarP(&bootstrapPlanFile, "output", "o", "", "plan JSON output")
+	forgeBootstrapPlanCmd.Flags().StringVar(&bootstrapPlanFile, "output-file", "", "plan JSON output")
 	forgeBootstrapApplyCmd.Flags().StringVar(&bootstrapPlanFile, "plan", "", "plan JSON file")
 	forgeBootstrapPlanCmd.Flags().StringVar(&bootstrapSeed, "seed-dir", "", "initial template only: prepared local source tree instead of URL/SHA")
 	forgeBootstrapApplyCmd.Flags().StringVar(&bootstrapModel, "commit-model", "", "explicit versioned runtime identity for the initial commit footer")

@@ -156,7 +156,7 @@ func executeDiff(ctx context.Context, client repository.Client, opts repository.
 
 func displayDiffResults(result *repository.BulkDiffResult) error {
 	// JSON or LLM output mode
-	if diffFlags.Format == "json" || diffFlags.Format == "llm" {
+	if cliutil.IsMachineFormat(diffFlags.Format) {
 		return displayDiffResultsStructured(result, diffFlags.Format)
 	}
 

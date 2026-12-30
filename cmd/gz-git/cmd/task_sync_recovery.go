@@ -115,5 +115,5 @@ func writeRecoveryResponse(ctx context.Context, output io.Writer, response tasks
 }
 
 func init() {
-	rootCmd.AddCommand(newTaskSyncRecoveryCommand())
+	rootCmd.AddCommand(textOutput(newTaskSyncRecoveryCommand()))
 }

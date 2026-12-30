@@ -151,14 +151,14 @@ Forge API에서 config 파일 생성 (이후 `workspace sync`로 사용).
 gz-git forge config generate \
   --provider gitlab \
   --org devbox \
-  -o .gz-git.yaml
+  --output-file .gz-git.yaml
 
 # 모든 필드 포함
 gz-git forge config generate \
   --provider gitlab \
   --org devbox \
-  -o .gz-git.yaml \
-  --full
+  --output-file .gz-git.yaml \
+  --full-config
 
 # stdout으로 출력
 gz-git forge config generate --provider github --org myorg
@@ -170,7 +170,7 @@ gz-git forge config generate \
   --language go \
   --min-stars 100 \
   --last-push-within 6M \
-  -o k8s-go-repos.yaml
+  --output-file k8s-go-repos.yaml
 
 # Name/full path filtering
 gz-git forge config generate \
@@ -178,7 +178,7 @@ gz-git forge config generate \
   --org myorg \
   --include "api|web" \
   --exclude "archive" \
-  -o selected-repos.yaml
+  --output-file selected-repos.yaml
 ```
 
 ### 생성되는 config 형식
@@ -267,7 +267,7 @@ gz-git forge setup
 
 ```bash
 # 1. Config 생성
-gz-git forge config generate --provider gitlab --org myteam -o .gz-git.yaml
+gz-git forge config generate --provider gitlab --org myteam --output-file .gz-git.yaml
 
 # 2. Clone
 gz-git workspace sync

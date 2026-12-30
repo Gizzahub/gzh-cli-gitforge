@@ -303,7 +303,7 @@ func runBulkStashApply(ctx context.Context, directory string) error {
 }
 
 func printBulkStashResult(result *repository.BulkStashResult, operation string, dryRun bool, format string) error {
-	if format == "json" || format == "llm" {
+	if cliutil.IsMachineFormat(format) {
 		return displayStashResultsStructured(result, operation, format)
 	}
 

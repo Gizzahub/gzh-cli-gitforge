@@ -4,7 +4,6 @@
 package workspacecli
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"path/filepath"
@@ -67,23 +66,17 @@ touched, so the list shows what the config declares, not what is on disk.
 				return err
 			}
 			report := workspaceListReport{Config: absConfig, Workspaces: workspaces}
-			if format == "json" {
-				return writeWorkspaceListJSON(cmd.OutOrStdout(), report)
+			if cliutil.IsDocument(format) {
+				return cliutil.WriteDocument(cmd.OutOrStdout(), format, report)
 			}
 			return writeWorkspaceListTable(cmd.OutOrStdout(), report)
 		},
 	}
 
 	cmd.Flags().StringVarP(&configPath, "config", "c", "", "Path to config file (auto-detects "+DefaultConfigFile+")")
-	cmd.Flags().StringVar(&format, "format", "default", "Output format: "+strings.Join(listFormats, ", "))
+	cliutil.BindOutput(cmd, &format, true, false)
 
 	return cmd
-}
-
-func writeWorkspaceListJSON(w io.Writer, report workspaceListReport) error {
-	enc := json.NewEncoder(w)
-	enc.SetIndent("", "  ")
-	return enc.Encode(report)
 }
 
 func writeWorkspaceListTable(w io.Writer, report workspaceListReport) error {

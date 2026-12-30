@@ -40,5 +40,5 @@ func newIntegratePushRefCmd() *cobra.Command {
 }
 
 func init() {
-	integrateCmd.AddCommand(newIntegratePushRefCmd())
+	integrateCmd.AddCommand(textOutput(newIntegratePushRefCmd()))
 }

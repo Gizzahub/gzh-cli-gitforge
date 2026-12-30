@@ -99,12 +99,12 @@ func setCleanupBranchTestGlobals(t *testing.T, baseBranch string) {
 
 	orig := struct {
 		merged, stale, gone, superseded, dryRun, force, remote bool
-		protect, base                                          string
+		protect, base, format                                  string
 		quiet                                                  bool
 	}{
 		cleanupBranchMerged, cleanupBranchStale, cleanupBranchGone, cleanupBranchSuperseded,
 		cleanupBranchDryRun, cleanupBranchForce, cleanupBranchRemote,
-		cleanupBranchProtect, cleanupBranchBaseBranch, quiet,
+		cleanupBranchProtect, cleanupBranchBaseBranch, cleanupBranchBulkFlags.Format, quiet,
 	}
 
 	cleanupBranchMerged = true
@@ -116,12 +116,14 @@ func setCleanupBranchTestGlobals(t *testing.T, baseBranch string) {
 	cleanupBranchRemote = false
 	cleanupBranchProtect = ""
 	cleanupBranchBaseBranch = baseBranch
+	cleanupBranchBulkFlags.Format = "default"
 	quiet = false
 
 	t.Cleanup(func() {
 		cleanupBranchMerged, cleanupBranchStale, cleanupBranchGone, cleanupBranchSuperseded = orig.merged, orig.stale, orig.gone, orig.superseded
 		cleanupBranchDryRun, cleanupBranchForce, cleanupBranchRemote = orig.dryRun, orig.force, orig.remote
 		cleanupBranchProtect, cleanupBranchBaseBranch, quiet = orig.protect, orig.base, orig.quiet
+		cleanupBranchBulkFlags.Format = orig.format
 	})
 }
 

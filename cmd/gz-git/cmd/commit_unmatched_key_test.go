@@ -68,7 +68,7 @@ func TestCommitJSONUnmatchedKeyRejectedBeforeCommit(t *testing.T) {
 	commitJSON = `{"sbkub":"msg","zzz":"msg"}`
 	err := runCommit(commitCmd, []string{parent})
 	if err == nil {
-		t.Fatal("runCommit with unmatched --json keys returned nil, want error")
+		t.Fatal("runCommit with unmatched --messages-json keys returned nil, want error")
 	}
 	if got := cliutil.ExitCodeForError(err); got != cliutil.ExitToolError {
 		t.Errorf("exit code = %d, want %d", got, cliutil.ExitToolError)

@@ -14,12 +14,13 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/gizzahub/gzh-cli-gitforge/pkg/repository"
 	"gopkg.in/yaml.v3"
+
+	"github.com/gizzahub/gzh-cli-gitforge/pkg/repository"
 )
 
 // loadCommitMessages builds the per-repository message map from at most one
-// of --file, --json and --yaml, or from piped stdin when none is given, then
+// of --file, --messages-json and --yaml, or from piped stdin when none is given, then
 // overlays every -m entry. It returns nil when no map was supplied.
 func loadCommitMessages() (map[string]string, error) {
 	sources := 0
@@ -29,7 +30,7 @@ func loadCommitMessages() (map[string]string, error) {
 		}
 	}
 	if sources > 1 {
-		return nil, fmt.Errorf("--file, --json and --yaml are alternative message maps; give only one")
+		return nil, fmt.Errorf("--file, --messages-json and --yaml are alternative message maps; give only one")
 	}
 
 	var messages map[string]string
@@ -43,7 +44,7 @@ func loadCommitMessages() (map[string]string, error) {
 	case commitJSON != "":
 		messages, err = parseJSONMessages(commitJSON)
 		if err != nil {
-			return nil, fmt.Errorf("failed to parse --json: %w", err)
+			return nil, fmt.Errorf("failed to parse --messages-json: %w", err)
 		}
 	case commitYAML != "":
 		messages, err = parseYAMLMessages(commitYAML)
@@ -53,7 +54,7 @@ func loadCommitMessages() (map[string]string, error) {
 	default:
 		// Piped stdin is read only when no explicit map was named, so a
 		// caller that happens to run gz-git with a pipe on stdin cannot have
-		// it silently override --json or --file.
+		// it silently override --messages-json or --file.
 		stat, statErr := os.Stdin.Stat()
 		if statErr == nil && (stat.Mode()&os.ModeCharDevice) == 0 {
 			pipedData, readErr := io.ReadAll(os.Stdin)

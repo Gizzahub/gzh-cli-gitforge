@@ -18,8 +18,7 @@ func fullCommandTree() *cobra.Command {
 		setCommandGroups(rootCmd)
 	}
 	applyUsageTemplateRecursive(rootCmd, buildUsageTemplate())
-	rootCmd.InitDefaultHelpCmd()
-	rootCmd.InitDefaultCompletionCmd()
+	prepareOutputTree()
 	return rootCmd
 }
 

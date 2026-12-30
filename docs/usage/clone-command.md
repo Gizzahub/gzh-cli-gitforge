@@ -123,7 +123,7 @@ plugins:
 
 ```bash
 # 먼저 sync로 config 생성
-gz-git forge config generate --provider github --org myorg -o repos.yaml
+gz-git forge config generate --provider github --org myorg --output-file repos.yaml
 
 # 생성된 config로 clone
 gz-git clone -c repos.yaml .

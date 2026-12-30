@@ -254,7 +254,7 @@ func collectCloneURLs(urlFlags []string, filePath string) ([]string, error) {
 
 func displayCloneResults(result *repository.BulkCloneResult) error {
 	// JSON or LLM output mode
-	if cloneFlags.Format == "json" || cloneFlags.Format == "llm" {
+	if cliutil.IsMachineFormat(cloneFlags.Format) {
 		return displayCloneResultsStructured(result, cloneFlags.Format)
 	}
 

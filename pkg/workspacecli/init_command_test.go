@@ -101,7 +101,7 @@ func TestInitCmd_CustomOutput(t *testing.T) {
 	buf := new(bytes.Buffer)
 	cmd.SetOut(buf)
 
-	cmd.SetArgs([]string{tmpDir, "--template", "-o", customName})
+	cmd.SetArgs([]string{tmpDir, "--template", "--output-file", customName})
 	if err := cmd.Execute(); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -224,9 +224,9 @@ func TestInitCmd_Flags(t *testing.T) {
 		name      string
 		shorthand string
 	}{
-		{"output", "o"},
+		{"output-file", ""},
 		{"scan-depth", "d"},
-		{"force", "f"},
+		{"force", ""},
 		{"exclude", ""},
 		{"template", ""},
 		{"no-gitignore", ""},
@@ -239,7 +239,7 @@ func TestInitCmd_Flags(t *testing.T) {
 			continue
 		}
 
-		if tt.shorthand != "" && flag.Shorthand != tt.shorthand {
+		if flag.Shorthand != tt.shorthand {
 			t.Errorf("flag %q shorthand = %q, want %q", tt.name, flag.Shorthand, tt.shorthand)
 		}
 	}
