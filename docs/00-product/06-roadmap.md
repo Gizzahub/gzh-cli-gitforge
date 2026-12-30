@@ -81,10 +81,10 @@
 
 ### Historical (Phase 7 기록)
 
-| Milestone           | Description        | Target  | Status                                   |
-| ------------------- | ------------------ | ------- | ---------------------------------------- |
-| v0.3.0              | Release candidate  | Q4 2025 | 구현 기록                                |
-| gzh-cli integration | Full library usage | Q4 2025 | 구현 기록                                |
+| Milestone           | Description        | Target  | Status                            |
+| ------------------- | ------------------ | ------- | --------------------------------- |
+| v0.3.0              | Release candidate  | Q4 2025 | 구현 기록                         |
+| gzh-cli integration | Full library usage | Q4 2025 | 구현 기록                         |
 | v0.4.0 stable       | Production ready   | Q1 2026 | 구현 기록 (게시·설치는 별도 검증) |
 
 ### Current (Phase 8)
