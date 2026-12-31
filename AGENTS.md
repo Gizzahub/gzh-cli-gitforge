@@ -31,21 +31,18 @@ LLM-optimized guidance for gzh-cli-gitforge.
 
 Consult the [CI declaration](dva.yml) for profile scope and budgets and
 [quality targets](.make/quality.mk) for native verification and release checks.
-Before committing source changes, run `verify-commit` with `VERIFY_BASE=origin/develop`.
-When calling DVA directly, supply the configured source ref via `DVA_BASE`.
-
-If the affected closure includes this module's exact `pkg/integrate` package,
-including through reverse dependencies, it widens to `verify-full`. Widening
-does not pass the commit gate. Preserve the declared selection and timeouts.
-Before integration, run the [native check target](.make/build.mk) separately.
-The integration provider runs no repository code. The documentation-only
-exception above applies to prose changes.
+Run `dva ci dev` for local feedback and `dva ci commit` on the staged tree.
+Push uses dev by default. On develop delivery, confirm CE queued the landed
+head and base for `dva ci integrate`. The native `make check` coverage,
+including security checks, runs asynchronously after landing. Record pending
+or failing checks and require successful full verification before promotion.
+See [verification stages](docs/dev-verification.md).
 
 ## Absolute Rules
 
 **DO**: Use `gzh-cli-core` for utilities · Read `cmd/AGENTS_COMMON.md` before modifying · Sanitize all git inputs · 80%+ test coverage for core logic
 
-**DON'T**: Use `sh -c` (command injection) · Concatenate user input into commands · Log credentials · Commit without security tests
+**DON'T**: Use `sh -c` (command injection) · Concatenate user input into commands · Log credentials · Promote unverified changes
 
 ## Main Commands
 

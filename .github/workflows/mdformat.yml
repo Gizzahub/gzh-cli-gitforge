@@ -46,7 +46,7 @@ jobs:
               ;;
             push)
               if [[ "$MDFORMAT_REF" == refs/heads/dev/* ]]; then
-                base=origin/master
+                base=origin/develop
               elif [ -n "$MDFORMAT_BEFORE" ] && [ "$MDFORMAT_BEFORE" != 0000000000000000000000000000000000000000 ]; then
                 base=$MDFORMAT_BEFORE
               elif [ "$MDFORMAT_REF" = refs/heads/master ]; then
@@ -54,7 +54,7 @@ jobs:
                 exit 0
               else
                 # A newly pushed task branch is compared with this repository's declared source.
-                base=origin/master
+                base=origin/develop
               fi
               ;;
             workflow_dispatch)

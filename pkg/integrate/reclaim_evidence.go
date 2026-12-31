@@ -163,22 +163,18 @@ func captureReclaimRemote(ctx context.Context, g gitRepo, opts reclaimOpts, befo
 	if err != nil || normalized != opts.TaskSHA {
 		return target, fmt.Errorf("captured task OID is not a full canonical object ID")
 	}
-	taskOID, present, err := lsRemoteHead(ctx, g, remote, opts.Branch)
+	// Bind the two observations to one advertisement. This is only the
+	// before-inventory; deletion still uses an exact lease and a fresh proof.
+	raw, err := g.output(ctx, "ls-remote", "--refs", remote, before.RemoteRef, target.Ref)
 	if err != nil {
-		return target, fmt.Errorf("query pushed task inventory: %w", err)
+		return target, fmt.Errorf("query reclaim inventory: %w", err)
 	}
-	if !present {
-		return target, fmt.Errorf("pushed task ref is absent")
+	taskOID, targetOID, err := reclaimHeads(raw, before.RemoteRef, target.Ref)
+	if err != nil {
+		return target, err
 	}
 	before.RemoteOID = taskOID
 	checks.TaskOIDPushedFull = taskOID == opts.TaskSHA && before.LocalOID == opts.TaskSHA
-	targetOID, present, err := lsRemoteHead(ctx, g, remote, opts.TargetBranch)
-	if err != nil {
-		return target, fmt.Errorf("query live target inventory: %w", err)
-	}
-	if !present {
-		return target, fmt.Errorf("live target ref is absent")
-	}
 	target.OID = targetOID
 	contains, err := g.isAncestor(ctx, opts.TaskSHA, targetOID)
 	if err != nil {
@@ -346,4 +342,33 @@ func containsExactRef(lines, ref string) bool {
 		}
 	}
 	return false
+}
+
+func reclaimHeads(raw, task, target string) (taskOID, targetOID string, err error) {
+	var a, b string
+	for _, line := range splitNonEmpty(raw) {
+		oid, ref, ok := strings.Cut(line, "\t")
+		normalized, err := NormalizeExpectSource(oid)
+		if !ok || err != nil || normalized != oid || oid == "" || strings.Trim(oid, "0") == "" {
+			return "", "", fmt.Errorf("invalid remote inventory line")
+		}
+		switch {
+		case ref == task && a == "":
+			a = oid
+		case ref == target && b == "":
+			b = oid
+		default:
+			return "", "", fmt.Errorf("unexpected or duplicate ref in remote inventory")
+		}
+	}
+	if a == "" {
+		return "", "", fmt.Errorf("pushed task ref is absent")
+	}
+	if b == "" {
+		return "", "", fmt.Errorf("live target ref is absent")
+	}
+	if task == target || len(a) != len(b) {
+		return "", "", fmt.Errorf("inconsistent remote inventory")
+	}
+	return a, b, nil
 }

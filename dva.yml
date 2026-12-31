@@ -1,4 +1,6 @@
-version: "0.5.3"
+# Schema floor only. Local and queue runners require queue_required_policy support.
+# Use fbd807dbc1effab51fed4a6b16feef31b8da4b84 or compatible, see docs/dev-verification.md.
+version: "0.6.0"
 
 interaction:
   quality-check:
@@ -24,35 +26,46 @@ provision:
 ci:
   contract: standard
   checks:
-    affected-static-dev:
-      run: 'VERIFY_BASE="${DVA_BASE:?DVA_BASE must name the configured source ref}" make verify-static'
-    affected-commit:
-      run: 'VERIFY_BASE="${DVA_BASE:?DVA_BASE must name the configured source ref}" make verify-commit'
+    runner-contract:
+      run: dva config validate
+    fast-static:
+      run: 'VERIFY_BASE="${DVA_BASE:-origin/develop}" make verify-static'
+    staged-integrity:
+      run: make verify-commit
     canonical-full:
       run: make verify-full
     integrate-gate:
-      run: make quality-check-validate && make verify-full
+      run: 'make quality-check-validate && MDFORMAT_BASE="${DVA_BASE:?missing integration base}" make verify-full'
     validate-ce-context:
       run: bash scripts/verify-dva-context.sh
   dev:
-    description: Build and vet affected packages for static edit feedback; widened inputs require full verification.
-    timeout: 5m
+    description: Check changed Go formatting and build the CLI
+    admission: {mode: when-policy-configured, class: light, priority: interactive, wait_timeout: 3s}
+    warn_after: 10s
+    timeout: 30s
     max_parallel: 1
     tool_jobs: 2
     steps:
-      - uses: affected-static-dev
+      - uses: runner-contract
+      - uses: fast-static
   commit:
-    description: Run the 8-minute impact-aware commit profile within DVA's 10-minute hard ceiling.
-    timeout: 10m
-    warn_after: 5m
+    description: Check index integrity, whitespace and staged Go formatting
+    admission: {mode: when-policy-configured, class: light, priority: interactive, wait_timeout: 3s}
+    warn_after: 10s
+    timeout: 30s
     max_parallel: 1
     steps:
-      - uses: affected-commit
+      - uses: runner-contract
+      - uses: staged-integrity
   integrate:
+    # CE queues each landed head. Inherit DVA's heavy admission for queued work.
+    queue_required_policy: all
+    purpose: integration
     description: Validate quality workflow delegation and run the canonical full integration gate.
     timeout: 65m
     max_parallel: 1
     steps:
+      - uses: runner-contract
       - uses: integrate-gate
   full:
     admission: {mode: when-policy-configured, class: heavy, priority: background, wait_timeout: 5m}

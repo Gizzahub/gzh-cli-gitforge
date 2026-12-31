@@ -86,20 +86,6 @@ func (g gitRepo) refNames(ctx context.Context) ([]string, error) {
 	return splitNonEmpty(res.Stdout), nil
 }
 
-func (g gitRepo) shortRefs(ctx context.Context, prefixes ...string) ([]string, error) {
-	args := make([]string, 0, 2+len(prefixes))
-	args = append(args, "for-each-ref", "--format=%(refname:short)")
-	args = append(args, prefixes...)
-	res, err := g.run(ctx, args...)
-	if err != nil {
-		return nil, err
-	}
-	if res.ExitCode != 0 {
-		return nil, fmt.Errorf("git for-each-ref failed: %s", strings.TrimSpace(res.Stderr))
-	}
-	return splitNonEmpty(res.Stdout), nil
-}
-
 func (g gitRepo) revParse(ctx context.Context, rev string) (sha string, ok bool, err error) {
 	res, err := g.run(ctx, "rev-parse", "--verify", "--quiet", rev+"^{commit}")
 	if err != nil {

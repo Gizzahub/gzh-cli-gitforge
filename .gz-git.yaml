@@ -5,7 +5,7 @@
 # agent/<task>/<agent-id> and dev/*/*/*/* covers
 # dev/<actor>/<host>/<type>/<slug>.
 # `gz-git integrate` runs no repository code; its git checks alone decide
-# readiness: run `make check` yourself before integrating.
+# readiness. CE queues full verification after develop advances.
 branch:
   integrationBranch:
     - develop

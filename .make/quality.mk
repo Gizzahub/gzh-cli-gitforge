@@ -327,15 +327,14 @@ pre-commit-update: ## update pre-commit hooks to latest versions
 # ==============================================================================
 
 .PHONY: quality quality-strict quality-fix quality-build quality-workspace-check quality-check-validate lint-all
-.PHONY: verify-static verify-static-affected verify-dev verify-dev-affected verify-affected verify-commit verify-commit-affected verify-full verify-release verify-release-steps verification-selector-test release-notes-test release-ci-check release-ci-check-test
-.NOTPARALLEL: quality-check verify-commit-affected
+.PHONY: verify-static verify-dev verify-dev-affected verify-affected verify-commit verify-full verify-release verify-release-steps verification-selector-test release-notes-test release-ci-check release-ci-check-test
+.NOTPARALLEL: quality-check
 
 # The base is a declared remote-tracking integration ref, not a guessed local
 # branch. Callers may override it only with another explicit commit/ref.
 VERIFY_BASE ?= origin/develop
 VERIFY_TIMEOUT ?= timeout
 VERIFY_NARROW_TIMEOUT ?= 5m
-VERIFY_COMMIT_TIMEOUT ?= 8m
 VERIFY_FULL_TIMEOUT ?= 60m
 VERIFY_RELEASE_TIMEOUT ?= 75m
 VERIFY_TIMEOUT_KILL_AFTER ?= 5s
@@ -381,28 +380,16 @@ quality: quality-check ## compatibility alias for the canonical quality gate
 
 quality-strict: quality-check ## compatibility alias for the canonical quality gate
 
-# Static feedback uses the same impact selection and preserves its widened result.
-verify-static: ## build and vet affected packages (5m); unknown inputs require verify-full
-	@set -eu; \
-		command -v "$(VERIFY_TIMEOUT)" >/dev/null 2>&1 || { echo "verification timeout command not found: $(VERIFY_TIMEOUT)" >&2; exit 2; }; \
-		if "$(VERIFY_TIMEOUT)" --kill-after="$(VERIFY_TIMEOUT_KILL_AFTER)" "$(VERIFY_NARROW_TIMEOUT)" scripts/verification-profile.sh run --base "$(VERIFY_BASE)" -- $(MAKE) --no-print-directory verify-static-affected; then :; \
-		else rc=$$?; [ "$$rc" -eq 3 ] || exit "$$rc"; echo "static profile widened; run 'make verify-full' before integration" >&2; exit 3; fi
+# The standard dev and commit gates do not run the optional test selector.
+verify-static: ## check changed Go formatting and compile the CLI
+	@VERIFY_BASE="$(VERIFY_BASE)" bash scripts/fast-verify.sh dev
 
-verify-static-affected:
-	@set -eu; \
-		[ -n "$(VERIFY_SELECTED_PACKAGES)" ] || { echo "VERIFY_SELECTED_PACKAGES is required" >&2; exit 2; }; \
-		GOWORK=off go build -o /dev/null ./cmd/gz-git; \
-		GOWORK=off go vet $(VERIFY_SELECTED_PACKAGES)
-
-# Development and commit profiles select changed Go packages plus their reverse
-# test dependencies. Shared/unknown inputs deliberately widen to verify-full;
-# they never report a zero-test pass. The timeout command is configurable for
-# hosts that call GNU coreutils `gtimeout` instead of `timeout`.
+# Optional affected verification selects changed Go packages and reverse dependencies.
 verify-dev: ## build, vet and test affected packages (5m); unknown inputs require verify-full
 	@set -eu; \
 		command -v "$(VERIFY_TIMEOUT)" >/dev/null 2>&1 || { echo "verification timeout command not found: $(VERIFY_TIMEOUT)" >&2; exit 2; }; \
 		if "$(VERIFY_TIMEOUT)" --kill-after="$(VERIFY_TIMEOUT_KILL_AFTER)" "$(VERIFY_NARROW_TIMEOUT)" scripts/verification-profile.sh run --base "$(VERIFY_BASE)" -- $(MAKE) --no-print-directory verify-dev-affected; then :; \
-		else rc=$$?; [ "$$rc" -eq 3 ] || exit "$$rc"; echo "dev profile widened; run 'make verify-full' before integration" >&2; exit 3; fi
+		else rc=$$?; [ "$$rc" -eq 3 ] || exit "$$rc"; echo "dev profile widened; use the full gate for coverage" >&2; exit 3; fi
 
 # Reuse the selected closure for static checks and tests. Do not install tools
 # or format source as a side effect of the edit loop.
@@ -417,16 +404,10 @@ verify-affected: ## run affected Go tests (5m); a widened result requires verify
 	@set -eu; \
 		command -v "$(VERIFY_TIMEOUT)" >/dev/null 2>&1 || { echo "verification timeout command not found: $(VERIFY_TIMEOUT)" >&2; exit 2; }; \
 		if "$(VERIFY_TIMEOUT)" --kill-after="$(VERIFY_TIMEOUT_KILL_AFTER)" "$(VERIFY_NARROW_TIMEOUT)" scripts/verification-profile.sh run --base "$(VERIFY_BASE)" -- $(MAKE) --no-print-directory test-affected; then :; \
-		else rc=$$?; [ "$$rc" -eq 3 ] || exit "$$rc"; echo "development profile widened; run 'make verify-full' before integration" >&2; exit 3; fi
+		else rc=$$?; [ "$$rc" -eq 3 ] || exit "$$rc"; echo "development profile widened; use the full gate for coverage" >&2; exit 3; fi
 
-verify-commit: ## run the 8m commit profile; a widened result requires verify-full
-	@set -eu; \
-		command -v "$(VERIFY_TIMEOUT)" >/dev/null 2>&1 || { echo "verification timeout command not found: $(VERIFY_TIMEOUT)" >&2; exit 2; }; \
-		if "$(VERIFY_TIMEOUT)" --kill-after="$(VERIFY_TIMEOUT_KILL_AFTER)" "$(VERIFY_COMMIT_TIMEOUT)" scripts/verification-profile.sh run --base "$(VERIFY_BASE)" -- $(MAKE) --no-print-directory verify-commit-affected; then :; \
-		else rc=$$?; [ "$$rc" -eq 3 ] || exit "$$rc"; echo "commit profile widened; run 'make verify-full' before integration" >&2; exit 3; fi
-
-verify-commit-affected: format-check lint-check security-code security-deps test-affected
-	@echo -e "$(GREEN)✅ Commit verification profile passed!$(RESET)"
+verify-commit: ## check staged Git and Go inputs
+	@bash scripts/fast-verify.sh commit
 
 verify-full: ## run the canonical 60m full profile
 	@command -v "$(VERIFY_TIMEOUT)" >/dev/null 2>&1 || { echo "verification timeout command not found: $(VERIFY_TIMEOUT)" >&2; exit 2; }
@@ -439,7 +420,7 @@ verify-release: ## run the release profile: full gate plus check-only snapshot p
 
 verify-release-steps:
 	@$(MAKE) --no-print-directory release-ci-check
-	@$(MAKE) --no-print-directory verify-full
+	@$(MAKE) --no-print-directory verify-full MDFORMAT_BASE="$(RELEASE_CI_REF)"
 	@$(MAKE) --no-print-directory release-check
 	@$(MAKE) --no-print-directory release-dry-run
 

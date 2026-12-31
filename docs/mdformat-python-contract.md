@@ -35,8 +35,8 @@ uv 도구 설치는 프로젝트의 `.python-version`과 `requires-python`을 �
 Windows 경로 모양 검사는 POSIX fixture이며 실제 Windows 검증을 대신하지 않는다.
 
 이 회귀 target은 기존 canonical `quality-check`의 선행 조건이다. 기존 검사와
-프로파일·worker·timeout은 유지한다. `.make` 변경은 commit 선택기에서 full로
-확대되며 `verify-full`을 요구한다. 모의 검사 통과를 native 설치·전체 게이트·
+프로파일·worker·timeout은 유지한다. `.make` 변경은 선택형 영향 검사에서 전체 검사로
+확대된다. 기본 커밋은 빠른 검사를 거치고 통합 후 전체 검사를 예약한다. 모의 검사 통과를 native 설치·전체 게이트·
 소비자 전파나 릴리스 성공으로 보고하지 않는다. 소비자 변경과 문서 백필은 별도다.
 
 ## 변경 Markdown 선택 계약
@@ -55,7 +55,7 @@ Windows 경로 모양 검사는 POSIX fixture이며 실제 Windows 검증을 대
 ## Native CI 수용 경로 — 2026-10-23
 
 새 Markdown workflow는 Linux·Windows에서 실제 installer, 준비된 Python,
-launcher, selector를 실행한다. 작업 브랜치 push는 매번 source origin/master와
+launcher, selector를 실행한다. dev 작업 브랜치 push는 origin/develop과
 비교하고, PR은 대상 SHA, trunk push는 이전 SHA를 사용한다. 수동 실행은 전체 검사다.
 Windows에서 symlink가 일반 파일로 checkout되어도 index mode 120000이면 제외하되,
 실제 symlink→일반 파일 타입 변경은 선택한다. core.symlinks=false 회귀 fixture를
