@@ -144,8 +144,11 @@ input, `--output-file` for config or plan paths, `--full-config` for generated
 config fields and `--force` for operations that used `-f`. Use `--export-format`
 for CSV and Markdown history exports. The root's Markdown reference uses
 `--help-format llm`. Text-only commands, interactive prompts and wire protocols
-have their own help. `integrate` keeps its existing `--json` wire format. Watch
-streams emit one object per event. Commands that delegate to Git or another
+have their own help. `integrate` keeps its existing `--json` wire format. Both
+`watch` and bulk `--watch` emit one JSON line per event in machine mode.
+They reject YAML and explicit `--pretty`. Review a dry run before bulk deletion.
+Machine output requires explicit `--yes` for `clean --force` (including
+`--watch`) and bulk `cleanup branch --force`, even on a terminal. Commands that delegate to Git or another
 process leave arguments after `--` with that process.
 
 ## Core Operations (Bulk)

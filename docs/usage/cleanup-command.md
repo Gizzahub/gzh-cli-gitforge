@@ -67,7 +67,7 @@ JSON 스키마: `gz-git.cleanup.branch/v1`.
 | `--stale-days`                                     | stale 기준 일수                                                  | 30     |
 | `-n, --dry-run`                                    | 미리보기                                                         | true   |
 | `--force`                                          | 실제 삭제 (dry-run 해제)                                         | false  |
-| `-y, --yes`                                        | 벌크 삭제 확인 생략 (비대화형에서 필요)                          | false  |
+| `-y, --yes`                                        | 벌크 삭제 확인 생략 (비대화형 또는 JSON·YAML 출력 시 필수)       | false  |
 | `-r, --remote`                                     | `--merged`(조상) 또는 `--superseded`(버전 충족)일 때만 원격 삭제 | false  |
 | `--protect`                                        | 추가 보호 이름 (쉼표 구분)                                       | 없음   |
 | `--base`                                           | merge 판정 base. 커밋으로 해석되지 않으면 오류                   | 자동   |

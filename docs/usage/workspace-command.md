@@ -159,6 +159,10 @@ repositories:
 
 Config 파일에 정의된 repo들을 clone/update.
 
+`workspace sync`와 `sync`에서 `--push`, `--recurse-workspaces`, `--interactive`는
+텍스트 출력에서만 사용할 수 있습니다. JSON이나 YAML과 함께 지정하면 설정 파일을
+생성하거나 저장소를 변경하기 전에 종료합니다. `sync --check`도 텍스트 출력이 필요합니다.
+
 **기본 동작**: 실행 전 미리보기를 표시한 뒤 자동으로 진행합니다.
 
 ```bash
