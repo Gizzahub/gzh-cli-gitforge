@@ -514,6 +514,7 @@ gz-git switch <branch>                        # Switch all repos to branch
 gz-git switch main                            # Switch all to main
 gz-git switch develop -d 2                    # With depth 2
 gz-git switch feature/x --include "frontend*" # Filter repos
+gz-git switch --primary --from master,main    # Each repo to its declared branch
 
 # Basic branch ops (use native git)
 git checkout -b feature/auth                  # Create branch

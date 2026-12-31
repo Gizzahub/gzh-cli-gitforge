@@ -13,19 +13,23 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/gizzahub/gzh-cli-gitforge/internal/gitcmd"
 	"github.com/gizzahub/gzh-cli-gitforge/pkg/cliutil"
+	"github.com/gizzahub/gzh-cli-gitforge/pkg/config"
 	"github.com/gizzahub/gzh-cli-gitforge/pkg/repository"
 )
 
 var (
-	switchFlags  BulkCommandFlags
-	switchCreate bool
-	switchForce  bool
+	switchFlags   BulkCommandFlags
+	switchCreate  bool
+	switchForce   bool
+	switchPrimary bool
+	switchFrom    []string
 )
 
 // switchCmd represents the switch command.
 var switchCmd = &cobra.Command{
-	Use:   "switch <branch> [directory]",
+	Use:   "switch <branch> [directory] | switch --primary --from <branches> [directory]",
 	Short: "Switch branches across multiple repositories",
 	Long: cliutil.QuickStartHelp(`  # Switch all repos to develop branch
   gz-git switch develop
@@ -39,9 +43,12 @@ var switchCmd = &cobra.Command{
   # Only include specific repos
   gz-git switch develop --include "gzh-cli-.*"
 
+  # Switch each repo on master or main to the branch it declares
+  gz-git switch --primary --from master,main -d 2 ~/projects
+
   # Force switch (discards uncommitted changes - DANGEROUS!)
   gz-git switch main --force`) + cliutil.ExitCodesBulkHelp(),
-	Args: cobra.RangeArgs(1, 2),
+	Args: validateSwitchArgs,
 	RunE: runSwitch,
 }
 
@@ -54,18 +61,48 @@ func init() {
 	// Switch-specific flags (no -f shorthand for force to avoid conflict with --format)
 	switchCmd.Flags().BoolVarP(&switchCreate, "create", "c", false, "create branch if it doesn't exist")
 	switchCmd.Flags().BoolVar(&switchForce, "force", false, "force switch even with uncommitted changes (DANGEROUS!)")
+	switchCmd.Flags().BoolVar(&switchPrimary, "primary", false, "switch each repository to the branch.integrationBranch its .gz-git.yaml declares")
+	switchCmd.Flags().StringSliceVar(&switchFrom, "from", nil, "current branches --primary may leave, comma-separated (required with --primary)")
+	switchCmd.MarkFlagsMutuallyExclusive("primary", "create")
+	switchCmd.MarkFlagsMutuallyExclusive("primary", "force")
+}
+
+// validateSwitchArgs applies the argument shape of each mode: with --primary the
+// repositories name the branch, so the only argument is the directory.
+func validateSwitchArgs(cmd *cobra.Command, args []string) error {
+	if !switchPrimary {
+		if len(switchFrom) > 0 {
+			return errors.New("--from requires --primary")
+		}
+		return cobra.RangeArgs(1, 2)(cmd, args)
+	}
+	if len(switchFrom) == 0 {
+		return errors.New("--primary requires --from with the branches it may leave, for example --from master,main")
+	}
+	for _, branch := range switchFrom {
+		if err := gitcmd.SanitizeBranchName(branch); err != nil {
+			return fmt.Errorf("invalid --from branch %q: %w", branch, err)
+		}
+	}
+	return cobra.MaximumNArgs(1)(cmd, args)
 }
 
 func runSwitch(cmd *cobra.Command, args []string) error {
 	ctx := context.Background()
 
-	// Get branch name (required)
-	branch := args[0]
+	// Get branch name (required unless each repository names its own)
+	var branch string
+	var resolveBranch func(context.Context, string) (string, error)
+	if switchPrimary {
+		resolveBranch = config.ResolveDeclaredIntegrationBranch
+	} else {
+		branch, args = args[0], args[1:]
+	}
 
 	// Get directory (optional, defaults to current)
 	directory := "."
-	if len(args) > 1 {
-		directory = args[1]
+	if len(args) > 0 {
+		directory = args[0]
 	}
 
 	// Validate directory exists
@@ -97,6 +134,8 @@ func runSwitch(cmd *cobra.Command, args []string) error {
 	opts := repository.BulkSwitchOptions{
 		Directory:         directory,
 		Branch:            branch,
+		ResolveBranch:     resolveBranch,
+		FromBranches:      switchFrom,
 		Parallel:          switchFlags.Parallel,
 		MaxDepth:          switchFlags.Depth,
 		DryRun:            switchFlags.DryRun,
@@ -140,7 +179,7 @@ func displaySwitchResults(result *repository.BulkSwitchResult, format string) er
 	// Compact mode: unchanged
 	if format == "compact" {
 		fmt.Println()
-		fmt.Printf("Target branch: %s\n", result.TargetBranch)
+		fmt.Printf("Target branch: %s\n", switchTargetLabel(result))
 		fmt.Printf("Scanned: %d repositories\n", result.TotalScanned)
 		fmt.Printf("Processed: %d repositories\n", result.TotalProcessed)
 		fmt.Println()
@@ -161,7 +200,7 @@ func displaySwitchResults(result *repository.BulkSwitchResult, format string) er
 
 	if verbose {
 		// Verbose: full detailed output (old default behavior)
-		fmt.Printf("Target branch: %s\n", result.TargetBranch)
+		fmt.Printf("Target branch: %s\n", switchTargetLabel(result))
 		fmt.Printf("Scanned: %d repositories\n", result.TotalScanned)
 		fmt.Printf("Processed: %d repositories\n", result.TotalProcessed)
 		fmt.Println()
@@ -186,13 +225,19 @@ func displaySwitchResults(result *repository.BulkSwitchResult, format string) er
 			repository.StatusRebaseInProgress: {"!", "rebasing"},
 			repository.StatusMergeInProgress:  {"!", "merging"},
 			repository.StatusBranchNotFound:   {"?", "not-found"},
+			repository.StatusBranchInUse:      {"!", "in-use"},
+			repository.StatusOtherBranch:      {"-", "other-branch"},
+			repository.StatusLinkedWorktree:   {"-", "linked-worktree"},
+			repository.StatusNoDeclaredBranch: {"-", "undeclared"},
 			repository.StatusError:            {"✗", "error"},
 		}
 		switchOrder := []string{
 			repository.StatusSwitched, repository.StatusBranchCreated,
 			repository.StatusAlreadyOnBranch, repository.StatusWouldSwitch,
 			repository.StatusDirty, repository.StatusRebaseInProgress, repository.StatusMergeInProgress,
-			repository.StatusBranchNotFound, repository.StatusError,
+			repository.StatusBranchNotFound, repository.StatusBranchInUse,
+			repository.StatusOtherBranch, repository.StatusLinkedWorktree, repository.StatusNoDeclaredBranch,
+			repository.StatusError,
 		}
 
 		var parts []string
@@ -209,20 +254,32 @@ func displaySwitchResults(result *repository.BulkSwitchResult, format string) er
 			bracket = "  [" + strings.Join(parts, "  ") + "]"
 		}
 		durationStr := result.Duration.Round(time.Millisecond).String()
-		fmt.Printf("Switched → %s: %d repos%s  %s\n", result.TargetBranch, result.TotalProcessed, bracket, durationStr)
+		fmt.Printf("Switched → %s: %d repos%s  %s\n", switchTargetLabel(result), result.TotalProcessed, bracket, durationStr)
 
-		// Show failures and skipped repos only
+		// Show failures and skipped repos only. When each repository names its own
+		// target, the header cannot say what moved, so show those rows too.
 		for _, repo := range result.Repositories {
-			if repo.Status == repository.StatusError ||
-				repo.Status == repository.StatusDirty ||
-				repo.Status == repository.StatusRebaseInProgress ||
-				repo.Status == repository.StatusMergeInProgress ||
-				repo.Status == repository.StatusBranchNotFound {
+			switch repo.Status {
+			case repository.StatusError, repository.StatusDirty,
+				repository.StatusRebaseInProgress, repository.StatusMergeInProgress,
+				repository.StatusBranchNotFound, repository.StatusBranchInUse, repository.StatusOtherBranch:
 				displaySwitchRepoResult(repo)
+			case repository.StatusSwitched, repository.StatusWouldSwitch:
+				if result.TargetBranch == "" {
+					displaySwitchRepoResult(repo)
+				}
 			}
 		}
 	}
 	return nil
+}
+
+// switchTargetLabel names the target in human output.
+func switchTargetLabel(result *repository.BulkSwitchResult) string {
+	if result.TargetBranch == "" {
+		return "declared branch"
+	}
+	return result.TargetBranch
 }
 
 // displaySwitchRepoResult displays a single repository switch result.
@@ -241,8 +298,10 @@ func displaySwitchRepoResult(repo repository.RepositorySwitchResult) {
 		icon = "!"
 	case repository.StatusBranchNotFound:
 		icon = "?"
-	case repository.StatusRebaseInProgress, repository.StatusMergeInProgress:
+	case repository.StatusRebaseInProgress, repository.StatusMergeInProgress, repository.StatusBranchInUse:
 		icon = "!"
+	case repository.StatusOtherBranch, repository.StatusLinkedWorktree, repository.StatusNoDeclaredBranch:
+		icon = "-"
 	default:
 		icon = "x"
 	}
@@ -273,6 +332,18 @@ func displaySwitchSummary(result *repository.BulkSwitchResult) {
 	}
 	if count := result.Summary[repository.StatusBranchNotFound]; count > 0 {
 		parts = append(parts, fmt.Sprintf("%d not-found", count))
+	}
+	if count := result.Summary[repository.StatusBranchInUse]; count > 0 {
+		parts = append(parts, fmt.Sprintf("%d in-use", count))
+	}
+	if count := result.Summary[repository.StatusOtherBranch]; count > 0 {
+		parts = append(parts, fmt.Sprintf("%d other-branch", count))
+	}
+	if count := result.Summary[repository.StatusLinkedWorktree]; count > 0 {
+		parts = append(parts, fmt.Sprintf("%d linked-worktree", count))
+	}
+	if count := result.Summary[repository.StatusNoDeclaredBranch]; count > 0 {
+		parts = append(parts, fmt.Sprintf("%d undeclared", count))
 	}
 	if count := result.Summary[repository.StatusError]; count > 0 {
 		parts = append(parts, fmt.Sprintf("%d errors", count))
@@ -307,6 +378,7 @@ type SwitchRepositoryJSONOutput struct {
 	Status         string `json:"status"`
 	PreviousBranch string `json:"previous_branch,omitempty"`
 	CurrentBranch  string `json:"current_branch,omitempty"`
+	TargetBranch   string `json:"target_branch,omitempty"`
 	Message        string `json:"message,omitempty"`
 	DurationMs     int64  `json:"duration_ms,omitempty"`
 }
@@ -333,6 +405,7 @@ func displaySwitchResultsStructured(result *repository.BulkSwitchResult, format 
 			Status:         repo.Status,
 			PreviousBranch: repo.PreviousBranch,
 			CurrentBranch:  repo.CurrentBranch,
+			TargetBranch:   repo.TargetBranch,
 			Message:        repo.Message,
 			DurationMs:     repo.Duration.Milliseconds(),
 		}

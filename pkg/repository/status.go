@@ -131,6 +131,21 @@ const (
 	// StatusBranchNotFound indicates the target branch was not found.
 	StatusBranchNotFound = "branch-not-found"
 
+	// StatusNoDeclaredBranch indicates a per-repository switch skipped a
+	// repository that declares no target branch.
+	StatusNoDeclaredBranch = "no-declared-branch"
+
+	// StatusOtherBranch indicates the current branch, or a detached HEAD, is not
+	// one the caller allowed the switch to leave.
+	StatusOtherBranch = "other-branch"
+
+	// StatusLinkedWorktree indicates a per-repository switch skipped a linked
+	// worktree: its branch belongs to the work it was created for.
+	StatusLinkedWorktree = "linked-worktree"
+
+	// StatusBranchInUse indicates another worktree has the target checked out.
+	StatusBranchInUse = "branch-in-use"
+
 	// StatusAuthRequired indicates the operation failed due to authentication requirements.
 	// This typically occurs when HTTPS credentials are not configured or have expired.
 	StatusAuthRequired = "auth-required"

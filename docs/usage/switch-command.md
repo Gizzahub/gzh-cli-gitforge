@@ -49,6 +49,35 @@ gz-git switch feature/new -c
 
 **주의**: 이미 존재하면 단순 전환 (오류 없음)
 
+## 저장소마다 선언한 브랜치로 전환
+
+`--primary`는 브랜치 이름을 받지 않고, 각 저장소의 `.gz-git.yaml`이 `branch.integrationBranch`로
+선언한 브랜치로 전환한다. `--from`에는 떠나도 되는 현재 브랜치를 적으며 생략할 수 없다.
+
+```bash
+# 미리보기: master나 main에 있는 저장소만 대상
+gz-git switch --primary --from master,main --dry-run -d 2 ~/projects
+
+# 실행
+gz-git switch --primary --from master,main -d 2 ~/projects
+```
+
+아래 저장소는 그대로 두고 이유를 표시한다. 모두 종료 코드에 영향을 주지 않는다.
+
+| 상태 값              | 이유                                                             |
+| -------------------- | ---------------------------------------------------------------- |
+| `no-declared-branch` | 선언이 없음 (기본 출력에서는 개수만 표시)                        |
+| `other-branch`       | 현재 브랜치가 `--from`에 없거나 detached HEAD                    |
+| `linked-worktree`    | 다른 checkout에 딸린 worktree (기본 출력에서는 개수만 표시)      |
+| `branch-in-use`      | 다른 worktree가 대상 브랜치를 사용 중. 디렉토리가 사라진 것 포함 |
+| `dirty`              | 수정했거나 추적하지 않는 파일이 있음                             |
+
+- 선언한 브랜치가 로컬에도 `origin`에도 없으면 오류다. 브랜치를 만들지 않는다.
+- 대상 브랜치가 추적하는 파일을 ignore된 로컬 파일이 가리면 덮어쓰지 않고 오류로 끝낸다.
+- fetch하지 않으므로 로컬 브랜치가 `origin`보다 뒤일 수 있다.
+- `--create`, `--force`와 함께 쓸 수 없다.
+- JSON에서는 저장소마다 `target_branch`가 있고, 최상위 `target_branch`는 빈 문자열이다.
+
 ## ⚠️ Force Switch 경고
 
 `--force` 옵션은 **매우 위험**합니다:
@@ -144,6 +173,8 @@ gz-git switch develop ~/projects
 | `-j, --parallel`   | 병렬 처리 수               | 10      |
 | `-c, --create`     | 브랜치 없으면 생성         | false   |
 | `--force`          | **⚠️ 위험: 수정사항 버림** | false   |
+| `--primary`        | 선언한 브랜치로 전환       | false   |
+| `--from`           | `--primary`가 떠날 브랜치  | -       |
 | `--include`        | 포함 패턴 (regex)          | -       |
 | `--exclude`        | 제외 패턴 (regex)          | -       |
 | `-f, --format`     | 출력 형식                  | default |

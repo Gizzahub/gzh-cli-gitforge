@@ -757,8 +757,17 @@ type BulkSwitchOptions struct {
 	// Directory is the root directory to scan for repositories
 	Directory string
 
-	// Branch is the target branch to switch to (required)
+	// Branch is the target branch to switch to. Exactly one of Branch and
+	// ResolveBranch is required.
 	Branch string
+
+	// ResolveBranch returns the target branch of one repository, or "" when the
+	// repository names none and must be left alone. It requires FromBranches and
+	// excludes Create and Force.
+	ResolveBranch func(ctx context.Context, repoPath string) (string, error)
+
+	// FromBranches lists the current branches a ResolveBranch switch may leave.
+	FromBranches []string
 
 	// Parallel is the number of concurrent workers (default: 10)
 	Parallel int
@@ -815,7 +824,8 @@ type BulkSwitchResult struct {
 	// Summary contains status counts
 	Summary map[string]int
 
-	// TargetBranch is the branch that was switched to
+	// TargetBranch is the branch that was switched to; empty when each
+	// repository resolved its own (see RepositorySwitchResult.TargetBranch)
 	TargetBranch string
 }
 
@@ -844,6 +854,10 @@ type RepositorySwitchResult struct {
 
 	// CurrentBranch is the branch after switching (or current if not switched)
 	CurrentBranch string
+
+	// TargetBranch is the branch this repository was asked to be on; empty when
+	// it was skipped before one was resolved
+	TargetBranch string
 
 	// RemoteURL is the remote origin URL
 	RemoteURL string

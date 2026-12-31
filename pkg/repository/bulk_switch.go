@@ -6,6 +6,9 @@ package repository
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -18,15 +21,8 @@ import (
 func (c *client) BulkSwitch(ctx context.Context, opts BulkSwitchOptions) (*BulkSwitchResult, error) {
 	startTime := time.Now()
 
-	// Validate required options
-	if opts.Branch == "" {
-		return nil, fmt.Errorf("branch name is required")
-	}
-	// Option-injection defense: the target branch is external (CLI arg) and is
-	// passed to `git checkout` as a bare positional in the switch helpers below,
-	// so reject values git could read as options (e.g. --upload-pack=…).
-	if err := gitcmd.SanitizeBranchName(opts.Branch); err != nil {
-		return nil, fmt.Errorf("invalid branch name: %w", err)
+	if err := validateSwitchTarget(opts); err != nil {
+		return nil, err
 	}
 
 	// Initialize common settings
@@ -150,12 +146,23 @@ func (c *client) processSwitchRepository(ctx context.Context, rootDir, repoPath 
 	result.CurrentBranch = info.Branch
 	result.RemoteURL = info.RemoteURL
 
+	target := opts.Branch
+	if opts.ResolveBranch != nil {
+		var skipped bool
+		if target, skipped = c.resolveSwitchTarget(ctx, repoPath, opts, &result); skipped {
+			result.Duration = time.Since(startTime)
+			logger.Info("not switching repository", "path", result.RelativePath, "status", result.Status, "reason", result.Message)
+			return result
+		}
+	}
+	result.TargetBranch = target
+
 	// Check if already on target branch
-	if info.Branch == opts.Branch {
+	if info.Branch == target {
 		result.Status = StatusAlreadyOnBranch
-		result.Message = fmt.Sprintf("Already on branch '%s'", opts.Branch)
+		result.Message = fmt.Sprintf("Already on branch '%s'", target)
 		result.Duration = time.Since(startTime)
-		logger.Info("already on target branch", "path", result.RelativePath, "branch", opts.Branch)
+		logger.Info("already on target branch", "path", result.RelativePath, "branch", target)
 		return result
 	}
 
@@ -217,7 +224,7 @@ func (c *client) processSwitchRepository(ctx context.Context, rootDir, repoPath 
 	}
 
 	// Check if branch exists locally
-	branchExists, err := c.branchExistsLocally(ctx, repoPath, opts.Branch)
+	branchExists, err := c.branchExistsLocally(ctx, repoPath, target)
 	if err != nil {
 		result.Status = StatusError
 		result.Message = "Failed to check branch existence"
@@ -228,7 +235,7 @@ func (c *client) processSwitchRepository(ctx context.Context, rootDir, repoPath 
 
 	// Check if branch exists on remote (if not local)
 	if !branchExists {
-		remoteBranchExists, err := c.branchExistsOnRemote(ctx, repoPath, opts.Branch)
+		remoteBranchExists, err := c.branchExistsOnRemote(ctx, repoPath, target)
 		if err != nil {
 			// Just log, don't fail - we'll try to create if needed
 			logger.Debug("failed to check remote branch", "path", result.RelativePath, "error", err)
@@ -236,9 +243,9 @@ func (c *client) processSwitchRepository(ctx context.Context, rootDir, repoPath 
 
 		if !remoteBranchExists && !opts.Create {
 			result.Status = StatusBranchNotFound
-			result.Message = fmt.Sprintf("Branch '%s' not found (use --create to create)", opts.Branch)
+			result.Message = branchNotFoundMessage(opts, target)
 			result.Duration = time.Since(startTime)
-			logger.Warn("branch not found", "path", result.RelativePath, "branch", opts.Branch)
+			logger.Warn("branch not found", "path", result.RelativePath, "branch", target)
 			return result
 		}
 	}
@@ -248,13 +255,13 @@ func (c *client) processSwitchRepository(ctx context.Context, rootDir, repoPath 
 		switch {
 		case branchExists:
 			result.Status = StatusWouldSwitch
-			result.Message = fmt.Sprintf("Would switch from '%s' to '%s'", info.Branch, opts.Branch)
+			result.Message = fmt.Sprintf("Would switch from '%s' to '%s'", info.Branch, target)
 		case opts.Create:
 			result.Status = StatusWouldSwitch
-			result.Message = fmt.Sprintf("Would create and switch to '%s'", opts.Branch)
+			result.Message = fmt.Sprintf("Would create and switch to '%s'", target)
 		default:
 			result.Status = StatusWouldSwitch
-			result.Message = fmt.Sprintf("Would switch to '%s' (tracking remote)", opts.Branch)
+			result.Message = fmt.Sprintf("Would switch to '%s' (tracking remote)", target)
 		}
 		result.Duration = time.Since(startTime)
 		return result
@@ -265,41 +272,217 @@ func (c *client) processSwitchRepository(ctx context.Context, rootDir, repoPath 
 	var created bool
 
 	switch {
+	case opts.ResolveBranch != nil:
+		switchErr = c.checkoutKeepingIgnored(ctx, repoPath, target, branchExists)
 	case branchExists:
 		// Switch to existing local branch
-		switchErr = c.switchBranch(ctx, repoPath, opts.Branch)
+		switchErr = c.switchBranch(ctx, repoPath, target)
 	case opts.Create:
 		// Create new branch from current HEAD
-		switchErr = c.createAndSwitchBranch(ctx, repoPath, opts.Branch)
+		switchErr = c.createAndSwitchBranch(ctx, repoPath, target)
 		created = switchErr == nil
 	default:
 		// Try to checkout remote tracking branch
-		switchErr = c.checkoutRemoteTrackingBranch(ctx, repoPath, opts.Branch)
+		switchErr = c.checkoutRemoteTrackingBranch(ctx, repoPath, target)
 	}
 
 	if switchErr != nil {
 		result.Status = StatusError
-		result.Message = fmt.Sprintf("Failed to switch to branch '%s'", opts.Branch)
+		result.Message = switchFailedMessage(opts, target, switchErr)
 		result.Error = switchErr
 		result.Duration = time.Since(startTime)
-		logger.Error("switch failed", "path", result.RelativePath, "branch", opts.Branch, "error", switchErr)
+		logger.Error("switch failed", "path", result.RelativePath, "branch", target, "error", switchErr)
 		return result
 	}
 
 	// Update result
-	result.CurrentBranch = opts.Branch
+	result.CurrentBranch = target
 	if created {
 		result.Status = StatusBranchCreated
-		result.Message = fmt.Sprintf("Created and switched to branch '%s'", opts.Branch)
+		result.Message = fmt.Sprintf("Created and switched to branch '%s'", target)
 	} else {
 		result.Status = StatusSwitched
-		result.Message = fmt.Sprintf("Switched from '%s' to '%s'", info.Branch, opts.Branch)
+		result.Message = fmt.Sprintf("Switched from '%s' to '%s'", info.Branch, target)
 	}
 	result.Duration = time.Since(startTime)
 
-	logger.Info("branch switched", "path", result.RelativePath, "from", info.Branch, "to", opts.Branch)
+	logger.Info("branch switched", "path", result.RelativePath, "from", info.Branch, "to", target)
 
 	return result
+}
+
+// validateSwitchTarget checks the options that name the target branch.
+func validateSwitchTarget(opts BulkSwitchOptions) error {
+	if opts.ResolveBranch != nil {
+		switch {
+		case opts.Branch != "":
+			return fmt.Errorf("a branch name and per-repository branches are mutually exclusive")
+		case len(opts.FromBranches) == 0:
+			return fmt.Errorf("per-repository branches require the branches the switch may leave")
+		case opts.Create || opts.Force:
+			return fmt.Errorf("per-repository branches cannot be combined with create or force")
+		}
+		return nil
+	}
+	if len(opts.FromBranches) > 0 {
+		return fmt.Errorf("the branches a switch may leave apply only to per-repository branches")
+	}
+	if opts.Branch == "" {
+		return fmt.Errorf("branch name is required")
+	}
+	// Option-injection defense: the target branch is external (CLI arg) and is
+	// passed to `git checkout` as a bare positional in the switch helpers below,
+	// so reject values git could read as options (e.g. --upload-pack=…).
+	if err := gitcmd.SanitizeBranchName(opts.Branch); err != nil {
+		return fmt.Errorf("invalid branch name: %w", err)
+	}
+	return nil
+}
+
+// branchNotFoundMessage explains a missing target. Creating the branch is only
+// an option when the caller named it.
+func branchNotFoundMessage(opts BulkSwitchOptions, target string) string {
+	if opts.ResolveBranch != nil {
+		return fmt.Sprintf("Branch '%s' not found locally or on origin", target)
+	}
+	return fmt.Sprintf("Branch '%s' not found (use --create to create)", target)
+}
+
+// switchFailedMessage includes git's reason when each repository resolved its
+// own target: an unattended run has only the message to report.
+func switchFailedMessage(opts BulkSwitchOptions, target string, err error) string {
+	message := fmt.Sprintf("Failed to switch to branch '%s'", target)
+	if opts.ResolveBranch != nil {
+		message += ": " + err.Error()
+	}
+	return message
+}
+
+// resolveSwitchTarget returns the repository's own target branch. It returns
+// true, with the reason recorded in result, when the repository must not move.
+func (c *client) resolveSwitchTarget(ctx context.Context, repoPath string, opts BulkSwitchOptions, result *RepositorySwitchResult) (string, bool) {
+	fail := func(what string, err error) (string, bool) {
+		result.Status = StatusError
+		result.Message = fmt.Sprintf("%s: %v", what, err)
+		result.Error = err
+		return "", true
+	}
+
+	linked, err := c.isLinkedWorktree(ctx, repoPath)
+	if err != nil {
+		return fail("Failed to inspect worktree", err)
+	}
+	if linked {
+		result.Status = StatusLinkedWorktree
+		result.Message = "Linked worktree - skipping"
+		return "", true
+	}
+
+	current := result.CurrentBranch
+	target, resolveErr := opts.ResolveBranch(ctx, repoPath)
+	if resolveErr == nil && target == "" {
+		result.Status = StatusNoDeclaredBranch
+		result.Message = "No declared branch - skipping"
+		return "", true
+	}
+	if resolveErr == nil && target == current {
+		return target, false
+	}
+	// Checked before a resolution failure is reported: a repository the caller
+	// excluded by its current branch is not one this run failed on.
+	if !slices.Contains(opts.FromBranches, current) {
+		result.Status = StatusOtherBranch
+		result.TargetBranch = target
+		result.Message = fmt.Sprintf("On branch '%s' - skipping", current)
+		if current == "" {
+			result.Message = "Detached HEAD - skipping"
+		}
+		return "", true
+	}
+	if resolveErr != nil {
+		return fail("Failed to resolve declared branch", resolveErr)
+	}
+	// The name comes from file content and reaches `git checkout` as a bare
+	// positional, so it gets the same option-injection defense as a CLI value.
+	if err := gitcmd.SanitizeBranchName(target); err != nil {
+		return fail("Invalid declared branch", err)
+	}
+	holder, err := c.worktreeHoldingBranch(ctx, repoPath, target)
+	if err != nil {
+		return fail("Failed to check worktrees", err)
+	}
+	if holder != "" {
+		result.Status = StatusBranchInUse
+		result.TargetBranch = target
+		result.Message = fmt.Sprintf("Branch '%s' is checked out in %s - skipping", target, holder)
+		return "", true
+	}
+	return target, false
+}
+
+// isLinkedWorktree reports whether repoPath is a worktree added to another
+// checkout. A submodule has a separate git directory but is not linked.
+func (c *client) isLinkedWorktree(ctx context.Context, repoPath string) (bool, error) {
+	output, err := c.executor.RunOutput(ctx, repoPath, "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir")
+	if err != nil {
+		return false, err
+	}
+	gitDir, commonDir, found := strings.Cut(strings.TrimSpace(output), "\n")
+	if !found {
+		return false, fmt.Errorf("unexpected rev-parse output %q", output)
+	}
+	return filepath.Clean(gitDir) != filepath.Clean(commonDir), nil
+}
+
+// worktreeHoldingBranch returns the path of another worktree that has branch
+// checked out, or "". A worktree whose directory is gone still counts, because
+// git refuses the checkout until it is pruned.
+func (c *client) worktreeHoldingBranch(ctx context.Context, repoPath, branch string) (string, error) {
+	output, err := c.executor.RunOutput(ctx, repoPath, "worktree", "list", "--porcelain")
+	if err != nil {
+		return "", err
+	}
+	self, err := os.Stat(repoPath)
+	if err != nil {
+		return "", err
+	}
+	var worktree string
+	for line := range strings.SplitSeq(output, "\n") {
+		if path, ok := strings.CutPrefix(line, "worktree "); ok {
+			worktree = path
+			continue
+		}
+		if line != "branch refs/heads/"+branch {
+			continue
+		}
+		info, err := os.Stat(worktree)
+		if err == nil && os.SameFile(self, info) {
+			continue
+		}
+		if err != nil && !os.IsNotExist(err) {
+			return "", err
+		}
+		return worktree, nil
+	}
+	return "", nil
+}
+
+// checkoutKeepingIgnored switches to a branch and fails instead of replacing an
+// ignored file the target tracks. Git overwrites ignored files by default,
+// which would lose local-only content in an unattended run.
+func (c *client) checkoutKeepingIgnored(ctx context.Context, repoPath, branch string, local bool) error {
+	args := []string{"checkout", "--no-overwrite-ignore", branch, "--"}
+	if !local {
+		args = []string{"checkout", "--no-overwrite-ignore", "--track", "origin/" + branch, "--"}
+	}
+	result, err := c.executor.Run(ctx, repoPath, args...)
+	if err != nil {
+		return err
+	}
+	if result.ExitCode != 0 {
+		return fmt.Errorf("checkout failed: %s", strings.TrimSpace(result.Stderr))
+	}
+	return nil
 }
 
 // branchExistsLocally checks if a branch exists locally.

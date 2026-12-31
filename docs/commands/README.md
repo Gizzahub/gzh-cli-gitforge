@@ -333,6 +333,9 @@ gz-git switch develop -d 2 ~/projects
 gz-git switch feature/new --create -d 2 ~/projects
 gz-git switch main --dry-run -d 2 ~/projects
 gz-git switch main --force -d 2 ~/projects
+
+# Each repo on master or main moves to the branch.integrationBranch it declares
+gz-git switch --primary --from master,main -d 2 ~/projects
 ```
 
 ### conflict detect (Single repo)
