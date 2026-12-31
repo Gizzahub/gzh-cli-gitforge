@@ -1,4 +1,4 @@
-version: "0.5.3"
+version: "0.6.0"
 
 interaction:
   quality-check:
@@ -31,7 +31,7 @@ ci:
     canonical-full:
       run: make verify-full
     integrate-gate:
-      run: make quality-check-validate && make verify-full
+      run: 'make quality-check-validate && MDFORMAT_BASE="${DVA_BASE:?missing integration base}" make verify-full'
     validate-ce-context:
       run: bash scripts/verify-dva-context.sh
   dev:

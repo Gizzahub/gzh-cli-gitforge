@@ -3,7 +3,7 @@ name: CI
 on:
   workflow_dispatch:
   push:
-    branches: [master, main, develop, 'dev/**']
+    branches: [master, main, develop]
   pull_request:
     branches: [ master, main, develop ]
 
@@ -15,20 +15,8 @@ permissions:
 # below adds cross-platform build, cleanup and Windows process coverage;
 # it intentionally does not run the quality gate again.
 jobs:
-  feedback:
-    if: startsWith(github.ref, 'refs/heads/dev/') || (github.event_name == 'pull_request' && github.base_ref == 'develop' && github.actor != 'dependabot[bot]')
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-go@v7
-        with:
-          go-version: '1.27.5'
-      - run: make verify-static VERIFY_BASE=origin/develop
-
   quality:
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && !startsWith(github.ref, 'refs/heads/dev/')) || (github.event_name == 'pull_request' && (github.base_ref != 'develop' || github.actor == 'dependabot[bot]'))
+    if: github.event_name != 'pull_request' || github.base_ref != 'develop' || github.event.pull_request.user.login == 'dependabot[bot]'
     name: Quality gate
     runs-on: ubuntu-latest
     env:
@@ -76,12 +64,13 @@ jobs:
       run: |
         export GOBIN="$RUNNER_TEMP/dva-bin"
         mkdir -p "$GOBIN"
-        go install github.com/ScriptonBasestar/dva/cmd/dva@71c37c57a7b975014670211fa059aa93e0b3aba5
+        go install github.com/ScriptonBasestar/dva/cmd/dva@fbd807dbc1effab51fed4a6b16feef31b8da4b84
         test -x "$GOBIN/dva"
         printf '%s\n' "$GOBIN" >> "$GITHUB_PATH"
 
     - name: Run canonical quality gate
       env:
+        MDFORMAT_BASE: ${{ github.event.pull_request.base.sha || (github.ref == 'refs/heads/develop' && github.event.before) || 'origin/master' }}
         QUALITY_COVERAGE_OUT: ${{ runner.temp }}/coverage-unit.out
       run: dva ci full
 
@@ -106,7 +95,7 @@ jobs:
         fail_ci_if_error: false
 
   build:
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && !startsWith(github.ref, 'refs/heads/dev/')) || (github.event_name == 'pull_request' && (github.base_ref != 'develop' || github.actor == 'dependabot[bot]'))
+    if: github.event_name != 'pull_request' || github.base_ref != 'develop' || github.event.pull_request.user.login == 'dependabot[bot]'
     name: Build (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
@@ -176,7 +165,7 @@ jobs:
         .\gz-git.exe --help
 
   examples:
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && !startsWith(github.ref, 'refs/heads/dev/')) || (github.event_name == 'pull_request' && (github.base_ref != 'develop' || github.actor == 'dependabot[bot]'))
+    if: github.event_name != 'pull_request' || github.base_ref != 'develop' || github.event.pull_request.user.login == 'dependabot[bot]'
     name: Test Examples
     runs-on: ubuntu-latest
     env:

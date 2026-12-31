@@ -1,8 +1,8 @@
 # DVA CI 진입점
 
 이 저장소는 DVA의 표준 CI 계약을 사용한다. 네 개 필수 진입점의 의미와
-기계 판독 증거는 [DVA 표준 CI 계약](https://github.com/ScriptonBasestar/dva/blob/71c37c57a7b975014670211fa059aa93e0b3aba5/docs/ci-standard.md)을
-따르고, 이 문서는 저장소별 검사 선택만 설명한다. 이 저장소의 `dva.yml`은 표준 계약을 해석하는 데 필요한 DVA 0.5.3 이상을 선언한다.
+기계 판독 증거는 [DVA 표준 CI 계약](https://github.com/ScriptonBasestar/dva/blob/fbd807dbc1effab51fed4a6b16feef31b8da4b84/docs/ci-standard.md)을
+따르고, 이 문서는 저장소별 검사 선택만 설명한다. 이 저장소의 `dva.yml`은 표준 계약을 해석하는 데 필요한 DVA 0.6.0 이상을 선언한다.
 
 - 편집과 push에는 `dva ci dev`를 사용한다. `DVA_BASE`(기본 `origin/develop`)부터 작업 트리까지 공백 오류와 변경된 Go 파일의 형식을 확인하고 CLI를 빌드한다. 별도 push 프로필은 선언하지 않는다.
 - 커밋 전에는 `dva ci commit`으로 스테이징한 트리의 무결성, 공백 오류와 변경한 Go 파일의 형식을 검사한다. 두 프로필은 10초에 경고하고 30초에 종료한다.

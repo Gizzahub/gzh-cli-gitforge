@@ -110,7 +110,7 @@ The required DVA standard entrypoints are `dev`, `commit`, `integrate`, and
 receipt. The local-only optional `context` profile verifies the manifest with CE.
 Repository-specific meanings and commands are in
 [`docs/dev-verification.md`](docs/dev-verification.md); the portable contract is
-defined by [DVA's standard CI reference](https://github.com/ScriptonBasestar/dva/blob/71c37c57a7b975014670211fa059aa93e0b3aba5/docs/ci-standard.md).
+defined by [DVA's standard CI reference](https://github.com/ScriptonBasestar/dva/blob/fbd807dbc1effab51fed4a6b16feef31b8da4b84/docs/ci-standard.md).
 Use the direct Make entrypoints `verify-affected` and `verify-release` for
 affected tests and release checks.
 Centralized metric collection, a shared event schema, and aggregation are

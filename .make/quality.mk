@@ -13,7 +13,7 @@
 # ==============================================================================
 
 # 기준 branch 이후의 저장소 소유 Markdown만 검사한다.
-MDFORMAT_BASE ?= origin/master
+MDFORMAT_BASE ?= $(if $(DVA_BASE),$(DVA_BASE),origin/develop)
 MDFORMAT_RUN = "$(MDFORMAT_PYTHON)" -I scripts/mdformat-files.py
 
 format: format-simplify ## quick and simple formatting (default)
