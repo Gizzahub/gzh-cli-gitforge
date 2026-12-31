@@ -179,26 +179,28 @@ type HealthSummary struct {
 	Total int
 }
 
-// DiagnosticOptions configures health check behavior.
+// DiagnosticOptions configures health check behavior. CheckHealth replaces only
+// a zero FetchTimeout or Parallel; start from DefaultDiagnosticOptions to get
+// the other defaults.
 type DiagnosticOptions struct {
 	// SkipFetch skips remote fetch before checking divergence.
 	// This is faster but may give stale results.
 	SkipFetch bool
 
 	// FetchTimeout is max time to wait for remote fetch (per repo).
-	// Default: 30s.
+	// Zero means 30s.
 	FetchTimeout time.Duration
 
 	// Parallel is number of concurrent health checks.
-	// Default: 4.
+	// DefaultDiagnosticOptions uses 4.
 	Parallel int
 
 	// CheckWorkTree enables working tree status checks.
-	// Default: true.
+	// DefaultDiagnosticOptions turns this on.
 	CheckWorkTree bool
 
 	// IncludeRecommendations generates actionable guidance.
-	// Default: true.
+	// DefaultDiagnosticOptions turns this on.
 	IncludeRecommendations bool
 
 	// Progress is an optional progress callback.

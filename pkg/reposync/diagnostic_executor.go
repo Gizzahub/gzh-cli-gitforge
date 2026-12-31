@@ -27,9 +27,7 @@ func (e DiagnosticExecutor) CheckHealth(ctx context.Context, repos []RepoSpec, o
 	startTime := time.Now()
 
 	if opts.FetchTimeout == 0 {
-		history := opts.FetchHistory
-		opts = DefaultDiagnosticOptions()
-		opts.FetchHistory = history
+		opts.FetchTimeout = DefaultDiagnosticOptions().FetchTimeout
 	}
 
 	client := e.Client

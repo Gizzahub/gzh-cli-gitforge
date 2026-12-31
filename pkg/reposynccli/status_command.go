@@ -4,6 +4,8 @@
 package reposynccli
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -15,6 +17,7 @@ import (
 
 	"github.com/gizzahub/gzh-cli-gitforge/pkg/cliutil"
 	"github.com/gizzahub/gzh-cli-gitforge/pkg/fetchblock"
+	"github.com/gizzahub/gzh-cli-gitforge/pkg/repository"
 	"github.com/gizzahub/gzh-cli-gitforge/pkg/reposync"
 	"github.com/gizzahub/gzh-cli-gitforge/pkg/tui"
 )
@@ -75,7 +78,7 @@ func (f CommandFactory) newStatusCmd() *cobra.Command {
 
 	// Diagnostic options
 	cmd.Flags().BoolVar(&opts.SkipFetch, "skip-fetch", false, "Skip remote fetch (faster but may show stale data)")
-	cmd.Flags().DurationVar(&opts.Timeout, "timeout", opts.Timeout, "Timeout for remote fetch per repository")
+	cmd.Flags().DurationVar(&opts.Timeout, "timeout", opts.Timeout, "Timeout for remote fetch per repository (0 means 30s)")
 	cmd.Flags().IntVarP(&opts.Parallel, "parallel", "j", opts.Parallel, "Number of parallel health checks")
 
 	// Output options
@@ -123,21 +126,10 @@ func RunStatus(cmd *cobra.Command, opts *StatusOptions, loader SpecLoader) error
 		// Extract repos from plan
 		repos = configData.Plan.Input.Repos
 	} else if opts.Path != "" {
-		// Scan directory
-		planner := reposync.FSPlanner{}
-		plan, planErr := planner.Plan(ctx, reposync.PlanRequest{
-			Options: reposync.PlanOptions{
-				Roots:           []string{opts.Path},
-				DefaultStrategy: reposync.StrategyFetch, // Doesn't matter for status
-			},
-		})
-		if planErr != nil {
-			return fmt.Errorf("failed to scan directory: %w", planErr)
-		}
-
-		// Extract repo descriptors from plan
-		for _, action := range plan.Actions {
-			repos = append(repos, action.Repo)
+		var scanErr error
+		repos, scanErr = scanStatusPath(ctx, opts.Path, opts.ScanDepth)
+		if scanErr != nil {
+			return fmt.Errorf("failed to scan directory: %w", scanErr)
 		}
 	}
 
@@ -208,6 +200,41 @@ func RunStatus(cmd *cobra.Command, opts *StatusOptions, loader SpecLoader) error
 		printHealthReport(cmd, report, opts.Verbose)
 	}
 
+	return nil
+}
+
+// scanStatusPath finds the repositories below path, as deep as gz-git status
+// does for the same depth.
+func scanStatusPath(ctx context.Context, path string, depth int) ([]reposync.RepoSpec, error) {
+	// The scanner itself treats an unreadable directory as an empty one, and a
+	// depth below 1 as the default.
+	if depth < 1 {
+		return nil, fmt.Errorf("--scan-depth must be at least 1, got %d", depth)
+	}
+	if err := checkReadableDir(path); err != nil {
+		return nil, err
+	}
+
+	result, err := repository.NewClient().ScanRepositories(ctx, repository.ScanOptions{Directory: path, MaxDepth: depth})
+	if err != nil {
+		return nil, err
+	}
+	repos := make([]reposync.RepoSpec, 0, len(result.Paths))
+	for _, repoPath := range result.Paths {
+		repos = append(repos, reposync.RepoSpec{TargetPath: repoPath})
+	}
+	return repos, nil
+}
+
+func checkReadableDir(path string) error {
+	dir, err := os.Open(path) // #nosec G304 -- the operator names the directory to scan; only its entries are listed.
+	if err != nil {
+		return err
+	}
+	defer func() { _ = dir.Close() }()
+	if _, err := dir.Readdirnames(1); err != nil && !errors.Is(err, io.EOF) {
+		return err
+	}
 	return nil
 }
 

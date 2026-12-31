@@ -52,7 +52,7 @@ func (f CommandFactory) newStatusCmd() *cobra.Command {
 	cmd.Flags().IntVarP(&opts.ScanDepth, "scan-depth", "d", opts.ScanDepth, "Directory scan depth")
 
 	cmd.Flags().BoolVar(&opts.SkipFetch, "skip-fetch", false, "Skip remote fetch (faster but may show stale data)")
-	cmd.Flags().DurationVar(&opts.Timeout, "timeout", opts.Timeout, "Timeout for remote fetch per repository")
+	cmd.Flags().DurationVar(&opts.Timeout, "timeout", opts.Timeout, "Timeout for remote fetch per repository (0 means 30s)")
 	cmd.Flags().IntVarP(&opts.Parallel, "parallel", "j", opts.Parallel, "Parallel health checks")
 
 	cliutil.BindOutput(cmd, &opts.Format, true, true)
