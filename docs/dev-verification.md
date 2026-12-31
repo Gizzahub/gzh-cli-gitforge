@@ -10,7 +10,7 @@
 
 - 편집과 push에는 `dva ci dev`를 사용한다. `DVA_BASE`(기본 `origin/develop`)부터 작업 트리까지 공백 오류와 변경된 Go 파일의 형식을 확인하고 CLI를 빌드한다. 별도 push 프로필은 선언하지 않는다.
 - 커밋 전에는 `dva ci commit`으로 스테이징한 트리의 무결성, 공백 오류와 변경한 Go 파일의 형식을 검사한다. 두 프로필은 10초에 경고하고 30초에 종료한다.
-- `develop` 통합 직후 CE가 이전 대상과 실제 반영된 커밋을 고정해 `integrate`를 비동기로 예약한다. `queue_required_policy: all`로 각 결과를 보존하며 자원 판단은 DVA의 기본 heavy 정책에 맡긴다. 별도의 통합 전 로컬 실행은 선언하지 않는다.
+- 공유 보드의 `TASK-NNN` 실행은 `develop` 통합 직후 CE가 이전 대상과 실제 반영된 커밋을 고정해 `integrate`를 비동기로 예약한다. `queue_required_policy: all`로 각 결과를 보존하며 큐 실행에 필요한 heavy 자원 임대를 명시한다. 카드에 연결되지 않은 일반 실행은 CE의 기본 라우팅에 따라 통합 전에 검사를 기다릴 수 있다.
 - `integrate`는 품질 워크플로 계약을 확인하고 `make verify-full`을 실행한다. `full`은 같은 전체 품질 검사를 수행한다. 린트, 보안, 단위·통합·E2E 테스트와 커버리지를 포함한다. 접수 ID를 확인하고 실패나 미실행이 남아 있으면 승격하지 않는다.
 
 `make verify-static`과 `make verify-commit`은 빠른 검사 진입점이다. 선택형

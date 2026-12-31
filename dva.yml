@@ -58,7 +58,8 @@ ci:
       - uses: runner-contract
       - uses: staged-integrity
   integrate:
-    # CE queues each landed head. Inherit DVA's heavy admission for queued work.
+    # Queued verification requires an explicit resource lease.
+    admission: {mode: when-policy-configured, class: heavy, priority: background, wait_timeout: 5m}
     queue_required_policy: all
     purpose: integration
     description: Validate quality workflow delegation and run the canonical full integration gate.
