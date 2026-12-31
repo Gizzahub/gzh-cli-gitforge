@@ -158,7 +158,7 @@ func RunStatus(cmd *cobra.Command, opts *StatusOptions, loader SpecLoader) error
 		IncludeRecommendations: true,
 	}
 
-	diagOpts.FetchHistory = BlockFetchHistory()
+	diagOpts.FetchHistory = statusFetchHistory(opts)
 
 	// Add progress indicator for non-JSON formats
 	if !cliutil.IsMachineFormat(opts.Format) && opts.Format != "compact" {
@@ -259,6 +259,15 @@ func printHealthReport(cmd *cobra.Command, report *reposync.HealthReport, verbos
 
 	fmt.Fprintf(out, "Total time: %v\n", report.TotalDuration.Round(time.Millisecond))
 	WriteReusedFetchLine(out, report)
+}
+
+// statusFetchHistory leaves the TUI without a history, because it does not show
+// which results rely on a reused fetch.
+func statusFetchHistory(opts *StatusOptions) reposync.FetchHistory {
+	if opts.UseTUI {
+		return nil
+	}
+	return BlockFetchHistory()
 }
 
 // BlockFetchHistory returns the fetches of the current block, or nil outside a

@@ -22,12 +22,13 @@ Outside a block, `status` always fetches.
 
 ## What is reused
 
-| Command                                      | Inside a block                |
-| -------------------------------------------- | ----------------------------- |
-| `status`, `forge status`, `workspace status` | Reuses an earlier fetch       |
-| `status --watch`                             | Fetches every time            |
-| `status --skip-fetch`                        | Does not fetch, as always     |
-| `fetch`, `pull`, `push`, `update`            | Contact the remote every time |
+| Command                                        | Inside a block                |
+| ---------------------------------------------- | ----------------------------- |
+| `status`, `forge status`, `workspace status`   | Reuses an earlier fetch       |
+| `status --watch`                               | Fetches every time            |
+| `forge status --tui`, `workspace status --tui` | Fetches every time            |
+| `status --skip-fetch`                          | Does not fetch, as always     |
+| `fetch`, `pull`, `push`, `update`              | Contact the remote every time |
 
 - Only a successful fetch by one of the three status commands is reused. A
   timeout, an unreachable remote or a refused login is tried again.

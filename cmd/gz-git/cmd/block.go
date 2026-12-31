@@ -35,8 +35,8 @@ repository once and then reuses that result. Reuse ends when the command exits,
 and at the latest 5 minutes after the block started; the command itself keeps
 running and status fetches again. Only a successful fetch is reused.
 
-Outside a block, status always fetches. pull, push, fetch, update and
-status --watch contact the remote inside a block too.
+Outside a block, status always fetches. pull, push, fetch, update,
+status --watch and the --tui views contact the remote inside a block too.
 
 The exit code is that of the command.`),
 	Args:                  cobra.ArbitraryArgs,

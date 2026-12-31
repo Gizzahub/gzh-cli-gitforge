@@ -13,6 +13,8 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/spf13/cobra"
+
 	"github.com/gizzahub/gzh-cli-gitforge/pkg/cliutil"
 	"github.com/gizzahub/gzh-cli-gitforge/pkg/config"
 	"github.com/gizzahub/gzh-cli-gitforge/pkg/fetchblock"
@@ -20,10 +22,12 @@ import (
 
 func TestBlockRequiresCommandAfterDash(t *testing.T) {
 	isolateConfigHome(t)
-	t.Cleanup(func() { rootCmd.SetArgs(nil) })
-	for _, args := range [][]string{{"block"}, {"block", "--"}, {"block", "true"}, {"block", "x", "--", "true"}} {
-		rootCmd.SetArgs(args)
-		if err := executeCommand(rootCmd); err == nil || !strings.Contains(err.Error(), "'--'") {
+	for _, args := range [][]string{{}, {"--"}, {"true"}, {"x", "--", "true"}} {
+		// A flag set keeps the position of '--' from its previous parse, so
+		// each case needs a new command.
+		cmd := &cobra.Command{Use: "block", Args: blockCmd.Args, RunE: runBlock, SilenceErrors: true, SilenceUsage: true}
+		cmd.SetArgs(args)
+		if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), "'--'") {
 			t.Errorf("%v: err = %v, want the usage", args, err)
 		}
 	}
