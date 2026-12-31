@@ -120,32 +120,18 @@ func (e DiagnosticExecutor) checkOne(ctx context.Context, client repo.Client, lo
 		return health
 	}
 
-	// Get current branch and upstream
-	info, err := client.GetInfo(ctx, r)
-	if err != nil {
-		health.Error = fmt.Errorf("failed to get repository info: %w", err)
-		health.Duration = time.Since(startTime)
-		return health
-	}
-
-	health.CurrentBranch = info.Branch
-	health.UpstreamBranch = info.Upstream
+	refs := newRefReader(r.Path, opts.SkipFetch)
+	health.CurrentBranch, health.UpstreamBranch = refs.branches(ctx)
 
 	if !e.fetchRemotes(ctx, client, logger, r, opts, &health) {
 		health.Duration = time.Since(startTime)
 		return health
 	}
 
-	// Re-check info after fetch
-	info, err = client.GetInfo(ctx, r)
-	if err != nil {
-		health.Error = fmt.Errorf("failed to refresh repository info: %w", err)
-		health.Duration = time.Since(startTime)
-		return health
+	// A fetch can create the tracking ref that was missing before it.
+	if health.UpstreamBranch != "" || health.FetchDuration > 0 {
+		health.AheadBy, health.BehindBy = refs.aheadBehind(ctx)
 	}
-
-	health.AheadBy = info.AheadBy
-	health.BehindBy = info.BehindBy
 
 	// Check working tree status
 	if opts.CheckWorkTree {
@@ -194,6 +180,51 @@ func (e DiagnosticExecutor) checkOne(ctx context.Context, client repo.Client, lo
 
 	health.Duration = time.Since(startTime)
 	return health
+}
+
+// refReader reads the few refs a health check needs. Client.GetInfo would run
+// many more Git commands for details that no health check reports.
+type refReader struct {
+	executor *gitcmd.Executor
+	path     string
+}
+
+func newRefReader(path string, localOnly bool) refReader {
+	var opts []gitcmd.Option
+	if localOnly {
+		// In a partial clone, counting commits can download missing objects.
+		opts = append(opts, gitcmd.WithEnv([]string{"GIT_NO_LAZY_FETCH=1"}))
+	}
+	return refReader{executor: gitcmd.NewExecutor(opts...), path: path}
+}
+
+// branches returns the current branch and its upstream. Either is empty if there
+// is none, as with a detached HEAD.
+func (r refReader) branches(ctx context.Context) (current, upstream string) {
+	return r.output(ctx, "branch", "--show-current"),
+		r.output(ctx, "rev-parse", "--abbrev-ref", "@{upstream}")
+}
+
+// output returns what Git prints, or nothing if the command fails.
+func (r refReader) output(ctx context.Context, args ...string) string {
+	out, err := r.executor.RunOutput(ctx, r.path, args...)
+	if err != nil {
+		return ""
+	}
+	return out
+}
+
+// aheadBehind compares HEAD with its upstream. Both counts are zero if they
+// cannot be compared.
+func (r refReader) aheadBehind(ctx context.Context) (ahead, behind int) {
+	output, err := r.executor.RunOutput(ctx, r.path, "rev-list", "--left-right", "--count", "HEAD...@{upstream}")
+	if err != nil {
+		return 0, 0
+	}
+	if _, err := fmt.Sscan(output, &ahead, &behind); err != nil {
+		return 0, 0
+	}
+	return ahead, behind
 }
 
 // fetchRemotes brings the tracking refs up to date and stores the outcome in
