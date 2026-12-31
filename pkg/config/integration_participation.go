@@ -186,14 +186,14 @@ func ResolveDeclaredIntegrationBranch(ctx context.Context, repoPath string) (str
 }
 
 func resolveDeclaredIntegrationBranch(ctx context.Context, repoPath string) (string, error) {
-	decl, err := LoadRepoRootTaskPattern(repoPath)
+	declared, err := loadRepoRootIntegrationBranch(repoPath)
 	if err != nil {
 		return "", fmt.Errorf("load repo-root integration declaration: %w", err)
 	}
-	if len(decl.IntegrationBranch) == 0 {
+	if len(declared) == 0 {
 		return "", nil
 	}
-	for _, candidate := range decl.IntegrationBranch {
+	for _, candidate := range declared {
 		candidate = strings.TrimSpace(candidate)
 		name, err := normalizeDeclaredIntegrationBranch(ctx, repoPath, candidate)
 		if err != nil {
@@ -206,7 +206,7 @@ func resolveDeclaredIntegrationBranch(ctx context.Context, repoPath string) (str
 			return name, nil
 		}
 	}
-	return "", fmt.Errorf("repo-root integrationBranch %v has no local or remote-tracking ref", []string(decl.IntegrationBranch))
+	return "", fmt.Errorf("repo-root integrationBranch %v has no local or remote-tracking ref", []string(declared))
 }
 
 func normalizeDeclaredIntegrationBranch(ctx context.Context, repoPath, candidate string) (string, error) {

@@ -146,7 +146,9 @@ func TestBulkSwitchPrimary(t *testing.T) {
 			name: "bisect that is still on its branch",
 			setup: func(t *testing.T, dir string) {
 				t.Helper()
-				switchGit(t, dir, "bisect", "start")
+				// The file bisect leaves, not `git bisect`: that is a separate
+				// program, which the Git 2.30 build in CI does not have.
+				switchWrite(t, dir, ".git/BISECT_START", "master\n")
 			},
 			want: StatusOperationInProgress, branch: "master", message: "bisect",
 		},

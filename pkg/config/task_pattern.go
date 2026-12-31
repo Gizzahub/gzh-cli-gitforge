@@ -64,21 +64,8 @@ func LoadRepoRootTaskPattern(repoRoot string) (TaskPatternDecl, error) {
 	if err := reportNonRootTaskPattern(fsRoot, root, &decl); err != nil {
 		return decl, err
 	}
-
-	path, err := statRepoRootConfig(fsRoot, root)
+	rootDecl, path, err := readRepoRootDecl(fsRoot, root)
 	if err != nil {
-		return decl, err
-	}
-	if path == "" {
-		decl.Facts = append(decl.Facts, factNoDeclaration)
-		return decl, nil
-	}
-
-	rootDecl, err := readRootBranchDecl(fsRoot, filepath.Base(path), path)
-	if err != nil {
-		return decl, err
-	}
-	if err := rejectLiteralProtected(rootDecl.patterns, path); err != nil {
 		return decl, err
 	}
 
@@ -89,6 +76,45 @@ func LoadRepoRootTaskPattern(repoRoot string) (TaskPatternDecl, error) {
 		decl.Facts = append(decl.Facts, factNoDeclaration)
 	}
 	return decl, nil
+}
+
+// loadRepoRootIntegrationBranch returns the integrationBranch candidates that
+// LoadRepoRootTaskPattern returns, without its report of non-root files. That
+// report reads every directory below the root, ignored ones included, so it can
+// take minutes and fails on a directory that cannot be read.
+func loadRepoRootIntegrationBranch(repoRoot string) (BranchList, error) {
+	if strings.TrimSpace(repoRoot) == "" {
+		return nil, fmt.Errorf("repo root is empty")
+	}
+	root, err := filepath.Abs(repoRoot)
+	if err != nil {
+		return nil, fmt.Errorf("resolve repo root: %w", err)
+	}
+	fsRoot, err := safefs.OpenRoot(root)
+	if err != nil {
+		return nil, fmt.Errorf("open repo root: %w", err)
+	}
+	defer func() { _ = fsRoot.Close() }()
+
+	decl, _, err := readRepoRootDecl(fsRoot, root)
+	return decl.integration, err
+}
+
+// readRepoRootDecl reads the repo-root file and returns its path, or "" when
+// there is none.
+func readRepoRootDecl(fsRoot *safefs.Root, root string) (decl rootBranchDecl, path string, err error) {
+	path, err = statRepoRootConfig(fsRoot, root)
+	if err != nil || path == "" {
+		return rootBranchDecl{}, "", err
+	}
+	decl, err = readRootBranchDecl(fsRoot, filepath.Base(path), path)
+	if err != nil {
+		return rootBranchDecl{}, "", err
+	}
+	if err := rejectLiteralProtected(decl.patterns, path); err != nil {
+		return rootBranchDecl{}, "", err
+	}
+	return decl, path, nil
 }
 
 // CommittedConfigFile is one .gz-git.{yaml,yml,json} blob of a commit, named

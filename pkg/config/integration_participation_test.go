@@ -100,6 +100,27 @@ func TestReconcileIntegrationParticipationUsesRootDeclarationOnly(t *testing.T) 
 	assertTestGitConfig(t, repo, workflowIntegrationBranchKey, "master")
 }
 
+// The unreadable directory stands for everything below the root: reading any
+// of it fails here, and takes minutes in a repository with a large ignored tree.
+func TestResolveDeclaredIntegrationBranchReadsOnlyTheRoot(t *testing.T) {
+	repo := initParticipationRepo(t)
+	writeRepoConfig(t, repo, "branch:\n  integrationBranch: [develop]\n")
+	runParticipationGit(t, repo, "branch", "develop")
+	locked := filepath.Join(repo, "locked")
+	if err := os.Mkdir(locked, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o700) }) //nolint:gosec // lets TempDir remove it.
+	if _, err := os.ReadDir(locked); err == nil {
+		t.Skip("this user can read a directory without permissions")
+	}
+
+	branch, err := ResolveDeclaredIntegrationBranch(t.Context(), repo)
+	if err != nil || branch != "develop" {
+		t.Fatalf("resolve = %q, %v", branch, err)
+	}
+}
+
 func TestReconcileIntegrationParticipationRejectsUnresolvedOrManualConflictWithoutWrites(t *testing.T) {
 	repo := initParticipationRepo(t)
 	writeRepoConfig(t, repo, "branch:\n  integrationBranch: [missing]\n")
