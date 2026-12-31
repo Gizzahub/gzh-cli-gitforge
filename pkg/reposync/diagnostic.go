@@ -140,6 +140,10 @@ type RepoHealth struct {
 
 	// FetchDuration is how long remote fetch took (if performed).
 	FetchDuration time.Duration
+
+	// ReusedFetchAt is when the fetch this result relies on began, if it was
+	// reused from DiagnosticOptions.FetchHistory. Zero otherwise.
+	ReusedFetchAt time.Time
 }
 
 // HealthReport aggregates health check results for multiple repositories.
@@ -199,6 +203,36 @@ type DiagnosticOptions struct {
 
 	// Progress is an optional progress callback.
 	Progress DiagnosticProgress
+
+	// FetchHistory, if set, replaces the fetch of a repository it knows to be
+	// fetched, and learns about every successful fetch. SkipFetch takes
+	// precedence.
+	FetchHistory FetchHistory
+}
+
+// FetchHistory remembers successful fetches of all remotes of a repository.
+// Implementations must be safe for concurrent use.
+type FetchHistory interface {
+	// FetchedAt returns when the fetch that may be reused began.
+	FetchedAt(repoPath string) (time.Time, bool)
+	// RecordFetch stores a successful fetch that began at the given time.
+	RecordFetch(repoPath string, at time.Time) error
+}
+
+// ReusedFetches returns how many results rely on a reused fetch, and when the
+// oldest of those fetches began.
+func (r *HealthReport) ReusedFetches() (count int, oldest time.Time) {
+	for _, health := range r.Results {
+		at := health.ReusedFetchAt
+		if at.IsZero() {
+			continue
+		}
+		count++
+		if oldest.IsZero() || at.Before(oldest) {
+			oldest = at
+		}
+	}
+	return count, oldest
 }
 
 // DiagnosticProgress receives progress notifications during health checks.

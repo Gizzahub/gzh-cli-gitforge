@@ -112,6 +112,7 @@ var commandEffects = map[string][]string{
 	"worktree":                     nil,
 	"workspace":                    nil,
 
+	"block":       {mutatesFilesystem, mutatesArbitrary},
 	"branch list": nil,
 	"branch name": nil,
 	"clean":       {mutatesWorktree},
@@ -125,7 +126,7 @@ var commandEffects = map[string][]string{
 	"observe":     nil,
 	"pull":        {mutatesWorktree, mutatesRefs, mutatesTrackingRefs},
 	"push":        {mutatesTrackingRefs, mutatesRemote, mutatesConfig},
-	"status":      {mutatesTrackingRefs},
+	"status":      {mutatesTrackingRefs, mutatesFilesystem},
 	"switch":      {mutatesWorktree, mutatesRefs, mutatesConfig},
 	"sync":        {mutatesFilesystem, mutatesWorktree, mutatesRefs, mutatesTrackingRefs, mutatesRemote, mutatesConfig, mutatesArbitrary},
 	"update":      {mutatesWorktree, mutatesRefs, mutatesTrackingRefs},

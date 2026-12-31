@@ -42,6 +42,7 @@ Summary: 1 clean, 1 warning, 1 dirty, 1 unreachable
 - 접속 실패, 시간 초과, 없는 원격은 `unreachable`이다.
 - 인증 거부는 `warning`이다.
 - 오프라인에서 로컬 상태만 보려면 `--skip-fetch`를 쓴다.
+- `status`를 여러 번 실행할 때 fetch를 한 번만 하려면 [블록](../commands/block.md) 안에서 실행한다.
 - 두 상태만으로는 종료 코드가 바뀌지 않는다. JSON에서는 `health_status`와 `network_status`를 읽는다.
 
 ## Working Tree 표시

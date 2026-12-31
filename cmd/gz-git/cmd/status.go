@@ -17,6 +17,7 @@ import (
 	"github.com/gizzahub/gzh-cli-gitforge/pkg/cliutil"
 	"github.com/gizzahub/gzh-cli-gitforge/pkg/repository"
 	"github.com/gizzahub/gzh-cli-gitforge/pkg/reposync"
+	"github.com/gizzahub/gzh-cli-gitforge/pkg/reposynccli"
 )
 
 var statusFlags BulkCommandFlags
@@ -39,6 +40,9 @@ var statusCmd = &cobra.Command{
 
   # Quick check (skip network fetch)
   gz-git status --skip-fetch
+
+  # Fetch once for several runs (see 'gz-git block --help')
+  gz-git block -- sh -c 'gz-git status; gz-git status --format json'
 
   # Continuously check at intervals (watch mode)
   gz-git status --scan-depth 2 --watch --interval 30s ~/projects`) + cliutil.ExitCodesBulkHelp(),
@@ -181,6 +185,10 @@ func runDiagnosticStatus(ctx context.Context, client repository.Client, director
 	opts := reposync.DefaultDiagnosticOptions()
 	opts.Parallel = statusFlags.Parallel
 	opts.SkipFetch = statusFlags.SkipFetch
+	// Watching is for noticing changes, which a reused fetch would hide.
+	if !statusFlags.Watch {
+		opts.FetchHistory = reposynccli.BlockFetchHistory()
+	}
 
 	return executor.CheckHealth(ctx, repoSpecs, opts)
 }
@@ -240,6 +248,8 @@ func displayDiagnosticResults(report *reposync.HealthReport) error {
 	}
 
 	fmt.Println()
+
+	defer reposynccli.WriteReusedFetchLine(os.Stdout, report)
 
 	if verbose {
 		// Verbose: full detailed output (old default behavior)
@@ -313,6 +323,8 @@ func displayDiagnosticResultsStructured(report *reposync.HealthReport, format st
 		Error            string `json:"error,omitempty"`
 		DurationMs       int64  `json:"duration_ms"`
 		FetchDurationMs  int64  `json:"fetch_duration_ms,omitempty"`
+		FetchReused      bool   `json:"fetch_reused,omitempty"`
+		FetchedAt        string `json:"fetched_at,omitempty"`
 	}
 
 	output := struct {
@@ -360,6 +372,10 @@ func displayDiagnosticResultsStructured(report *reposync.HealthReport, format st
 		if repo.Error != nil {
 			repoJSON.Error = repo.Error.Error()
 		}
+		if !repo.ReusedFetchAt.IsZero() {
+			repoJSON.FetchReused = true
+			repoJSON.FetchedAt = repo.ReusedFetchAt.Format(time.RFC3339)
+		}
 		output.Repositories = append(output.Repositories, repoJSON)
 	}
 
@@ -375,9 +391,14 @@ func displayDiagnosticResultsStructured(report *reposync.HealthReport, format st
 		for _, repo := range output.Repositories {
 			rows = append(rows, row{repo.Path, repo.HealthStatus, repo.Branch, repo.Recommendation, repo.Error})
 		}
-		return writeBulkOutput(format, map[string]any{
+		summary := map[string]any{
 			"total_repositories": output.TotalRepositories, "summary": output.Summary, "repositories": rows,
-		})
+		}
+		if count, oldest := report.ReusedFetches(); count > 0 {
+			summary["fetch_reused"] = count
+			summary["fetched_at"] = oldest.Format(time.RFC3339)
+		}
+		return writeBulkOutput(format, summary)
 	}
 	return writeBulkOutput(format, output)
 }
@@ -406,6 +427,7 @@ func displayDiagnosticResultsCompact(report *reposync.HealthReport) {
 	if !hasIssues {
 		fmt.Println("✓ All repositories are healthy")
 	}
+	reposynccli.WriteReusedFetchLine(os.Stdout, report)
 }
 
 func displayHealthRepositoryResult(health reposync.RepoHealth) {

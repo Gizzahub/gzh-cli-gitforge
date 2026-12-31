@@ -164,6 +164,16 @@ gz-git status --compact-table ~/projects
 gz-git status --watch --interval 30s -d 2 ~/projects
 ```
 
+### block
+
+Run a command as a block in which `status` fetches each repository once and
+reuses the result, for at most 5 minutes. See [block](block.md).
+
+```bash
+gz-git block -- zsh   # ends with exit
+gz-git block -- sh -c 'gz-git status ~/work; gz-git status ~/work --format json'
+```
+
 ### fetch
 
 Fetch updates without touching your working tree.

@@ -5,6 +5,7 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -167,7 +168,12 @@ func Execute(version string) {
 	applyUsageTemplateRecursive(rootCmd, buildUsageTemplate())
 
 	if err := executeCommand(rootCmd); err != nil {
-		fmt.Fprintln(os.Stderr, err)
+		// Without a wrapped error only the exit code is passed on: the program
+		// that block ran has already reported its own failure.
+		var exitErr *cliutil.ExitError
+		if !errors.As(err, &exitErr) || exitErr.Err != nil {
+			fmt.Fprintln(os.Stderr, err)
+		}
 		os.Exit(cliutil.ExitCodeForError(err))
 	}
 }

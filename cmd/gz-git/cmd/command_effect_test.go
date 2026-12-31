@@ -132,12 +132,12 @@ func TestGzGitConfigFileWritersDeclareConfig(t *testing.T) {
 	}
 }
 
-// These commands launch a program that gz-git does not fix: exec runs the
-// caller's argv, commit --edit runs $EDITOR,
+// These commands launch a program that gz-git does not fix: exec and block run
+// the caller's argv, commit --edit runs $EDITOR,
 // and clone and the sync commands run configured hooks.
 func TestProgramLaunchersDeclareArbitrary(t *testing.T) {
 	for _, key := range []string{
-		"exec", "commit", "clone", "sync", "workspace sync",
+		"exec", "block", "commit", "clone", "sync", "workspace sync",
 	} {
 		if !slices.Contains(commandEffects[key], mutatesArbitrary) {
 			t.Errorf("%q launches a caller- or repository-chosen program but does not declare %q: %v", key, mutatesArbitrary, commandEffects[key])

@@ -391,6 +391,7 @@ func (f CommandFactory) runStatus(cmd *cobra.Command, opts *StatusOptions) error
 - **Parallel execution**: Default 4 workers, configurable with `--parallel`
 - **Timeout handling**: Default 30s per fetch, configurable with `--timeout`
 - **Skip fetch**: Use `--skip-fetch` for fast checks (may show stale data)
+- **Reuse a fetch**: Run several checks inside `gz-git block -- <command>` to fetch once (at most 5 minutes)
 - **Network classification**: Errors are parsed from git stderr for specific guidance
 
 ______________________________________________________________________

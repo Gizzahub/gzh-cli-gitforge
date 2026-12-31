@@ -5,6 +5,7 @@ package reposynccli
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/gizzahub/gzh-cli-gitforge/pkg/cliutil"
+	"github.com/gizzahub/gzh-cli-gitforge/pkg/fetchblock"
 	"github.com/gizzahub/gzh-cli-gitforge/pkg/reposync"
 	"github.com/gizzahub/gzh-cli-gitforge/pkg/tui"
 )
@@ -156,6 +158,8 @@ func RunStatus(cmd *cobra.Command, opts *StatusOptions, loader SpecLoader) error
 		IncludeRecommendations: true,
 	}
 
+	diagOpts.FetchHistory = BlockFetchHistory()
+
 	// Add progress indicator for non-JSON formats
 	if !cliutil.IsMachineFormat(opts.Format) && opts.Format != "compact" {
 		progress := NewStatusProgressIndicator(cmd.OutOrStdout(), len(repos), false)
@@ -254,6 +258,25 @@ func printHealthReport(cmd *cobra.Command, report *reposync.HealthReport, verbos
 	)
 
 	fmt.Fprintf(out, "Total time: %v\n", report.TotalDuration.Round(time.Millisecond))
+	WriteReusedFetchLine(out, report)
+}
+
+// BlockFetchHistory returns the fetches of the current block, or nil outside a
+// block.
+func BlockFetchHistory() reposync.FetchHistory {
+	if block := fetchblock.Current(); block != nil {
+		return block
+	}
+	return nil // not a nil *Block, which would make the interface non-nil
+}
+
+// WriteReusedFetchLine tells the reader that remotes were not contacted for
+// some results. It writes nothing when every result is fresh.
+func WriteReusedFetchLine(w io.Writer, report *reposync.HealthReport) {
+	if count, oldest := report.ReusedFetches(); count > 0 {
+		fmt.Fprintf(w, "Fetch reused in this block: %d of %d repos, since %s\n",
+			count, len(report.Results), oldest.Local().Format(time.TimeOnly))
+	}
 }
 
 func printVerboseHealth(out interface{ Write([]byte) (int, error) }, health reposync.RepoHealth) {
@@ -276,6 +299,9 @@ func printVerboseHealth(out interface{ Write([]byte) (int, error) }, health repo
 		fmt.Fprintf(out, "     Fetch: %v (%s)\n",
 			health.FetchDuration.Round(time.Millisecond),
 			health.NetworkStatus)
+	}
+	if !health.ReusedFetchAt.IsZero() {
+		fmt.Fprintf(out, "     Fetch: reused from %s\n", health.ReusedFetchAt.Local().Format(time.TimeOnly))
 	}
 }
 
@@ -314,6 +340,8 @@ func printHealthReportJSON(cmd *cobra.Command, report *reposync.HealthReport, fo
 		Error           string  `json:"error,omitempty"`
 		DurationMs      float64 `json:"duration_ms"`
 		FetchDurationMs float64 `json:"fetch_duration_ms"`
+		FetchReused     bool    `json:"fetch_reused,omitempty"`
+		FetchedAt       string  `json:"fetched_at,omitempty"`
 	}
 
 	type JSONHealthReport struct {
@@ -348,6 +376,10 @@ func printHealthReportJSON(cmd *cobra.Command, report *reposync.HealthReport, fo
 			Error:           errStr,
 			DurationMs:      float64(health.Duration.Microseconds()) / 1000.0,
 			FetchDurationMs: float64(health.FetchDuration.Microseconds()) / 1000.0,
+		}
+		if !health.ReusedFetchAt.IsZero() {
+			jsonResults[i].FetchReused = true
+			jsonResults[i].FetchedAt = health.ReusedFetchAt.Format(time.RFC3339)
 		}
 	}
 
@@ -408,6 +440,7 @@ func printHealthReportCompact(cmd *cobra.Command, report *reposync.HealthReport)
 		report.Summary.Error,
 		report.Summary.Unreachable,
 	)
+	WriteReusedFetchLine(out, report)
 }
 
 // runTUI launches the interactive TUI for repository status.

@@ -27,7 +27,9 @@ func (e DiagnosticExecutor) CheckHealth(ctx context.Context, repos []RepoSpec, o
 	startTime := time.Now()
 
 	if opts.FetchTimeout == 0 {
+		history := opts.FetchHistory
 		opts = DefaultDiagnosticOptions()
+		opts.FetchHistory = history
 	}
 
 	client := e.Client
@@ -129,34 +131,9 @@ func (e DiagnosticExecutor) checkOne(ctx context.Context, client repo.Client, lo
 	health.CurrentBranch = info.Branch
 	health.UpstreamBranch = info.Upstream
 
-	// Fetch remotes (unless skipped)
-	if !opts.SkipFetch {
-		fetchStart := time.Now()
-		networkStatus, fetchErr := e.fetchWithTimeout(ctx, r, opts.FetchTimeout)
-		health.FetchDuration = time.Since(fetchStart)
-		if networkStatus == NetworkUnreachable && opts.CheckWorkTree {
-			// Fetch reads the index, so it also fails in a repository that is
-			// broken locally. That says nothing about the remote; the working
-			// tree check below reports the actual cause.
-			if _, err := client.GetStatus(ctx, r); err != nil {
-				networkStatus = ""
-			}
-		}
-		health.NetworkStatus = networkStatus
-
-		if fetchErr != nil {
-			logger.Warn("remote fetch failed", "repo", descriptor.TargetPath, "error", fetchErr)
-			if networkStatus == NetworkTimeout || networkStatus == NetworkUnreachable {
-				health.HealthStatus = HealthUnreachable
-				health.Error = fetchErr
-				health.Recommendation = "Check network connection and remote URL"
-				health.Duration = time.Since(startTime)
-				return health
-			}
-			// Continue even if fetch fails (use stale data)
-		}
-	} else {
-		health.NetworkStatus = NetworkOK // Assume OK if not checked
+	if !e.fetchRemotes(ctx, client, logger, r, opts, &health) {
+		health.Duration = time.Since(startTime)
+		return health
 	}
 
 	// Re-check info after fetch
@@ -217,6 +194,56 @@ func (e DiagnosticExecutor) checkOne(ctx context.Context, client repo.Client, lo
 
 	health.Duration = time.Since(startTime)
 	return health
+}
+
+// fetchRemotes brings the tracking refs up to date and stores the outcome in
+// health. SkipFetch and a fetch that may be reused both make it leave the
+// remotes alone. It returns false if the remote could not be reached, which
+// settles the health of the repository.
+func (e DiagnosticExecutor) fetchRemotes(ctx context.Context, client repo.Client, logger repo.Logger, r *repo.Repository, opts DiagnosticOptions, health *RepoHealth) bool {
+	if opts.SkipFetch {
+		health.NetworkStatus = NetworkOK // Assume OK if not checked
+		return true
+	}
+	if opts.FetchHistory != nil {
+		if at, ok := opts.FetchHistory.FetchedAt(r.Path); ok {
+			health.ReusedFetchAt = at
+			health.NetworkStatus = NetworkOK // Only successful fetches are recorded
+			return true
+		}
+	}
+
+	fetchStart := time.Now()
+	networkStatus, fetchErr := e.fetchWithTimeout(ctx, r, opts.FetchTimeout)
+	health.FetchDuration = time.Since(fetchStart)
+	if networkStatus == NetworkUnreachable && opts.CheckWorkTree {
+		// Fetch reads the index, so it also fails in a repository that is
+		// broken locally. That says nothing about the remote; the working
+		// tree check in checkOne reports the actual cause.
+		if _, err := client.GetStatus(ctx, r); err != nil {
+			networkStatus = ""
+		}
+	}
+	health.NetworkStatus = networkStatus
+
+	if fetchErr != nil {
+		logger.Warn("remote fetch failed", "repo", health.Repo.TargetPath, "error", fetchErr)
+		if networkStatus == NetworkTimeout || networkStatus == NetworkUnreachable {
+			health.HealthStatus = HealthUnreachable
+			health.Error = fetchErr
+			health.Recommendation = "Check network connection and remote URL"
+			return false
+		}
+		return true // Continue with stale data
+	}
+
+	if opts.FetchHistory != nil {
+		// The start time, because the remote may change during the fetch.
+		if err := opts.FetchHistory.RecordFetch(r.Path, fetchStart); err != nil {
+			logger.Warn("failed to record fetch for reuse", "repo", health.Repo.TargetPath, "error", err)
+		}
+	}
+	return true
 }
 
 func (e DiagnosticExecutor) fetchWithTimeout(ctx context.Context, r *repo.Repository, timeout time.Duration) (NetworkStatus, error) {

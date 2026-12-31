@@ -51,6 +51,7 @@ See [verification stages](docs/dev-verification.md).
 | **`sync` / `s`**        | **Smart sync: auto-init + sync (most used)**                                                                                                                                    |
 | `clone`                 | Parallel clone (--url, --file, -c config)                                                                                                                                       |
 | `status`                | Health check (fetch + divergence + recommend)                                                                                                                                   |
+| `block`                 | Run a command as a block: `status` inside it fetches once (max 5 min)                                                                                                           |
 | `fetch` / `pull`        | Fetch/pull all repos                                                                                                                                                            |
 | `push`                  | Push all repos (refspec: `develop:master`)                                                                                                                                      |
 | `commit`                | Commit all dirty repos (use `--messages-json` for inline message maps)                                                                                                          |

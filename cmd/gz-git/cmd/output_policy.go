@@ -15,7 +15,7 @@ import (
 func init() {
 	cliutil.BindProtocol(forgeBootstrapApplyCmd, new(bool), true)
 	for _, command := range []*cobra.Command{
-		rootCmd, branchCmd, branchListCmd, branchNameCmd,
+		rootCmd, blockCmd, branchCmd, branchListCmd, branchNameCmd,
 		cleanupCmd, cleanupWizardCmd, configCmd, configHierarchyCmd,
 		configInitCmd, configShowCmd, configProfileCmd, configProfileListCmd,
 		configProfileShowCmd, configProfileCreateCmd, configProfileUseCmd,
