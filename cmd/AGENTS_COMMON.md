@@ -204,14 +204,9 @@ ______________________________________________________________________
 
 ### Before Commit
 
-```bash
-VERIFY_BASE=origin/develop make verify-commit
-```
-
-Follow the root verification profile contract. A widened result requires the full
-integration gate; it is not a narrow PASS. `gz-git integrate` runs no repository
-code, so run `make check`
-(`verify-full`) yourself before integration.
+Run `dva ci commit` on the staged changes. See the
+[verification stages](../docs/dev-verification.md) for develop delivery,
+post-landing security checks and promotion requirements.
 
 ______________________________________________________________________
 

@@ -164,6 +164,7 @@ func run(ctx context.Context, exec *gitcmd.Executor, opts RunOptions) (*RunRepor
 	// Nothing holds the target: a concurrent integration of it is detected
 	// by revalidation and the exact lease push, and refused, never awaited.
 	opts.requireConfirmedTarget = true
+	opts.pinnedRun = !opts.Release && !opts.Hotfix && opts.ExpectSource != "" && opts.ExpectTarget != ""
 	checkStarted := time.Now()
 	check, err := Check(ctx, exec, opts.CheckOptions)
 	checkElapsed := time.Since(checkStarted)

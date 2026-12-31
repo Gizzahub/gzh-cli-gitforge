@@ -99,24 +99,11 @@ git checkout -b fix/your-bug-fix
 
 ### 3. Run Quality Checks
 
-Before committing, run the impact-aware profile against the declared upstream:
-
-```bash
-# Changed Go packages plus their reverse test dependencies, formatting, lint,
-# and security checks. Shared, deleted, moved, unknown, or non-Go inputs widen
-# safely to the full profile. There is no zero-test success path.
-VERIFY_BASE=origin/develop make verify-commit
-
-# Native integration runs the full gate exactly once. It includes the full
-# build, integration/E2E, and critical coverage checks.
-make check
-
-# Or run individually:
-make fmt        # Format code
-make lint       # Run linters
-make test       # Run all tests
-make test-coverage  # Check coverage
-```
+Use `dva ci dev` during editing and `dva ci commit` after staging.
+The native equivalents are `make verify-static` and `make verify-commit`.
+Push reuses the dev profile. After develop advances, check the queued
+integration result for that exact commit and base. Wait for the full gate
+before promotion. To run that gate manually, use `make check`.
 
 The required DVA standard entrypoints are `dev`, `commit`, `integrate`, and
 `full`; each records its effective checks and result in the existing local run
@@ -129,12 +116,8 @@ affected tests and release checks.
 Centralized metric collection, a shared event schema, and aggregation are
 intentionally deferred until enough profile data exists to design them.
 `verify-release` first requires a passing CI push run on the `origin/master`
-commit the release builds on, read with `gh`; fetch before running it. If
-the development or commit selector widens, it exits nonzero and names
-`make verify-full`. Widening is not a PASS: the full profile remains required.
-`gz-git integrate` runs no repository code: its git checks alone decide
-readiness. Run the full
-profile (`make check`) yourself before integrating.
+commit the release builds on, read with `gh`; fetch before running it. The optional affected-test selector can request full verification.
+Its result never replaces the post-landing gate.
 
 The canonical unit suite uses a provisional 30-minute per-package Go timeout.
 This replaces the former 20-minute cap after TASK-324 recorded a 1,200.391s

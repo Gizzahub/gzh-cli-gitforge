@@ -59,6 +59,7 @@ type CheckOptions struct {
 	ExpectTarget string
 	// requireConfirmedTarget is Run-only; standalone Check keeps heuristic WARNs.
 	requireConfirmedTarget bool
+	pinnedRun              bool
 	// gateOnDefaultBranchDeclaration is set by Check for an integration that
 	// takes its integration branch from the repository declaration: the value
 	// committed on the default branch then gates it (gate_declaration.go).
@@ -175,12 +176,12 @@ func Check(ctx context.Context, exec *gitcmd.Executor, opts CheckOptions) (repor
 
 	report.GateMode = gateModeNone
 	add(CheckItem{Name: "readiness contract", Status: checkPass, Detail: "none declared; gz-git runs no repository code, git checks decide readiness"})
-	// gz-git runs no repository code: the git checks above and the
-	// revalidation below decide READY. Nothing holds the target while the
-	// checks run, so fetch and compare again before reporting READY; a
-	// target that moved is reported, never waited for. Run repeats this
-	// check before its lease push.
-	if _, _, _, err := revalidateCheckedRefsForExpectedTarget(ctx, g, report, opts.NoFetch, opts.ExpectTarget); err != nil {
+	// Standalone Check refreshes before reporting readiness. A pinned
+	// integration Run has already fetched the exact pair and refreshes
+	// again in revalidateRunPair immediately before the leased write.
+	// Check the local pair here without an intervening third fetch.
+	localOnly := opts.NoFetch || opts.pinnedRun && report.Failures == 0
+	if _, _, _, err := revalidateCheckedRefsForExpectedTarget(ctx, g, report, localOnly, opts.ExpectTarget); err != nil {
 		if opts.ExpectTarget != "" && errors.Is(err, ErrTargetMismatch) {
 			return report, err
 		}
@@ -282,26 +283,20 @@ func checkOtherBranches(ctx context.Context, g gitRepo, plan TargetPlan) []Check
 	if plan.Remote == "" {
 		return []CheckItem{{Name: "cross-merge", Status: checkPass, Detail: "no remote branches to compare"}}
 	}
-	refs, err := g.shortRefs(ctx, "refs/remotes/"+plan.Remote)
+	// Query the graph once for the divergent tips. The object IDs and
+	// names come from the same listing, without resolving short names again.
+	raw, err := g.output(ctx, "for-each-ref", "--format=%(refname:short)%09%(objectname)", "--no-merged="+plan.BranchSHA, "--no-contains="+plan.BranchSHA, "refs/remotes/"+plan.Remote)
 	if err != nil {
 		return []CheckItem{{Name: "cross-merge", Status: checkWarn, Detail: err.Error()}}
 	}
 	var items []CheckItem
 	others := 0
-	for _, other := range refs {
+	for _, line := range splitNonEmpty(raw) {
+		other, sha, ok := strings.Cut(line, "\t")
+		if !ok || sha == "" {
+			return []CheckItem{{Name: "cross-merge", Status: checkWarn, Detail: "invalid ref listing"}}
+		}
 		if other == plan.Target || other == plan.DefaultRef || other == plan.Remote || other == plan.Remote+"/HEAD" {
-			continue
-		}
-		sha, ok, err := g.revParse(ctx, other)
-		if err != nil || !ok || sha == plan.BranchSHA {
-			continue
-		}
-		anc, ancErr := g.isAncestor(ctx, sha, plan.BranchSHA)
-		if ancErr != nil || anc {
-			continue
-		}
-		anc, ancErr = g.isAncestor(ctx, plan.BranchSHA, sha)
-		if ancErr != nil || anc {
 			continue
 		}
 		others++
