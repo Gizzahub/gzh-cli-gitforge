@@ -35,7 +35,8 @@ func TestBlockRequiresCommandAfterDash(t *testing.T) {
 
 func TestBlockEndsWithItsCommand(t *testing.T) {
 	isolateConfigHome(t)
-	t.Cleanup(func() { rootCmd.SetArgs(nil) })
+	root := fullCommandTree()
+	t.Cleanup(func() { root.SetArgs(nil) })
 	paths, err := config.NewPaths()
 	if err != nil {
 		t.Fatal(err)
@@ -56,8 +57,8 @@ func TestBlockEndsWithItsCommand(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			rootCmd.SetArgs(append([]string{"block", "--"}, tt.args...))
-			err := executeCommand(rootCmd)
+			root.SetArgs(append([]string{"block", "--"}, tt.args...))
+			err := executeCommand(root)
 			if got := cliutil.ExitCodeForError(err); got != tt.want {
 				t.Errorf("exit code = %d (%v), want %d", got, err, tt.want)
 			}
