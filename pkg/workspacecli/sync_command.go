@@ -107,9 +107,6 @@ Config File Structure (Reference):
       path: ./repos/my-project  # Optional: defaults to name if omitted`),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			verbose = cliutil.Verbose(cmd) || cmd.Flags().Changed("verbose-preview")
-			if cliutil.IsDocument(format) && interactive {
-				return fmt.Errorf("--interactive requires text output")
-			}
 			ctx := cmd.Context()
 
 			// Auto-detect config file if not specified
@@ -508,10 +505,25 @@ Config File Structure (Reference):
 	}
 	cmd.Flags().IntVar(&recursiveDepth, "recursive-depth", 3, "Maximum recursion depth for --recurse-workspaces")
 	cliutil.BindOutput(cmd, &format, false, false)
+	args := cmd.Args
+	cmd.Args = func(c *cobra.Command, values []string) error {
+		if err := args(c, values); err != nil {
+			return err
+		}
+		return validateSyncOutput(format, interactive, pushAfterSync, recursive)
+	}
 	cmd.Flags().Bool("verbose-preview", false, "Show detailed preview")
 	cmd.Flags().BoolVar(&pushAfterSync, "push", false, "Push after successful sync (only repos with local commits ahead)")
 
 	return cmd
+}
+
+// Reject unsupported effects before sync or quick sync's auto-init changes a workspace.
+func validateSyncOutput(format string, interactive, push, recursive bool) error {
+	if cliutil.IsDocument(format) && (interactive || push || recursive) {
+		return fmt.Errorf("--interactive, --push and --recurse-workspaces require text output")
+	}
+	return nil
 }
 
 func recordReadOnlyWorkspaceAccess(ctx context.Context, result reposync.ExecutionResult, configDir string) error {

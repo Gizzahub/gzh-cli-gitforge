@@ -4,9 +4,7 @@
 package cmd
 
 import (
-	"encoding/json"
 	"errors"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -93,7 +91,7 @@ func TestCleanWatchConfirmsEveryDeletion(t *testing.T) {
 		}
 	}()
 
-	out, err := runMachineCommand(t, "clean --force --watch --interval 20ms DIR", parent, "json", false)
+	out, err := runMachineCommand(t, "clean --force --watch --interval 20ms DIR", parent, "text", false)
 	if err != nil {
 		t.Errorf("watch failed: %v", err)
 	}
@@ -104,23 +102,8 @@ func TestCleanWatchConfirmsEveryDeletion(t *testing.T) {
 		t.Errorf("a file nobody confirmed is gone: %v", statErr)
 	}
 
-	decoder := json.NewDecoder(strings.NewReader(out))
-	total := map[string]int{}
-	for {
-		var document struct {
-			Summary map[string]int `json:"summary"`
-		}
-		if err := decoder.Decode(&document); errors.Is(err, io.EOF) {
-			break
-		} else if err != nil {
-			t.Fatalf("stdout is not one document per cycle: %v\n%s", err, out)
-		}
-		for status, count := range document.Summary {
-			total[status] += count
-		}
-	}
-	if total["cleaned"] != 1 || total["would-clean"] == 0 {
-		t.Errorf("summary over all cycles = %v, want one cleaned and the declined cycles as would-clean", total)
+	if strings.Count(out, "removed 1 file(s)") != 1 || !strings.Contains(out, "Aborted. No files were deleted.") {
+		t.Errorf("expected one confirmed deletion and a declined cycle: %s", out)
 	}
 }
 
@@ -140,7 +123,7 @@ func TestCleanWatchRefusesWithoutTerminal(t *testing.T) {
 		stubConfirmation(t, "y\n", func() bool { return false })
 		timeout := time.AfterFunc(20*time.Second, func() { interruptSelf(t) })
 
-		_, err := runMachineCommand(t, "clean --force --watch DIR", parent, "json", false)
+		_, err := runMachineCommand(t, "clean --force --watch DIR", parent, "text", false)
 		timeout.Stop()
 		if !errors.Is(err, errUnconfirmedDeletion) {
 			t.Errorf("untracked=%t: error = %v, want %v", untracked, err, errUnconfirmedDeletion)
@@ -194,7 +177,7 @@ func TestCleanWatchStopsAtPrompt(t *testing.T) {
 	})
 	defer timeout.Stop()
 
-	if _, err := runMachineCommand(t, "clean --force --watch --interval 1h DIR", parent, "json", false); err != nil {
+	if _, err := runMachineCommand(t, "clean --force --watch --interval 1h DIR", parent, "text", false); err != nil {
 		t.Errorf("interrupted watch failed: %v", err)
 	}
 	if stuck.Load() {
@@ -226,7 +209,7 @@ func TestCleanKeepsFilesThatWereNotConfirmed(t *testing.T) {
 		}
 		return true
 	})
-	out, err := runMachineCommand(t, "clean --force DIR", parent, "json", false)
+	out, err := runMachineCommand(t, "clean --force DIR", parent, "text", false)
 	var exit *cliutil.ExitError
 	if !errors.As(err, &exit) || !strings.Contains(out, "confirmed") {
 		t.Errorf("error = %v, want a partial failure with the reason:\n%s", err, out)
@@ -285,9 +268,9 @@ func TestCleanKeepsDirectoryThatChanged(t *testing.T) {
 				}
 				return true
 			})
-			out, err := runMachineCommand(t, "clean --force "+tc.flags+" DIR", parent, "json", false)
+			out, err := runMachineCommand(t, "clean --force "+tc.flags+" DIR", parent, "text", false)
 			if tc.wantClean {
-				if err != nil || !strings.Contains(out, `"cleaned"`) {
+				if err != nil || !strings.Contains(out, "removed ") {
 					t.Errorf("unchanged directory was not cleaned: %v\n%s", err, out)
 				}
 				return

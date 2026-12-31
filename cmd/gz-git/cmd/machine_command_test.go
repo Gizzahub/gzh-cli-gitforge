@@ -25,7 +25,7 @@ const bulkFormatUsage = "Use a short human-readable table"
 // for the scanned directory. TestMachineCommandTableIsComplete fails when a
 // command registers the bulk --format and is missing here.
 var machineCommands = []string{
-	"clean --force DIR",
+	"clean --force --yes DIR",
 	"cleanup branch --merged DIR",
 	"clone --dry-run --url https://example.invalid/group/repo.git DIR",
 	"commit DIR",
@@ -242,60 +242,33 @@ func TestCleanMachineFormatStillNeedsConfirmation(t *testing.T) {
 	}
 }
 
-// Answering no at the prompt deletes nothing and still yields the document, so
-// a script cannot mistake a declined run for an empty success.
-func TestDeclinedConfirmationWritesPreviewDocument(t *testing.T) {
-	prevInteractive, prevStdin := stdinIsInteractive, os.Stdin
-	stdinIsInteractive = func() bool { return true }
-	t.Cleanup(func() { stdinIsInteractive, os.Stdin = prevInteractive, prevStdin })
-
-	for line, wantStatus := range map[string]string{
-		"clean --force DIR":                   "would-clean",
-		"cleanup branch --merged --force DIR": "would-cleanup",
-	} {
+// Even a terminal must never trigger an invisible confirmation in machine mode.
+func TestMachineDeletionRequiresExplicitYes(t *testing.T) {
+	for _, line := range []string{"clean --force DIR", "clean --force --watch DIR", "cleanup branch --merged --force DIR"} {
 		t.Run(line, func(t *testing.T) {
 			resetMachineCommandState(t)
 			parent := setupBulkParent(t)
 			repo := filepath.Join(parent, "r1")
-			untracked := filepath.Join(repo, "untracked.txt")
-			if err := os.WriteFile(untracked, []byte("keep"), 0o600); err != nil {
+			file := filepath.Join(repo, "untracked.txt")
+			if err := os.WriteFile(file, []byte("keep"), 0o600); err != nil {
 				t.Fatal(err)
 			}
 			runGit(t, repo, "branch", "already-merged")
 			t.Chdir(parent)
-
-			answer := filepath.Join(t.TempDir(), "answer")
-			if err := os.WriteFile(answer, []byte("n\n"), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			stdin, err := os.Open(answer)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer func() {
-				if err := stdin.Close(); err != nil {
-					t.Errorf("close stdin: %v", err)
+			stubConfirmation(t, "y\n", func() bool { t.Fatal("unexpected prompt"); return true })
+			for _, format := range []string{"json", "llm", "yaml"} {
+				if strings.Contains(line, "--watch") && format == "yaml" {
+					continue
 				}
-			}()
-			os.Stdin = stdin
-
-			out, err := runMachineCommand(t, line, parent, "json", false)
-			if err != nil {
-				t.Errorf("declined run failed: %v", err)
+				out, err := runMachineCommand(t, line, parent, format, false)
+				if !errors.Is(err, errUnconfirmedDeletion) || out != "" {
+					t.Errorf("%s: stdout=%q err=%v", format, out, err)
+				}
+				if _, err := os.Stat(file); err != nil {
+					t.Fatal(err)
+				}
+				runGit(t, repo, "rev-parse", "--verify", "refs/heads/already-merged")
 			}
-			var document struct {
-				Summary map[string]int `json:"summary"`
-			}
-			if jsonErr := json.Unmarshal([]byte(out), &document); jsonErr != nil {
-				t.Fatalf("stdout is not one document: %v\n%s", jsonErr, out)
-			}
-			if document.Summary[wantStatus] != 1 {
-				t.Errorf("summary = %v, want one %s", document.Summary, wantStatus)
-			}
-			if _, statErr := os.Stat(untracked); statErr != nil {
-				t.Errorf("untracked file is gone: %v", statErr)
-			}
-			runGit(t, repo, "rev-parse", "--verify", "refs/heads/already-merged")
 		})
 	}
 }

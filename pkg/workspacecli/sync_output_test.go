@@ -4,8 +4,11 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/spf13/cobra"
 
 	"github.com/gizzahub/gzh-cli-gitforge/pkg/reposync"
 )
@@ -112,5 +115,28 @@ func TestDisplaySyncResultsLLM(t *testing.T) {
 	}
 	if !strings.Contains(strings.ToLower(output), "total") {
 		t.Fatalf("expected LLM output to include summary fields, got: %q", output)
+	}
+}
+
+func TestSyncRejectsUnsupportedMachineEffectsBeforeExecution(t *testing.T) {
+	factory := CommandFactory{}
+	for _, makeCmd := range []func() *cobra.Command{factory.newSyncCmd, factory.NewQuickSyncCmd} {
+		for _, flag := range []string{"--push", "--recurse-workspaces", "--recursive"} {
+			cmd := makeCmd()
+			cmd.SilenceUsage, cmd.SilenceErrors = true, true
+			ran := false
+			cmd.RunE = func(*cobra.Command, []string) error { ran = true; return nil }
+			cmd.SetArgs([]string{"--llm", flag})
+			if err := cmd.Execute(); ran || err == nil || !strings.Contains(err.Error(), "require text output") {
+				t.Errorf("%s %s: ran=%t err=%v", cmd.Name(), flag, ran, err)
+			}
+		}
+	}
+	cmd := factory.NewQuickSyncCmd()
+	if err := cmd.ParseFlags([]string{"--recurse-workspaces"}); err != nil {
+		t.Fatal(err)
+	}
+	if args := quickSyncArgs(cmd, "example.yaml"); !slices.Contains(args, "--recurse-workspaces") {
+		t.Fatalf("recursion lost: %v", args)
 	}
 }

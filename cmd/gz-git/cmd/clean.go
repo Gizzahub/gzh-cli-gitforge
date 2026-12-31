@@ -70,7 +70,7 @@ func init() {
 
 	// Clean-specific flags
 	cleanCmd.Flags().BoolVar(&cleanForce, "force", false, "actually delete files (without this flag, operates in dry-run mode)")
-	cleanCmd.Flags().BoolVarP(&cleanYes, "yes", "y", false, "skip the confirmation prompt (required to delete in a non-interactive environment)")
+	cleanCmd.Flags().BoolVarP(&cleanYes, "yes", "y", false, "skip the confirmation prompt (required for machine output or non-interactive deletion)")
 	cleanCmd.Flags().BoolVar(&cleanDirs, "dirs", false, "also remove untracked directories")
 	cleanCmd.Flags().BoolVarP(&cleanIgnored, "ignored", "x", false, "also remove ignored files")
 	cleanCmd.Flags().BoolVarP(&cleanOnlyIgnored, "only-ignored", "X", false, "remove only ignored files (not untracked)")
@@ -120,6 +120,9 @@ func runClean(cmd *cobra.Command, args []string) error {
 
 	// DryRun is default, --force disables it
 	dryRun := !cleanForce
+	if !dryRun && !cleanYes && cliutil.IsMachineFormat(cleanFlags.Format) {
+		return errUnconfirmedDeletion
+	}
 
 	// Create client
 	client := repository.NewClient()

@@ -109,11 +109,35 @@ func addBulkFlagsWithOpts(cmd *cobra.Command, flags *BulkCommandFlags, opts Bulk
 		cmd.Flags().BoolVarP(&flags.DryRun, "dry-run", "n", false, "show what would be done without doing it")
 	}
 	if !opts.SkipWatch {
+		if !opts.SkipFormat {
+			bindBulkWatchOutput(cmd, flags)
+		}
 		cmd.Flags().BoolVar(&flags.Watch, "watch", false, "continuously run at intervals")
 		cmd.Flags().DurationVar(&flags.Interval, "interval", 5*time.Minute, "interval when watching")
 	}
 	if !opts.SkipFetch {
 		cmd.Flags().BoolVar(&flags.SkipFetch, "skip-fetch", false, "skip fetching from remote (use local state only)")
+	}
+}
+
+// A watch is a stream, so each cycle must fit on one line in machine mode.
+func bindBulkWatchOutput(cmd *cobra.Command, flags *BulkCommandFlags) {
+	args := cmd.Args
+	cmd.Args = func(c *cobra.Command, values []string) error {
+		if err := args(c, values); err != nil || !flags.Watch {
+			return err
+		}
+		if flags.Format == "yaml" || c.Flags().Changed("pretty") {
+			return fmt.Errorf("--watch requires text or one JSON object per event")
+		}
+		if cliutil.IsDocument(flags.Format) {
+			if cliutil.IsSummary(flags.Format) {
+				flags.Format = "json-summary-compact"
+			} else {
+				flags.Format = "json-compact"
+			}
+		}
+		return nil
 	}
 }
 

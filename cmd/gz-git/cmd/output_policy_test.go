@@ -4,6 +4,8 @@
 package cmd
 
 import (
+	"bytes"
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -56,6 +58,34 @@ func TestOutputConflictsBeforeOperation(t *testing.T) {
 		root.SetArgs(append([]string{"sync"}, args...))
 		if err := root.Execute(); err == nil || ran {
 			t.Errorf("sync %v reached handler: %v", args, err)
+		}
+	}
+}
+
+func TestBulkWatchOutput(t *testing.T) {
+	for _, tc := range []struct {
+		args   []string
+		reject bool
+	}{
+		{[]string{"--json"}, false},
+		{[]string{"--llm"}, false},
+		{[]string{"--output", "yaml"}, true},
+		{[]string{"--json", "--pretty"}, true},
+	} {
+		flags := BulkCommandFlags{}
+		var buf bytes.Buffer
+		command := &cobra.Command{Use: "probe", SilenceUsage: true, SilenceErrors: true, RunE: func(*cobra.Command, []string) error {
+			return writeBulkOutputTo(&buf, flags.Format, map[string]int{"count": 2})
+		}}
+		addBulkFlags(command, &flags)
+		command.SetArgs(append([]string{"--watch"}, tc.args...))
+		err := command.Execute()
+		if tc.reject {
+			if err == nil || buf.Len() != 0 {
+				t.Errorf("%v: expected refusal before output, got %v %q", tc.args, err, buf.String())
+			}
+		} else if err != nil || !json.Valid(buf.Bytes()) || strings.Count(buf.String(), "\n") != 1 {
+			t.Errorf("%v: expected one JSON line, got %v %q", tc.args, err, buf.String())
 		}
 	}
 }

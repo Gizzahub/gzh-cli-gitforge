@@ -134,6 +134,9 @@ func runCleanupBranch(cmd *cobra.Command, args []string) error {
 
 	// If directory argument provided, run in bulk mode
 	if len(args) > 0 {
+		if !cleanupBranchDryRun && !cleanupBranchYes && cliutil.IsMachineFormat(cleanupBranchBulkFlags.Format) {
+			return errUnconfirmedDeletion
+		}
 		if err := resolveBulkDepth(cmd, args[0], &cleanupBranchBulkFlags.Depth); err != nil {
 			return err
 		}

@@ -260,7 +260,7 @@ Auto-Init Behavior:
 		if err := args(c, values); err != nil {
 			return err
 		}
-		return validateQuickSyncOutput(format, interactive, check)
+		return validateQuickSyncOutput(format, interactive, pushAfterSync, recursive, check)
 	}
 
 	// ── Auto-init flags ───────────────────────────────────────────────────────
@@ -288,7 +288,7 @@ func quickSyncArgs(cmd *cobra.Command, config string) []string {
 	flags := cmd.Flags()
 	for _, name := range []string{
 		"strategy", "parallel", "max-retries", "resume", "dry-run", "yes",
-		"interactive", "state-file", "full-config", "recursive", "recursive-depth",
+		"interactive", "state-file", "full-config", "recurse-workspaces", "recursive", "recursive-depth",
 		"output", "format", "json", "llm", "summary", "full", "compact", "pretty", "push",
 	} {
 		if !flags.Changed(name) {
@@ -309,9 +309,9 @@ func quickSyncArgs(cmd *cobra.Command, config string) []string {
 	return args
 }
 
-func validateQuickSyncOutput(format string, interactive, check bool) error {
-	if cliutil.IsDocument(format) && (interactive || check) {
-		return fmt.Errorf("--interactive and --check require text output")
+func validateQuickSyncOutput(format string, interactive, push, recursive, check bool) error {
+	if cliutil.IsDocument(format) && check {
+		return fmt.Errorf("--check requires text output")
 	}
-	return nil
+	return validateSyncOutput(format, interactive, push, recursive)
 }
