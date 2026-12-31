@@ -27,9 +27,11 @@ Outside a block, `status` always fetches.
 | `status`, `forge status`, `workspace status`   | Reuses an earlier fetch       |
 | `status --watch`                               | Fetches every time            |
 | `forge status --tui`, `workspace status --tui` | Fetches every time            |
-| `status --skip-fetch`                          | Does not fetch, as always     |
+| Any of the above with `--skip-fetch`           | Does not fetch, as always     |
 | `fetch`, `pull`, `push`, `update`              | Contact the remote every time |
 
+- `--skip-fetch` also wins over `--watch` and `--tui`: with it, they do not
+  fetch either.
 - Only a successful fetch by one of the three status commands is reused. A
   timeout, an unreachable remote or a refused login is tried again.
 - Only the fetch is reused. The branch, the working tree and ahead/behind are
@@ -37,8 +39,14 @@ Outside a block, `status` always fetches.
 - Another person's push, or a remote you add, may stay invisible until the block
   ends or 5 minutes have passed. Run `gz-git fetch` to see it earlier.
 
-The output says when a fetch was reused: a closing line in text output,
-`fetch_reused` and `fetched_at` in JSON. `fetched_at` is when that fetch began.
+Text output says in a closing line when a fetch was reused. JSON and YAML use
+two fields, which are left out when nothing was reused:
+
+- In a repository's entry, `fetch_reused` is `true` and `fetched_at` is when
+  that fetch began.
+- At the top level of a `status` summary (`--json --summary`, `--llm`), which
+  has no such fields per repository, `fetch_reused` is the number of
+  repositories and `fetched_at` is when the oldest of those fetches began.
 
 ## Exit code
 
