@@ -227,7 +227,8 @@ gz-git forge status --verbose
 ```
 
 - `--path`는 그 디렉토리와 하위 디렉토리에서 저장소를 찾습니다. `--scan-depth`의 기본값은 `1`(바로 아래까지)이고 `1`보다 작으면 오류입니다.
-- `--config`와 `--path`가 없고 현재 디렉토리에 config도 없으면 현재 디렉토리를 스캔합니다.
+- 이 스캔에는 `defaults.scan`의 `depth`와 `exclude` 설정이 적용되지 않습니다. 제외 설정을 따르려면 `gz-git status`를 사용합니다.
+- `--config`와 `--path`가 없고, 현재 디렉토리와 `$HOME`까지의 상위 디렉토리에도 config가 없으면 현재 디렉토리를 스캔합니다.
 - `--timeout 0`은 기본값 `30s`와 같습니다.
 
 ### 출력 예시
