@@ -143,6 +143,29 @@ func TestSwitchPrimaryArgs(t *testing.T) {
 	}
 }
 
+func TestSwitchPrimaryExcludesCreateAndForce(t *testing.T) {
+	for _, name := range []string{"create", "force"} {
+		t.Run(name, func(t *testing.T) {
+			for _, flag := range []string{"primary", name} {
+				if err := switchCmd.Flags().Set(flag, "true"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			t.Cleanup(func() {
+				for _, flag := range []string{"primary", name} {
+					if err := switchCmd.Flags().Set(flag, "false"); err != nil {
+						t.Error(err)
+					}
+					switchCmd.Flags().Lookup(flag).Changed = false
+				}
+			})
+			if err := switchCmd.ValidateFlagGroups(); err == nil || !strings.Contains(err.Error(), name) {
+				t.Errorf("ValidateFlagGroups = %v, want it to refuse --primary with --%s", err, name)
+			}
+		})
+	}
+}
+
 func TestSwitchPrimaryFollowsDeclaration(t *testing.T) {
 	origPrimary, origFrom, origFlags, origVerbose := switchPrimary, switchFrom, switchFlags, verbose
 	t.Cleanup(func() {

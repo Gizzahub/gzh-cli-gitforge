@@ -217,25 +217,26 @@ func displaySwitchResults(result *repository.BulkSwitchResult, format string) er
 			label string
 		}
 		switchIcons := map[string]switchIcon{
-			repository.StatusSwitched:         {"+", "switched"},
-			repository.StatusBranchCreated:    {"+", "created"},
-			repository.StatusAlreadyOnBranch:  {"=", "already"},
-			repository.StatusWouldSwitch:      {"~", "would-switch"},
-			repository.StatusDirty:            {"!", "dirty"},
-			repository.StatusRebaseInProgress: {"!", "rebasing"},
-			repository.StatusMergeInProgress:  {"!", "merging"},
-			repository.StatusBranchNotFound:   {"?", "not-found"},
-			repository.StatusBranchInUse:      {"!", "in-use"},
-			repository.StatusOtherBranch:      {"-", "other-branch"},
-			repository.StatusLinkedWorktree:   {"-", "linked-worktree"},
-			repository.StatusNoDeclaredBranch: {"-", "undeclared"},
-			repository.StatusError:            {"✗", "error"},
+			repository.StatusSwitched:            {"+", "switched"},
+			repository.StatusBranchCreated:       {"+", "created"},
+			repository.StatusAlreadyOnBranch:     {"=", "already"},
+			repository.StatusWouldSwitch:         {"~", "would-switch"},
+			repository.StatusDirty:               {"!", "dirty"},
+			repository.StatusRebaseInProgress:    {"!", "rebasing"},
+			repository.StatusMergeInProgress:     {"!", "merging"},
+			repository.StatusBranchNotFound:      {"?", "not-found"},
+			repository.StatusOperationInProgress: {"!", "unfinished"},
+			repository.StatusBranchInUse:         {"!", "in-use"},
+			repository.StatusOtherBranch:         {"-", "other-branch"},
+			repository.StatusLinkedWorktree:      {"-", "linked-worktree"},
+			repository.StatusNoDeclaredBranch:    {"-", "undeclared"},
+			repository.StatusError:               {"✗", "error"},
 		}
 		switchOrder := []string{
 			repository.StatusSwitched, repository.StatusBranchCreated,
 			repository.StatusAlreadyOnBranch, repository.StatusWouldSwitch,
 			repository.StatusDirty, repository.StatusRebaseInProgress, repository.StatusMergeInProgress,
-			repository.StatusBranchNotFound, repository.StatusBranchInUse,
+			repository.StatusOperationInProgress, repository.StatusBranchNotFound, repository.StatusBranchInUse,
 			repository.StatusOtherBranch, repository.StatusLinkedWorktree, repository.StatusNoDeclaredBranch,
 			repository.StatusError,
 		}
@@ -262,7 +263,8 @@ func displaySwitchResults(result *repository.BulkSwitchResult, format string) er
 			switch repo.Status {
 			case repository.StatusError, repository.StatusDirty,
 				repository.StatusRebaseInProgress, repository.StatusMergeInProgress,
-				repository.StatusBranchNotFound, repository.StatusBranchInUse, repository.StatusOtherBranch:
+				repository.StatusOperationInProgress, repository.StatusBranchNotFound,
+				repository.StatusBranchInUse, repository.StatusOtherBranch:
 				displaySwitchRepoResult(repo)
 			case repository.StatusSwitched, repository.StatusWouldSwitch:
 				if result.TargetBranch == "" {
@@ -298,7 +300,8 @@ func displaySwitchRepoResult(repo repository.RepositorySwitchResult) {
 		icon = "!"
 	case repository.StatusBranchNotFound:
 		icon = "?"
-	case repository.StatusRebaseInProgress, repository.StatusMergeInProgress, repository.StatusBranchInUse:
+	case repository.StatusRebaseInProgress, repository.StatusMergeInProgress,
+		repository.StatusOperationInProgress, repository.StatusBranchInUse:
 		icon = "!"
 	case repository.StatusOtherBranch, repository.StatusLinkedWorktree, repository.StatusNoDeclaredBranch:
 		icon = "-"
@@ -332,6 +335,15 @@ func displaySwitchSummary(result *repository.BulkSwitchResult) {
 	}
 	if count := result.Summary[repository.StatusBranchNotFound]; count > 0 {
 		parts = append(parts, fmt.Sprintf("%d not-found", count))
+	}
+	if count := result.Summary[repository.StatusRebaseInProgress]; count > 0 {
+		parts = append(parts, fmt.Sprintf("%d rebasing", count))
+	}
+	if count := result.Summary[repository.StatusMergeInProgress]; count > 0 {
+		parts = append(parts, fmt.Sprintf("%d merging", count))
+	}
+	if count := result.Summary[repository.StatusOperationInProgress]; count > 0 {
+		parts = append(parts, fmt.Sprintf("%d unfinished", count))
 	}
 	if count := result.Summary[repository.StatusBranchInUse]; count > 0 {
 		parts = append(parts, fmt.Sprintf("%d in-use", count))

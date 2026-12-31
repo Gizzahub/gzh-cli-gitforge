@@ -242,8 +242,7 @@ func (c *client) processSwitchRepository(ctx context.Context, rootDir, repoPath 
 		}
 
 		if !remoteBranchExists && !opts.Create {
-			result.Status = StatusBranchNotFound
-			result.Message = branchNotFoundMessage(opts, target)
+			recordBranchNotFound(&result, opts, target)
 			result.Duration = time.Since(startTime)
 			logger.Warn("branch not found", "path", result.RelativePath, "branch", target)
 			return result
@@ -339,13 +338,18 @@ func validateSwitchTarget(opts BulkSwitchOptions) error {
 	return nil
 }
 
-// branchNotFoundMessage explains a missing target. Creating the branch is only
-// an option when the caller named it.
-func branchNotFoundMessage(opts BulkSwitchOptions, target string) string {
+// recordBranchNotFound records a missing target. Creating the branch is only an
+// option when the caller named it. A declared branch that is missing is a fault
+// to report, not a skip.
+func recordBranchNotFound(result *RepositorySwitchResult, opts BulkSwitchOptions, target string) {
 	if opts.ResolveBranch != nil {
-		return fmt.Sprintf("Branch '%s' not found locally or on origin", target)
+		result.Status = StatusError
+		result.Message = fmt.Sprintf("Branch '%s' not found locally or on origin", target)
+		result.Error = fmt.Errorf("branch %q not found", target)
+		return
 	}
-	return fmt.Sprintf("Branch '%s' not found (use --create to create)", target)
+	result.Status = StatusBranchNotFound
+	result.Message = fmt.Sprintf("Branch '%s' not found (use --create to create)", target)
 }
 
 // switchFailedMessage includes git's reason when each repository resolved its
@@ -368,11 +372,11 @@ func (c *client) resolveSwitchTarget(ctx context.Context, repoPath string, opts 
 		return "", true
 	}
 
-	linked, err := c.isLinkedWorktree(ctx, repoPath)
+	gitDir, commonDir, err := c.gitDirs(ctx, repoPath)
 	if err != nil {
 		return fail("Failed to inspect worktree", err)
 	}
-	if linked {
+	if gitDir != commonDir {
 		result.Status = StatusLinkedWorktree
 		result.Message = "Linked worktree - skipping"
 		return "", true
@@ -407,6 +411,16 @@ func (c *client) resolveSwitchTarget(ctx context.Context, repoPath string, opts 
 	if err := gitcmd.SanitizeBranchName(target); err != nil {
 		return fail("Invalid declared branch", err)
 	}
+	status, operation, err := unfinishedOperation(gitDir)
+	if err != nil {
+		return fail("Failed to check for an unfinished operation", err)
+	}
+	if status != "" {
+		result.Status = status
+		result.TargetBranch = target
+		result.Message = fmt.Sprintf("Repository has %s in progress - skipping", operation)
+		return "", true
+	}
 	holder, err := c.worktreeHoldingBranch(ctx, repoPath, target)
 	if err != nil {
 		return fail("Failed to check worktrees", err)
@@ -414,55 +428,90 @@ func (c *client) resolveSwitchTarget(ctx context.Context, repoPath string, opts 
 	if holder != "" {
 		result.Status = StatusBranchInUse
 		result.TargetBranch = target
-		result.Message = fmt.Sprintf("Branch '%s' is checked out in %s - skipping", target, holder)
+		result.Message = fmt.Sprintf("Branch '%s' is in use by worktree %s - skipping", target, holder)
 		return "", true
 	}
 	return target, false
 }
 
-// isLinkedWorktree reports whether repoPath is a worktree added to another
-// checkout. A submodule has a separate git directory but is not linked.
-func (c *client) isLinkedWorktree(ctx context.Context, repoPath string) (bool, error) {
-	output, err := c.executor.RunOutput(ctx, repoPath, "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir")
+// gitDirs returns the git directory of the worktree at repoPath and the one its
+// repository shares. They differ in a linked worktree. A submodule has a separate
+// git directory but is not linked.
+func (c *client) gitDirs(ctx context.Context, repoPath string) (gitDir, commonDir string, err error) {
+	// Not --path-format=absolute: before Git 2.31 it is echoed, without an error.
+	output, err := c.executor.RunOutput(ctx, repoPath, "rev-parse", "--git-dir", "--git-common-dir")
 	if err != nil {
-		return false, err
+		return "", "", err
 	}
-	gitDir, commonDir, found := strings.Cut(strings.TrimSpace(output), "\n")
-	if !found {
-		return false, fmt.Errorf("unexpected rev-parse output %q", output)
+	dirs := strings.Split(strings.TrimSpace(output), "\n")
+	if len(dirs) != 2 {
+		return "", "", fmt.Errorf("unexpected rev-parse output %q", output)
 	}
-	return filepath.Clean(gitDir) != filepath.Clean(commonDir), nil
+	for i, dir := range dirs {
+		if !filepath.IsAbs(dir) {
+			dir = filepath.Join(repoPath, dir)
+		}
+		if dirs[i], err = filepath.Abs(dir); err != nil {
+			return "", "", err
+		}
+	}
+	return dirs[0], dirs[1], nil
 }
 
-// worktreeHoldingBranch returns the path of another worktree that has branch
-// checked out, or "". A worktree whose directory is gone still counts, because
-// git refuses the checkout until it is pruned.
+// unfinishedOperation returns the status and name of the git operation that was
+// left unfinished in gitDir, or "". Its tree can be clean, and continuing it
+// after a switch would apply the rest to the wrong branch.
+func unfinishedOperation(gitDir string) (status, name string, err error) {
+	for _, op := range []struct{ file, status, name string }{
+		{"rebase-merge", StatusRebaseInProgress, "rebase"},
+		{"rebase-apply", StatusRebaseInProgress, "rebase"},
+		{"MERGE_HEAD", StatusMergeInProgress, "merge"},
+		{"CHERRY_PICK_HEAD", StatusOperationInProgress, "cherry-pick"},
+		{"REVERT_HEAD", StatusOperationInProgress, "revert"},
+		{"sequencer", StatusOperationInProgress, "cherry-pick or revert"},
+		{"BISECT_START", StatusOperationInProgress, "bisect"},
+	} {
+		_, err := os.Stat(filepath.Join(gitDir, op.file))
+		if err == nil {
+			return op.status, op.name, nil
+		}
+		if !os.IsNotExist(err) {
+			return "", "", err
+		}
+	}
+	return "", "", nil
+}
+
+// worktreeHoldingBranch returns the path of a linked worktree that has branch
+// checked out, or is rebasing or bisecting it, or "". repoPath must be the main
+// worktree. A worktree whose directory is gone still counts, because git refuses
+// the checkout until it is pruned.
 func (c *client) worktreeHoldingBranch(ctx context.Context, repoPath, branch string) (string, error) {
-	output, err := c.executor.RunOutput(ctx, repoPath, "worktree", "list", "--porcelain")
+	gitDirs, err := worktreeGitDirs(ctx, c.executor, repoPath)
 	if err != nil {
 		return "", err
 	}
-	self, err := os.Stat(repoPath)
-	if err != nil {
-		return "", err
-	}
-	var worktree string
-	for line := range strings.SplitSeq(output, "\n") {
-		if path, ok := strings.CutPrefix(line, "worktree "); ok {
-			worktree = path
-			continue
-		}
-		if line != "branch refs/heads/"+branch {
-			continue
-		}
-		info, err := os.Stat(worktree)
-		if err == nil && os.SameFile(self, info) {
-			continue
-		}
-		if err != nil && !os.IsNotExist(err) {
+	for _, gitDir := range gitDirs[1:] { // the first is the main worktree
+		head, err := headBranch(ctx, c.executor, repoPath, gitDir)
+		if err != nil {
 			return "", err
 		}
-		return worktree, nil
+		recorded, err := operationBranches(gitDir)
+		if err != nil {
+			return "", err
+		}
+		if !nameMatcher(append(recorded, head))(branch) {
+			continue
+		}
+		link, err := os.ReadFile(filepath.Join(gitDir, "gitdir")) // #nosec G304 -- a fixed name in the git directory.
+		if err != nil {
+			return "", err
+		}
+		path := filepath.Dir(strings.TrimSpace(string(link)))
+		if !filepath.IsAbs(path) {
+			path = filepath.Join(gitDir, path)
+		}
+		return path, nil
 	}
 	return "", nil
 }

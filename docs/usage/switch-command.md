@@ -64,15 +64,16 @@ gz-git switch --primary --from master,main -d 2 ~/projects
 
 아래 저장소는 그대로 두고 이유를 표시한다. 모두 종료 코드에 영향을 주지 않는다.
 
-| 상태 값              | 이유                                                             |
-| -------------------- | ---------------------------------------------------------------- |
-| `no-declared-branch` | 선언이 없음 (기본 출력에서는 개수만 표시)                        |
-| `other-branch`       | 현재 브랜치가 `--from`에 없거나 detached HEAD                    |
-| `linked-worktree`    | 다른 checkout에 딸린 worktree (기본 출력에서는 개수만 표시)      |
-| `branch-in-use`      | 다른 worktree가 대상 브랜치를 사용 중. 디렉토리가 사라진 것 포함 |
-| `dirty`              | 수정했거나 추적하지 않는 파일이 있음                             |
+| 상태 값                                                            | 이유                                                                                     |
+| ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
+| `no-declared-branch`                                               | 선언이 없음 (기본 출력에서는 개수만 표시)                                                |
+| `other-branch`                                                     | 현재 브랜치가 `--from`에 없거나 detached HEAD                                            |
+| `linked-worktree`                                                  | 다른 checkout에 딸린 worktree (기본 출력에서는 개수만 표시)                              |
+| `branch-in-use`                                                    | 다른 worktree가 대상 브랜치를 체크아웃했거나 rebase·bisect 중. 디렉토리가 사라진 것 포함 |
+| `dirty`                                                            | 수정했거나 추적하지 않는 파일이 있음                                                     |
+| `rebase-in-progress`, `merge-in-progress`, `operation-in-progress` | 끝나지 않은 rebase, merge, cherry-pick·revert·bisect가 있음                              |
 
-- 선언한 브랜치가 로컬에도 `origin`에도 없으면 오류다. 브랜치를 만들지 않는다.
+- 선언한 브랜치가 로컬에도 `origin`에도 없으면 오류다. 다른 원격에만 있어도 오류다. 브랜치를 만들지 않는다.
 - 대상 브랜치가 추적하는 파일을 ignore된 로컬 파일이 가리면 덮어쓰지 않고 오류로 끝낸다.
 - fetch하지 않으므로 로컬 브랜치가 `origin`보다 뒤일 수 있다.
 - `--create`, `--force`와 함께 쓸 수 없다.

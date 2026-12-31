@@ -145,7 +145,7 @@ jobs:
         compat=$(mktemp -d "$RUNNER_TEMP/git-compat.XXXXXX")
         install -m 755 tmp/git-compat/git "$compat/git"
         "$compat/git" version | grep -E '^git version 2\.30\.'
-        PATH="$compat:$PATH" go test -v -count=1 -timeout=3m -run "$CLEANUP_TESTS" ./pkg/branch ./pkg/repository
+        PATH="$compat:$PATH" go test -v -count=1 -timeout=3m -run "$CLEANUP_TESTS|^TestBulkSwitchPrimary" ./pkg/branch ./pkg/repository
 
     - name: Test Windows make process lifecycle
       if: matrix.os == 'windows-latest'

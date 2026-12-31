@@ -143,7 +143,11 @@ const (
 	// worktree: its branch belongs to the work it was created for.
 	StatusLinkedWorktree = "linked-worktree"
 
-	// StatusBranchInUse indicates another worktree has the target checked out.
+	// StatusOperationInProgress indicates an unfinished cherry-pick, revert or
+	// bisect. Rebase and merge have statuses of their own.
+	StatusOperationInProgress = "operation-in-progress"
+
+	// StatusBranchInUse indicates another worktree uses the target branch.
 	StatusBranchInUse = "branch-in-use"
 
 	// StatusAuthRequired indicates the operation failed due to authentication requirements.

@@ -122,12 +122,58 @@ func TestBulkSwitchPrimary(t *testing.T) {
 			want: StatusMergeInProgress, branch: "master",
 		},
 		{
+			name: "cherry-pick sequence with a clean tree",
+			setup: func(t *testing.T, dir string) {
+				t.Helper()
+				switchGit(t, dir, "checkout", "-qb", "side")
+				for _, content := range []string{"side 1\n", "side 2\n"} {
+					switchWrite(t, dir, "a.txt", content)
+					switchGit(t, dir, "commit", "-qam", content)
+				}
+				switchGit(t, dir, "checkout", "-q", "master")
+				switchWrite(t, dir, "a.txt", "master\n")
+				switchGit(t, dir, "commit", "-qam", "master")
+				if err := exec.CommandContext(t.Context(), "git", "-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com",
+					"cherry-pick", "side~2..side").Run(); err == nil {
+					t.Fatal("cherry-pick did not stop on the conflict")
+				}
+				switchWrite(t, dir, "a.txt", "resolved\n")
+				switchGit(t, dir, "commit", "-qam", "resolved")
+			},
+			want: StatusOperationInProgress, branch: "master", message: "cherry-pick",
+		},
+		{
+			name: "bisect that is still on its branch",
+			setup: func(t *testing.T, dir string) {
+				t.Helper()
+				switchGit(t, dir, "bisect", "start")
+			},
+			want: StatusOperationInProgress, branch: "master", message: "bisect",
+		},
+		{
+			name: "declared branch being rebased in another worktree",
+			setup: func(t *testing.T, dir string) {
+				t.Helper()
+				wt := filepath.Join(t.TempDir(), "wt")
+				switchGit(t, dir, "worktree", "add", "-q", wt, "develop")
+				switchWrite(t, wt, "a.txt", "develop\n")
+				switchGit(t, wt, "commit", "-qam", "develop")
+				switchWrite(t, dir, "a.txt", "master\n")
+				switchGit(t, dir, "commit", "-qam", "master")
+				if err := exec.CommandContext(t.Context(), "git", "-C", wt, "-c", "user.name=t", "-c", "user.email=t@example.com",
+					"rebase", "master").Run(); err == nil {
+					t.Fatal("rebase did not stop on the conflict")
+				}
+			},
+			want: StatusBranchInUse, branch: "master",
+		},
+		{
 			name: "declared branch in another worktree",
 			setup: func(t *testing.T, dir string) {
 				t.Helper()
 				switchGit(t, dir, "worktree", "add", "-q", filepath.Join(t.TempDir(), "wt"), "develop")
 			},
-			want: StatusBranchInUse, branch: "master", message: "is checked out in",
+			want: StatusBranchInUse, branch: "master", message: "is in use by worktree",
 		},
 		{
 			name: "declared branch in a worktree whose directory is gone",
@@ -154,7 +200,7 @@ func TestBulkSwitchPrimary(t *testing.T) {
 		{
 			name:    "branch resolved but absent locally and on origin",
 			resolve: func(context.Context, string) (string, error) { return "trunk", nil },
-			want:    StatusBranchNotFound, branch: "master", message: "locally or on origin",
+			want:    StatusError, branch: "master", message: "locally or on origin",
 		},
 	}
 	for _, tt := range tests {
