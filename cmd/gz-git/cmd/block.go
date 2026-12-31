@@ -66,7 +66,8 @@ func runBlock(cmd *cobra.Command, args []string) error {
 }
 
 func runBlockCommand(args []string, env string) error {
-	child := exec.Command(args[0], args[1:]...) //nolint:noctx // the child decides when the block ends. #nosec G204 -- running the caller's command is the purpose.
+	// #nosec G204 -- running the caller's command is the purpose; it is invoked as argv, never through a shell.
+	child := exec.Command(args[0], args[1:]...) //nolint:noctx // the child decides when the block ends.
 	child.Stdin, child.Stdout, child.Stderr = os.Stdin, os.Stdout, os.Stderr
 	child.Env = append(os.Environ(), env)
 
