@@ -90,6 +90,41 @@ func hasWorkspaceKeys(raw []byte) bool {
 	return false
 }
 
+// IsGzhYaml reports whether a config of KindRepositories has the gzh.yaml format.
+// Its entries are cloned to their name in the directory of the config. A "path"
+// has no effect there.
+func IsGzhYaml(raw []byte) bool {
+	var root map[string]any
+	if err := yaml.Unmarshal(raw, &root); err != nil {
+		return false
+	}
+
+	if _, ok := root["sync_mode"]; ok {
+		return true
+	}
+	if _, ok := root["organization"]; ok {
+		return true
+	}
+	if _, ok := root["generated_at"]; ok {
+		return true
+	}
+
+	repos, ok := root["repositories"].([]any)
+	if !ok {
+		return false
+	}
+	for _, entry := range repos {
+		m, ok := entry.(map[string]any)
+		if !ok {
+			continue
+		}
+		if _, ok := m["clone_url"]; ok {
+			return true
+		}
+	}
+	return false
+}
+
 // ConfigMeta holds common metadata for all config file types.
 // This should be at the top of every config file.
 //

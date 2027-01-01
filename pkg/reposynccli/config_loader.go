@@ -91,7 +91,7 @@ func (l FileSpecLoader) loadData(ctx context.Context, raw []byte, configPath str
 		return l.loadWorkspacesConfig(ctx, raw, configPath)
 	}
 
-	if isGzhYaml(raw) {
+	if config.IsGzhYaml(raw) {
 		return l.loadGzhYaml(raw, configPath)
 	}
 
@@ -266,38 +266,6 @@ func (l FileSpecLoader) loadData(ctx context.Context, raw []byte, configPath str
 		Plan: plan,
 		Run:  run,
 	}, nil
-}
-
-func isGzhYaml(raw []byte) bool {
-	var root map[string]any
-	if err := yaml.Unmarshal(raw, &root); err != nil {
-		return false
-	}
-
-	if _, ok := root["sync_mode"]; ok {
-		return true
-	}
-	if _, ok := root["organization"]; ok {
-		return true
-	}
-	if _, ok := root["generated_at"]; ok {
-		return true
-	}
-
-	repos, ok := root["repositories"].([]any)
-	if !ok {
-		return false
-	}
-	for _, entry := range repos {
-		m, ok := entry.(map[string]any)
-		if !ok {
-			continue
-		}
-		if _, ok := m["clone_url"]; ok {
-			return true
-		}
-	}
-	return false
 }
 
 func (l FileSpecLoader) loadGzhYaml(raw []byte, path string) (ConfigData, error) {

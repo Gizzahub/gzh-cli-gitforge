@@ -231,6 +231,54 @@ func TestWorkspaceRemovalVetoFollowsConfigWorkspaces(t *testing.T) {
 			files:   map[string]string{"org": tools, "org/tools": inherits + "workspaces:\n  mine:\n    path: mine\n"},
 			parents: map[string]string{"far/away/base.yaml": declares},
 		},
+		{
+			name:  "name in a gzh list",
+			files: map[string]string{"org": "repositories:\n  - name: old\n    path: moved\n    clone_url: https://example.invalid/old.git\n"},
+			want:  declared,
+		},
+		{
+			name:  "name in the gzh list of a child",
+			files: map[string]string{"org": tools, "org/tools": "repositories:\n  - name: ../old\n    path: moved\n    clone_url: https://example.invalid/old.git\n"},
+			want:  declared,
+		},
+		{
+			name:  "name in a gzh list with a leading slash",
+			files: map[string]string{"org": "repositories:\n  - name: /old\n    path: moved\n    clone_url: https://example.invalid/old.git\n"},
+			want:  declared,
+		},
+		{
+			name:  "path in a gzh list",
+			files: map[string]string{"org": tools, "org/tools": "repositories:\n  - name: other\n    path: ../old\n    clone_url: https://example.invalid/old.git\n"},
+			want:  declared,
+		},
+		{
+			name:  "gzh list marked by its organization",
+			files: map[string]string{"org": tools, "org/tools": "organization: acme\nrepositories:\n  - name: ../old\n    path: moved\n    url: https://example.invalid/old.git\n"},
+			want:  declared,
+		},
+		{
+			name:  "name in a flat list",
+			files: map[string]string{"org": tools, "org/tools": "repositories:\n  - name: ../old\n    path: moved\n    url: https://example.invalid/old.git\n"},
+		},
+		{
+			name:  "name in the gzh list of a workspace config",
+			files: map[string]string{"org": tools, "org/tools": "kind: workspace\nrepositories:\n  - name: ../old\n    path: moved\n    clone_url: https://example.invalid/old.git\n"},
+		},
+		{
+			name:  "name in a generated gzh list",
+			files: map[string]string{"org": "# AUTO-GENERATED\nrepositories:\n  - name: old\n    path: moved\n    clone_url: https://example.invalid/old.git\n"},
+		},
+		{
+			name:    "path in an inherited gzh list",
+			files:   map[string]string{"org": tools, "org/tools": inherits},
+			parents: map[string]string{"far/away/base.yaml": "organization: acme\nrepositories:\n  - name: other\n    path: ../old\n    url: https://example.invalid/old.git\n"},
+			want:    declared,
+		},
+		{
+			name:    "name in an inherited gzh list",
+			files:   map[string]string{"org": tools, "org/tools": inherits},
+			parents: map[string]string{"far/away/base.yaml": "organization: acme\nrepositories:\n  - name: ../old\n    path: moved\n    url: https://example.invalid/old.git\n"},
+		},
 		{name: "child names its parent", files: map[string]string{"org": tools, "org/tools": "parent: ..\nrepositories: []\n"}},
 		{
 			name: "configs that lead to each other",
