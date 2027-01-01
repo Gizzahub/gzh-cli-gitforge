@@ -7,20 +7,28 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
 
 func TestFileStateStoreKeepsCredentialsOutAndResumes(t *testing.T) {
 	const cloneURL = "https://user:FAKESECRET@host.invalid/o/app.git"
+	enabled := true
 	done := RepoSpec{
-		Name:       "app",
-		Provider:   "gitlab",
-		CloneURL:   cloneURL,
-		TargetPath: "/work/app",
+		Name:        "app",
+		Description: "mirror of " + cloneURL,
+		Provider:    "gitlab",
+		CloneURL:    cloneURL,
 		AdditionalRemotes: map[string]string{
 			"mirror": "https://host.invalid/o/app.git?private_token=FAKESECRET",
 		},
+		TargetPath:           "/work/app",
+		Branch:               "main",
+		StrictBranchCheckout: true,
+		Strategy:             StrategyPull,
+		Enabled:              &enabled,
+		AssumePresent:        true,
 		Auth: AuthConfig{
 			Token:         "FAKESECRET",
 			Provider:      "gitlab",
@@ -64,6 +72,15 @@ func TestFileStateStoreKeepsCredentialsOutAndResumes(t *testing.T) {
 	}
 	if got, want := loaded.Items[0].Repo.Auth, (AuthConfig{Provider: "gitlab", SSHKeyPath: "/keys/id", SSHPort: 2222}); got != want {
 		t.Errorf("loaded auth = %+v, want %+v", got, want)
+	}
+
+	// The first spec sets every field, so a field that Save does not copy is zero.
+	spec := reflect.ValueOf(loaded.Items[0].Repo)
+	for i := range spec.NumField() {
+		if spec.Field(i).IsZero() {
+			t.Errorf("Save dropped RepoSpec.%s: set it in this test and keep or redact it in withoutCredentials",
+				spec.Type().Field(i).Name)
+		}
 	}
 
 	plan := filterCompleted(Plan{Actions: []Action{{Repo: done}, {Repo: failed}}}, loaded)

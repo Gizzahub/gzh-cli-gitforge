@@ -15,8 +15,8 @@ import (
 	"github.com/gizzahub/gzh-cli-gitforge/internal/gitcmd"
 )
 
-// FileStateStore persists run state to a JSON file for resume/audit. It writes
-// no credentials, so a loaded RepoSpec cannot be used to clone.
+// FileStateStore persists run state to a JSON file for resume/audit. Save
+// removes credentials, so do not clone from a loaded RepoSpec.
 type FileStateStore struct {
 	path string
 	mu   sync.Mutex
