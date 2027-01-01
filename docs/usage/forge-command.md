@@ -234,27 +234,37 @@ gz-git forge status --verbose
 ### 출력 예시
 
 ```
+Using config: /home/user/mydevbox/.gz-git.yaml
+✗ project3 (75ms)
+⚠ project4 (76ms)
+✓ project1 (80ms)
+⊘ project2 (30025ms)
+
 Checking repository health...
 
-✓ gzh-cli (master)              healthy     up-to-date
-⚠ gzh-cli-gitforge (develop)   warning     3↓ 2↑ diverged
-  → Diverged: 2 ahead, 3 behind. Use 'git pull --rebase'
-✗ gzh-cli-quality (main)        error       dirty + 5↓ behind
-  → Commit or stash 3 modified files, then pull
-⊘ gzh-cli-template (master)     timeout     fetch failed (30s)
-  → Check network connection
+✗ project3                        error    3↓ behind + dirty
+  → Commit or stash 2 modified files, then pull 3 commits from upstream
+⚠ project4                        warning    2↑ 3↓ diverged
+  → Diverged: 2 ahead, 3 behind. Use 'git pull --rebase' or 'git merge' to reconcile
+✓ project1                        healthy    up-to-date
+⊘ project2                        unreachable
+  → Check network connection and remote URL
+  ⚠  Error: fetch timeout after 30s
 
-Summary: 1 healthy, 1 warning, 1 error, 1 unreachable
+Summary: 1 healthy, 1 warnings, 1 errors, 1 unreachable (4 total)
+Total time: 30.025s
 ```
+
+저장소는 검사가 끝난 순서대로 표시됩니다.
 
 ### Health Status
 
-| Status    | 의미            | 권장 조치           |
-| --------- | --------------- | ------------------- |
-| `healthy` | 최신, clean     | 없음                |
-| `warning` | diverged/behind | pull/rebase         |
-| `error`   | dirty + behind  | stash/commit → pull |
-| `timeout` | 네트워크 문제   | 연결 확인           |
+| Status        | 의미                           | 권장 조치                |
+| ------------- | ------------------------------ | ------------------------ |
+| `healthy`     | 최신, clean                    | 없음                     |
+| `warning`     | diverged/behind                | pull/rebase              |
+| `error`       | dirty + behind                 | stash/commit → pull      |
+| `unreachable` | 원격 연결 실패(시간 초과 포함) | 네트워크와 원격 URL 확인 |
 
 ## setup
 
