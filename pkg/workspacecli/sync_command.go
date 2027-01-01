@@ -4,6 +4,7 @@
 package workspacecli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -248,7 +250,7 @@ Config File Structure (Reference):
 				}
 
 				// Deduplicate actions by target path (forge + config planners may overlap)
-				allActions = deduplicateActions(allActions)
+				allActions = deduplicateActions(allActions, configDir)
 			}
 
 			// Stop planning spinner
@@ -536,7 +538,8 @@ func validateSyncOutput(format string, interactive, push, recursive bool) error 
 
 // recordReadOnlyWorkspaceAccess persists the push policy of every synced
 // repository. A repository listed both ways is read-only, and one failure does
-// not keep the others from being recorded.
+// not keep the others from being recorded. Read-only access is recorded even
+// when the sync itself failed or was skipped, as long as the repository exists.
 func recordReadOnlyWorkspaceAccess(ctx context.Context, result reposync.ExecutionResult, configDir string) error {
 	readOnly := make(readOnlyPaths)
 	readOnly.add(result, configDir)
@@ -556,7 +559,27 @@ func recordReadOnlyWorkspaceAccess(ctx context.Context, result reposync.Executio
 			errs = append(errs, config.ClearWorkspaceAccessMarker(ctx, path))
 		}
 	}
+	for _, actionResult := range slices.Concat(result.Failed, result.Skipped) {
+		action := actionResult.Action
+		if !action.ReadOnly || action.Type == reposync.ActionDelete {
+			continue
+		}
+		path := action.Repo.TargetPath
+		if !filepath.IsAbs(path) {
+			path = filepath.Join(configDir, path)
+		}
+		if isRepositoryRoot(ctx, path) {
+			errs = append(errs, config.RecordWorkspaceReadOnly(ctx, path))
+		}
+	}
 	return errors.Join(errs...)
+}
+
+// isRepositoryRoot reports whether path is the top of a usable repository. In
+// a plain directory a local config write would land in an enclosing repository.
+func isRepositoryRoot(ctx context.Context, path string) bool {
+	prefix, err := exec.CommandContext(ctx, "git", "-C", path, "rev-parse", "--show-prefix").Output() // #nosec G204 -- fixed git query for a selected repository.
+	return err == nil && strings.TrimSpace(string(prefix)) == ""
 }
 
 // readOnlyPaths is the set of repositories planned as read-only.
@@ -576,15 +599,24 @@ func (p readOnlyPaths) has(path, baseDir string) bool {
 	return p[accessPathKey(path, baseDir)]
 }
 
-// accessPathKey identifies a repository however its path is spelled.
+// accessPathKey identifies a repository however its path is spelled. Links are
+// resolved up to the deepest existing directory, so a repository that is not
+// cloned yet has one key too.
 func accessPathKey(path, baseDir string) string {
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(baseDir, path)
 	}
-	if canonical, err := canonicalExistingWorkspacePath(path); err == nil {
-		return canonical
+	path = filepath.Clean(path)
+	rest := ""
+	for dir := path; ; dir = filepath.Dir(dir) {
+		if canonical, err := canonicalExistingWorkspacePath(dir); err == nil {
+			return filepath.Join(canonical, rest)
+		}
+		if dir == filepath.Dir(dir) {
+			return path
+		}
+		rest = filepath.Join(filepath.Base(dir), rest)
 	}
-	return filepath.Clean(path)
 }
 
 // reconcileIntegrationParticipation applies repo-root branch.integrationBranch
@@ -1492,6 +1524,7 @@ func planConfigWorkspacesWithDryRun(ctx context.Context, cfg *config.Config, con
 		}
 
 		if childRecursiveCfg != nil {
+			inheritWorkspaceStrategy(childRecursiveCfg, ws, cfg)
 			if err := config.LoadWorkspaces(wsPath, childRecursiveCfg, config.HybridMode); err == nil {
 				forgeActions, fErr := planForgeWorkspaces(ctx, childRecursiveCfg, enclosing, out, strategyOverrideStr, false, dryRun)
 				if fErr != nil {
@@ -1516,6 +1549,32 @@ func planConfigWorkspacesWithDryRun(ctx context.Context, cfg *config.Config, con
 	}
 
 	return allActions, nil
+}
+
+// inheritWorkspaceStrategy gives child, the config of workspace ws in cfg, the
+// strategy its git and forge workspaces fall back to. The order is the one a
+// repositories list follows: the child's own declaration, the workspace entry,
+// the child's parent chain, then cfg.
+func inheritWorkspaceStrategy(child *config.Config, ws *config.Workspace, cfg *config.Config) {
+	declared := child.GetSyncStrategy()
+	if declared != "" && !child.StrategyInherited {
+		return
+	}
+	var entry, outer string
+	if ws.Sync != nil {
+		entry = ws.Sync.Strategy
+	}
+	if cfg != nil {
+		outer = cfg.GetSyncStrategy()
+	}
+	strategy := cmp.Or(entry, declared, outer)
+	if strategy == "" {
+		return
+	}
+	if child.Sync == nil {
+		child.Sync = &config.SyncConfig{}
+	}
+	child.Sync.Strategy = strategy
 }
 
 func markActionsReadOnly(actions []reposync.Action) {
@@ -1857,19 +1916,23 @@ func ensureChildConfigsWithDryRun(out io.Writer, cfg *config.Config, dryRun bool
 }
 
 // deduplicateActions removes duplicate actions targeting the same path.
-// When multiple planners produce actions for the same repo, the first one wins.
-func deduplicateActions(actions []reposync.Action) []reposync.Action {
-	seen := make(map[string]bool, len(actions))
+// When multiple planners produce actions for the same repo, the first one wins,
+// but it becomes read-only if any of them is.
+func deduplicateActions(actions []reposync.Action, baseDir string) []reposync.Action {
+	seen := make(map[string]int, len(actions))
 	result := make([]reposync.Action, 0, len(actions))
 	for _, a := range actions {
-		key := a.Repo.TargetPath
-		if key == "" {
-			key = a.Repo.Name
+		key := a.Repo.Name
+		if a.Repo.TargetPath != "" {
+			key = accessPathKey(a.Repo.TargetPath, baseDir)
 		}
-		if seen[key] {
+		if first, ok := seen[key]; ok {
+			if a.ReadOnly {
+				markActionsReadOnly(result[first : first+1])
+			}
 			continue
 		}
-		seen[key] = true
+		seen[key] = len(result)
 		result = append(result, a)
 	}
 	return result

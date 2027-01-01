@@ -55,8 +55,7 @@ type FlatDefaults struct {
 // DeclaredStrategy returns the document-wide sync strategy the document
 // itself declares, or "" when it declares none. A repositories list reads
 // strategy, sync.strategy, defaults.sync.strategy. Any other document, which
-// is reached only as a parent, keeps the order of Config.GetSyncStrategy so
-// that one file never means two strategies.
+// is reached only as a parent, keeps the order of Config.GetSyncStrategy.
 func (d *FlatRepositories) DeclaredStrategy() string {
 	if len(d.Repositories) == 0 {
 		return cmp.Or(d.Sync.Strategy, d.Defaults.Sync.Strategy, d.Strategy)

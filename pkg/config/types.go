@@ -635,6 +635,10 @@ type Config struct {
 	// Strategy is the top-level spelling of the sync strategy; see GetSyncStrategy.
 	Strategy string `yaml:"strategy,omitempty"`
 
+	// StrategyInherited reports that GetSyncStrategy returns a value from the
+	// parent chain, not one this file declares. It is set while loading.
+	StrategyInherited bool `yaml:"-" json:"-"`
+
 	// Command-specific overrides
 	Sync   *SyncConfig   `yaml:"sync,omitempty"`
 	Branch *BranchConfig `yaml:"branch,omitempty"`

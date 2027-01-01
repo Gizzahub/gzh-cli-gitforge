@@ -265,9 +265,15 @@ git -C /path/to/repo config --local workflow.integrationBranch master
 `workspaces:`가 있는 config는 `sync.strategy`, `defaults.sync.strategy`, `strategy`
 순서로 읽습니다. 그 파일에 값이 없으면 `parent:`로 이어진 가장 가까운 파일의 값을 씁니다.
 `type: git`과 forge workspace에도 1번, 2번, 5번, 7번, 8번이 같은 순서로 적용됩니다.
+이 workspace가 `type: config` workspace의 config 안에 있으면 그 config가 직접 선언한 값,
+바깥 항목의 `sync.strategy`, 그 config의 `parent:`, 바깥 config의 값 순서로 찾습니다.
+
+한 config에서 같은 저장소가 여러 항목에 나오면 한 번만 동기화하고, 그중 하나라도
+`access: read-only` 아래이면 읽기 전용으로 다룹니다.
 
 `--recurse-workspaces`가 저장소 안에서 찾은 config에는 상위 config의 값(5번, 7번)이
-적용되지 않습니다.
+적용되지 않습니다. 이렇게 찾은 config들은 차례로 실행되므로, 나중에 찾은 config의
+`access: read-only`는 앞에서 이미 끝난 동기화를 되돌리지 못합니다.
 
 `repositories:` 목록이 있는 파일에서 3번, 4번, 6번으로 찾은 값이 `skip`처럼 지원하지
 않는 값이거나, 값을 찾으려고 연 `parent:` 파일을 읽을 수 없거나 서로 순환하면

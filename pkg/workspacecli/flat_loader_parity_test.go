@@ -229,7 +229,7 @@ repositories:
 			{Repo: reposync.RepoSpec{Name: "second", TargetPath: "repos/dup"}},
 			{Repo: reposync.RepoSpec{Name: "other", TargetPath: "repos/other"}},
 		}
-		deduped := deduplicateActions(actions)
+		deduped := deduplicateActions(actions, t.TempDir())
 		if len(deduped) != 2 {
 			t.Fatalf("deduplicateActions kept %d actions, want 2", len(deduped))
 		}

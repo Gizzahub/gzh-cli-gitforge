@@ -448,3 +448,201 @@ func TestSyncChildWorkspacesMergesDuplicateChildren(t *testing.T) {
 		t.Fatalf("child synced %d times, want 1\n%s", got, out.String())
 	}
 }
+
+// A git workspace nested in a config workspace follows the same order as a
+// repositories list there.
+func TestConfigWorkspaceStrategyForNestedGitWorkspace(t *testing.T) {
+	for _, tc := range []struct {
+		name, parent, child, entry, root, override string
+		access                                     config.WorkspaceAccess
+		want                                       reposync.Strategy
+	}{
+		{name: "none declared", want: reposync.StrategyReset},
+		{name: "entry", entry: "pull", root: "fetch", want: reposync.StrategyPull},
+		{name: "root config", root: "pull", want: reposync.StrategyPull},
+		{name: "child over entry", child: "strategy: fetch\n", entry: "pull", want: reposync.StrategyFetch},
+		{name: "entry over inherited", parent: "strategy: reset\n", entry: "pull", want: reposync.StrategyPull},
+		{name: "inherited over root config", parent: "strategy: pull\n", root: "reset", want: reposync.StrategyPull},
+		{name: "override", entry: "reset", override: "pull", want: reposync.StrategyPull},
+		{name: "read-only", entry: "reset", access: config.WorkspaceAccessReadOnly, want: reposync.StrategyPull},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			base := t.TempDir()
+			root := filepath.Join(base, "root")
+			child := tc.child
+			if tc.parent != "" {
+				writeStrategyConfig(t, filepath.Join(base, "shared.yaml"), tc.parent)
+				child = "parent: ../../shared.yaml\n" + child
+			}
+			writeStrategyConfig(t, filepath.Join(root, "child", DefaultConfigFile), child+`workspaces:
+  app:
+    type: git
+    path: app
+    url: https://github.com/team/app.git
+`)
+			cfg := &config.Config{
+				ConfigPath: filepath.Join(root, DefaultConfigFile),
+				Strategy:   tc.root,
+				Workspaces: map[string]*config.Workspace{"child": {
+					Path:   "child",
+					Access: tc.access,
+					Sync:   &config.SyncConfig{Recursive: true, Strategy: tc.entry},
+				}},
+			}
+			var out bytes.Buffer
+			actions, err := planConfigWorkspacesWithDryRun(context.Background(), cfg, root, &out, tc.override, true)
+			if err != nil {
+				t.Fatalf("plan: %v\n%s", err, out.String())
+			}
+			if got := plannedStrategies(actions)["app"]; got != tc.want {
+				t.Fatalf("app strategy = %q, want %q\n%s", got, tc.want, out.String())
+			}
+		})
+	}
+}
+
+// inheritWorkspaceStrategy feeds the git and the forge planner alike, and both
+// read the result through workspaceSyncStrategy.
+func TestInheritWorkspaceStrategyReachesForgeWorkspace(t *testing.T) {
+	child := &config.Config{}
+	entry := &config.Workspace{Sync: &config.SyncConfig{Strategy: "pull"}}
+	inheritWorkspaceStrategy(child, entry, nil)
+	got, err := workspaceSyncStrategy(&config.Workspace{Type: config.WorkspaceTypeForge}, child, "")
+	if err != nil || got != reposync.StrategyPull {
+		t.Fatalf("strategy = %q, %v, want %q", got, err, reposync.StrategyPull)
+	}
+}
+
+func TestDeduplicateActionsKeepsReadOnly(t *testing.T) {
+	dir := t.TempDir()
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(dir, link); err != nil {
+		t.Fatal(err)
+	}
+	// The repository does not exist yet; only its parent does.
+	writable := reposync.Action{
+		Repo:     reposync.RepoSpec{Name: "app", TargetPath: filepath.Join(dir, "app")},
+		Strategy: reposync.StrategyReset,
+	}
+	readOnly := reposync.Action{
+		Repo:     reposync.RepoSpec{Name: "app", TargetPath: filepath.Join(link, "app")},
+		Strategy: reposync.StrategyPull,
+		ReadOnly: true,
+	}
+	for name, actions := range map[string][]reposync.Action{
+		"writable first":  {writable, readOnly},
+		"read-only first": {readOnly, writable},
+	} {
+		got := deduplicateActions(actions, dir)
+		if len(got) != 1 || !got[0].ReadOnly || got[0].Strategy != reposync.StrategyPull {
+			t.Errorf("%s: got %+v, want one read-only pull", name, got)
+		}
+	}
+	if got := deduplicateActions([]reposync.Action{writable, writable}, dir); len(got) != 1 || got[0].ReadOnly {
+		t.Errorf("writable twice: got %+v, want one writable action", got)
+	}
+}
+
+const readOnlyAppWorkspace = `workspaces:
+  app:
+    type: git
+    path: %q
+    url: %q
+    access: read-only
+`
+
+// A root entry is planned before the config workspaces, so the writable
+// listing comes first here.
+func TestWorkspaceSyncReadOnlyWinsOverWritableListing(t *testing.T) {
+	work := localWorkFixture(t)
+	dir := t.TempDir()
+	path := filepath.Join(dir, DefaultConfigFile)
+	writeStrategyConfig(t, filepath.Join(dir, "ref", DefaultConfigFile), work.repositories("reset"))
+	writeStrategyConfig(t, path, work.repositories("reset")+`workspaces:
+  ref:
+    type: config
+    path: ref
+    access: read-only
+    sync:
+      recursive: true
+`)
+	t.Chdir(dir)
+
+	cmd := CommandFactory{}.newSyncCmd()
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetErr(&out)
+	cmd.SetArgs([]string{"--config", path})
+	// pull skips or fails on the edited tree; only the kept work matters.
+	err := cmd.Execute()
+	if !work.kept(t) {
+		t.Fatalf("writable listing reset a read-only repository (sync error %v)\n%s", err, out.String())
+	}
+	access, _, accessErr := config.WorkspacePushAccess(work.clone)
+	if accessErr != nil || !access.IsReadOnly() {
+		t.Fatalf("push access = %q, %v, want read-only\n%s", access, accessErr, out.String())
+	}
+}
+
+func TestRunChildSyncReadOnlyWinsInsideOneConfig(t *testing.T) {
+	work := localWorkFixture(t)
+	child := t.TempDir()
+	writeStrategyConfig(t, filepath.Join(child, DefaultConfigFile),
+		work.repositories("reset")+fmt.Sprintf(readOnlyAppWorkspace, work.clone, work.origin))
+
+	var out bytes.Buffer
+	runChildSync(context.Background(), child, recursiveSyncOpts{
+		MaxDepth:      1,
+		Visited:       map[string]bool{},
+		ReadOnlyPaths: make(readOnlyPaths),
+		Out:           &out,
+		Parallel:      1,
+	})
+	if !work.kept(t) {
+		t.Fatalf("writable listing reset a read-only repository\n%s", out.String())
+	}
+}
+
+// push must stay blocked after a failed or skipped sync, but a directory that
+// is no repository must not pass the record on to the one around it.
+func TestRecordReadOnlyWorkspaceAccessWithoutSuccess(t *testing.T) {
+	fx := testutil.TempWorktreeWithBareOrigin(t)
+	plain := filepath.Join(fx.Clone, "plain")
+	if err := os.Mkdir(plain, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	result := func(path string, readOnly bool) []reposync.ActionResult {
+		return []reposync.ActionResult{{Action: reposync.Action{
+			Repo:     reposync.RepoSpec{Name: "app", TargetPath: path},
+			Type:     reposync.ActionUpdate,
+			ReadOnly: readOnly,
+		}}}
+	}
+	for _, tc := range []struct {
+		name   string
+		result reposync.ExecutionResult
+		want   bool
+	}{
+		{name: "missing", result: reposync.ExecutionResult{Failed: result(filepath.Join(fx.Clone, "missing"), true)}},
+		{name: "plain directory", result: reposync.ExecutionResult{Failed: result(plain, true)}},
+		{name: "writable failed", result: reposync.ExecutionResult{Failed: result(fx.Clone, false)}},
+		{name: "read-only failed", result: reposync.ExecutionResult{Failed: result(fx.Clone, true)}, want: true},
+		{name: "read-only skipped", result: reposync.ExecutionResult{Skipped: result(fx.Clone, true)}, want: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := config.ClearWorkspaceAccessMarker(context.Background(), fx.Clone); err != nil {
+				t.Fatal(err)
+			}
+			if err := recordReadOnlyWorkspaceAccess(context.Background(), tc.result, t.TempDir()); err != nil {
+				t.Fatal(err)
+			}
+			access, _, err := config.WorkspacePushAccess(fx.Clone)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if access.IsReadOnly() != tc.want {
+				t.Fatalf("push access = %q, want read-only %v", access, tc.want)
+			}
+		})
+	}
+}

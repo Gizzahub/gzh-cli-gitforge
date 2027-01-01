@@ -360,6 +360,7 @@ func mergeParentConfig(child, parent *Config) {
 	// The strategy has several spellings, so merging field by field would let
 	// a parent's spelling outrank the child's. The nearest declaration wins.
 	strategy := cmp.Or(child.GetSyncStrategy(), parent.GetSyncStrategy())
+	child.StrategyInherited = child.GetSyncStrategy() == "" && strategy != ""
 
 	// Merge forge provider settings (parent provides defaults)
 	if child.Provider == "" && parent.Provider != "" {

@@ -157,6 +157,7 @@ func runChildSync(ctx context.Context, childDir string, opts recursiveSyncOpts) 
 		return
 	}
 
+	allActions = deduplicateActions(allActions, childDir)
 	for i := range allActions {
 		if opts.ReadOnly || opts.ReadOnlyPaths.has(allActions[i].Repo.TargetPath, childDir) {
 			markActionsReadOnly(allActions[i : i+1])
