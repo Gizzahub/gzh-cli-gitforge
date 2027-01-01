@@ -373,7 +373,8 @@ func TestWorkspaceSyncFlatPullKeepsUnpushedCommit(t *testing.T) {
 }
 
 // A repository outside the tree is read-only for push once any config of the
-// run lists it under a read-only workspace, in whichever order they sync.
+// run lists it under a read-only workspace, in whichever order they sync. Only
+// finish lifts an earlier record, once every config was read.
 func TestSyncChildWorkspacesRecordsReadOnlyAccess(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
@@ -404,13 +405,28 @@ func TestSyncChildWorkspacesRecordsReadOnlyAccess(t *testing.T) {
 			}
 
 			var out bytes.Buffer
+			deferred := newDeferredSync()
+			accessConfigs := []string{}
 			syncChildWorkspaces(context.Background(), result, recursiveSyncOpts{
-				MaxDepth: 1,
-				Visited:  map[string]bool{},
-				Out:      &out,
-				Parallel: 1,
+				MaxDepth:      1,
+				Visited:       map[string]bool{},
+				Out:           &out,
+				Parallel:      1,
+				AccessConfigs: &accessConfigs,
+				Deferred:      deferred,
 			})
 			got, _, err := config.WorkspacePushAccess(fx.Clone)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !got.IsReadOnly() {
+				t.Fatalf("push access before finish = %q, want read-only\n%s", got, out.String())
+			}
+
+			if _, err := deferred.finish(context.Background(), &out, accessConfigs, reposync.RunOptions{Parallel: 1}); err != nil {
+				t.Fatalf("finish: %v\n%s", err, out.String())
+			}
+			got, _, err = config.WorkspacePushAccess(fx.Clone)
 			if err != nil {
 				t.Fatal(err)
 			}
