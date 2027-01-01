@@ -418,6 +418,9 @@ Config File Structure (Reference):
 					return tuiErr
 				}
 				execResult = tuiResult.ExecResult
+				if tuiResult.Canceled && deferred != nil {
+					deferred.miss("the sync was canceled")
+				}
 				durationMs = tuiResult.Duration.Milliseconds()
 			} else {
 				// Non-TTY: simple line-by-line progress

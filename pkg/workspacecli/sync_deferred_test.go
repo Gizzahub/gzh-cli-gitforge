@@ -5,6 +5,7 @@ package workspacecli
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -62,6 +63,8 @@ func TestRecursiveSyncDeletesOrphansLast(t *testing.T) {
 		name, root, a, b string
 		orphan           string
 		args             []string
+		strategy         string // of a and b, "pull" when empty
+		staleB           string // a file that b, one commit behind, holds untracked
 		kept             bool
 		output           string
 	}{
@@ -72,6 +75,14 @@ func TestRecursiveSyncDeletesOrphansLast(t *testing.T) {
 		{name: "siblings share the directory", a: forge("../shared", "first"), b: forge("../shared", "second"), kept: true},
 		{name: "sibling cannot list its repositories", a: forge("../shared", "first"), b: forge("../shared", "missing"), kept: true, output: "Not every repository is known"},
 		{name: "child lists an orphan of the root", root: entry("org", "first"), orphan: "org/old", b: list("../org/old"), kept: true},
+		{
+			name: "sibling too dirty to update", a: forge("../shared", "first"), b: list("../shared/old"),
+			staleB: "draft.txt", kept: true, output: "was not brought up to date",
+		},
+		{
+			name: "sibling only fetched", a: forge("../shared", "first"), b: list("../shared/old"),
+			strategy: "fetch", staleB: ".git/marker", kept: true, output: "was not brought up to date",
+		},
 		{
 			name: "config below the depth limit", a: forge("../shared", "first"),
 			b:    fmt.Sprintf("workspaces:\n  c:\n    path: c\n    url: %q\n", originWithConfig(t, list("../../elsewhere"))),
@@ -85,10 +96,21 @@ func TestRecursiveSyncDeletesOrphansLast(t *testing.T) {
 			}
 			orphan := filepath.Join(root, filepath.FromSlash(tc.orphan))
 			runGit(t, root, "clone", repo.Origin, orphan)
-			writeStrategyConfig(t, filepath.Join(orphan, "notes.txt"), "orphan\n")
+			// Out of the working tree, as a dirty repository alone keeps orphans.
+			marker := filepath.Join(orphan, ".git", "marker")
+			writeStrategyConfig(t, marker, "orphan\n")
+			originB := originWithConfig(t, tc.b)
+			if tc.staleB != "" {
+				runGit(t, root, "clone", originB, "b")
+				runGit(t, filepath.Join(root, "b"), "reset", "--hard", "HEAD~1")
+				writeStrategyConfig(t, filepath.Join(root, "b", filepath.FromSlash(tc.staleB)), "local\n")
+			}
+			if tc.strategy == "" {
+				tc.strategy = "pull"
+			}
 			path := filepath.Join(root, DefaultConfigFile)
-			writeStrategyConfig(t, path, fmt.Sprintf("workspaces:\n  a:\n    path: a\n    url: %q\n  b:\n    path: b\n    url: %q\n",
-				originWithConfig(t, tc.a), originWithConfig(t, tc.b))+tc.root)
+			writeStrategyConfig(t, path, fmt.Sprintf("strategy: %s\nworkspaces:\n  a:\n    path: a\n    url: %q\n  b:\n    path: b\n    url: %q\n",
+				tc.strategy, originWithConfig(t, tc.a), originB)+tc.root)
 			t.Chdir(root)
 
 			cmd := CommandFactory{}.newSyncCmd()
@@ -97,11 +119,14 @@ func TestRecursiveSyncDeletesOrphansLast(t *testing.T) {
 			cmd.SetErr(&out)
 			cmd.SetArgs(append([]string{"--config", path, "--recurse-workspaces"}, tc.args...))
 			err := cmd.Execute()
-			if _, statErr := os.Stat(filepath.Join(orphan, "notes.txt")); (statErr == nil) != tc.kept {
+			if _, statErr := os.Stat(marker); (statErr == nil) != tc.kept {
 				t.Fatalf("orphan kept = %v, want %v (sync error %v)\n%s", statErr == nil, tc.kept, err, out.String())
 			}
 			if !strings.Contains(out.String(), tc.output) {
 				t.Errorf("output does not say %q:\n%s", tc.output, out.String())
+			}
+			if tc.output == "" && strings.Contains(out.String(), "Not every repository is known") {
+				t.Errorf("the run should know every repository:\n%s", out.String())
 			}
 		})
 	}
@@ -170,5 +195,43 @@ func TestCollectPushTargetsSkipsDeletions(t *testing.T) {
 	}}
 	if targets := collectPushTargets(result, "", nil); len(targets) != 0 {
 		t.Errorf("push targets = %+v, want none", targets)
+	}
+}
+
+// An update that was skipped, or that only fetched, succeeds all the same.
+func TestFindUnreadNotesOutdatedRepositories(t *testing.T) {
+	updated := &reposync.PostSyncStatus{}
+	for _, tc := range []struct {
+		name     string
+		strategy reposync.Strategy
+		status   *reposync.PostSyncStatus
+		noResult bool
+		want     bool // the run knows every repository
+	}{
+		{name: "updated", strategy: reposync.StrategyPull, status: updated, want: true},
+		{name: "ahead", strategy: reposync.StrategyPull, status: &reposync.PostSyncStatus{AheadBy: 1}, want: true},
+		{name: "reset and dirty", strategy: reposync.StrategyReset, status: &reposync.PostSyncStatus{IsDirty: true}, want: true},
+		{name: "skipped or dry run", strategy: reposync.StrategyPull},
+		{name: "behind", strategy: reposync.StrategyFetch, status: &reposync.PostSyncStatus{BehindBy: 1}},
+		{name: "fetched without an upstream", strategy: reposync.StrategyFetch, status: updated},
+		{name: "status unreadable", strategy: reposync.StrategyReset, status: &reposync.PostSyncStatus{StatusErr: errors.New("git status failed")}},
+		{name: "conflicts", strategy: reposync.StrategyRebase, status: &reposync.PostSyncStatus{HasConflicts: true}},
+		{name: "pull refused a dirty tree", strategy: reposync.StrategyPull, status: &reposync.PostSyncStatus{IsDirty: true}},
+		{name: "no result", noResult: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			action := reposync.Action{
+				Repo: reposync.RepoSpec{Name: "app", TargetPath: t.TempDir()}, Type: reposync.ActionUpdate, Strategy: tc.strategy,
+			}
+			d := newDeferredSync()
+			d.planned = []reposync.Action{action}
+			if !tc.noResult {
+				d.synced.Succeeded = []reposync.ActionResult{{Action: action, PostStatus: tc.status}}
+			}
+			d.findUnread(t.Context(), nil)
+			if got := len(d.unread) == 0; got != tc.want {
+				t.Errorf("knows every repository = %v, want %v: %v", got, tc.want, d.unread)
+			}
+		})
 	}
 }

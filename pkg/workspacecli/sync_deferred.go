@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 
@@ -152,6 +153,12 @@ func (d *deferredSync) findUnread(ctx context.Context, accessConfigs []string) {
 			d.miss("'%s' failed to sync", r.Action.Repo.TargetPath)
 		}
 	}
+	for _, r := range d.synced.Succeeded {
+		if r.Action.Type != reposync.ActionDelete && mayBeOutdated(ctx, r) {
+			d.miss("'%s' was not brought up to date", r.Action.Repo.TargetPath)
+		}
+	}
+	reported := resultPaths(d.synced, "")
 	for _, action := range d.planned {
 		path := action.Repo.TargetPath
 		if action.Type == reposync.ActionDelete || path == "" {
@@ -160,6 +167,9 @@ func (d *deferredSync) findUnread(ctx context.Context, accessConfigs []string) {
 		if _, err := os.Stat(path); err != nil {
 			d.miss("'%s' is not there", path)
 			continue
+		}
+		if !reported.has(path, "") {
+			d.miss("'%s' was not synced", path)
 		}
 		if _, err := os.Lstat(filepath.Join(path, DefaultConfigFile)); !os.IsNotExist(err) && !d.read.has(path, "") {
 			d.miss("the config in '%s' was not synced", path)
@@ -170,6 +180,28 @@ func (d *deferredSync) findUnread(ctx context.Context, accessConfigs []string) {
 			d.miss("the config in '%s' was not synced", dir)
 		}
 	}
+}
+
+// mayBeOutdated reports whether a repository that synced without an error can
+// still hold an older config than its remote. A skipped update is no error, and
+// a fetch leaves the working tree as it was. The executor collects PostStatus
+// only from a repository it really updated.
+func mayBeOutdated(ctx context.Context, r reposync.ActionResult) bool {
+	status := r.PostStatus
+	if status == nil || status.StatusErr != nil || status.BehindBy > 0 || status.HasConflicts {
+		return true
+	}
+	switch r.Action.Strategy {
+	case reposync.StrategyPull, reposync.StrategyRebase:
+		return status.IsDirty // both refuse a dirty tree, so it was not updated
+	case reposync.StrategyFetch:
+		// Without an upstream, nothing tells how far behind the branch is.
+		path := r.Action.Repo.TargetPath
+		return exec.CommandContext(ctx, "git", "-C", path, "rev-parse", "--verify", "--quiet", "@{upstream}").Run() != nil // #nosec G204 -- fixed git query for a selected repository.
+	case reposync.StrategyReset, reposync.StrategyClone:
+		// Both replace the working tree with the remote state.
+	}
+	return false
 }
 
 func (d *deferredSync) recordAccess(ctx context.Context, accessConfigs []string) error {

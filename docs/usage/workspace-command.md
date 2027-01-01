@@ -243,7 +243,7 @@ git -C /path/to/repo config --local workflow.integrationBranch master
 | `reset`  | git fetch + reset --hard (기본값) |
 | `pull`   | git pull                          |
 | `fetch`  | git fetch만                       |
-| `rebase` | git pull --rebase                 |
+| `rebase` | git fetch + rebase                |
 | `clone`  | 기존 폴더를 지우고 다시 clone     |
 
 기본값인 `reset`과 `clone`은 커밋하지 않은 수정과 push하지 않은 커밋을 지웁니다. 로컬 작업이
@@ -297,7 +297,9 @@ forge workspace의 `cleanupOrphans`는 그 workspace 디렉터리 바로 아래�
 표시하며, 이전에 기록한 읽기 전용 표시도 해제하지 않습니다.
 
 - 읽지 못한 config나 목록을 조회하지 못한 workspace가 있을 때
-- 받지 못했거나 동기화에 실패한 저장소가 있을 때
+- 받지 못했거나 동기화에 실패했거나 도중에 취소한 저장소가 있을 때
+- 원격의 최신 상태로 맞추지 못한 저장소가 있을 때. 커밋하지 않은 파일이 있어 `pull`이나
+  `rebase`를 건너뛴 저장소와, `fetch`만 해서 원격보다 뒤처진 저장소가 여기에 해당합니다.
 - `--recursive-depth`를 넘는 등의 이유로 동기화하지 않은 config가 있을 때
 
 이 옵션이 없으면 저장소 안의 config를 읽지 않으므로, 그 config에만 있는 선언은 삭제를 막지
