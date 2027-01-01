@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/gizzahub/gzh-cli-gitforge/internal/gitcmd"
 )
 
 // DirectoryStructure defines how clone destinations are organized.
@@ -354,7 +356,32 @@ func (c *client) resolveCloneDestination(url, baseDir string, structure Director
 }
 
 // extractUserFromURL extracts the user/organization name from a Git URL.
+// Credentials in the URL never become part of the name. Without them the same
+// URL gives the same name.
 func extractUserFromURL(url string) string {
+	user := userFromURL(url)
+	shown := gitcmd.RedactURL(strings.TrimSpace(url))
+	if userFromURL(shown) == user && !gitcmd.HasTokenParam(url) {
+		return user
+	}
+
+	// Cut the query from the redacted URL first, because StripURLSecrets also
+	// drops the scheme that userFromURL goes by.
+	if end := strings.IndexAny(shown, "?#"); end >= 0 {
+		shown = shown[:end]
+	}
+	user = userFromURL(shown)
+	if strings.Contains(user, "***") {
+		user = userFromURL(gitcmd.StripURLSecrets(strings.TrimSpace(url)))
+	}
+	if strings.Contains(user, "***") {
+		return ""
+	}
+	return user
+}
+
+// userFromURL returns the user part of the URL as it is written.
+func userFromURL(url string) string {
 	url = strings.TrimSpace(url)
 
 	// Remove .git suffix

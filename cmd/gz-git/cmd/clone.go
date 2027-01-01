@@ -371,7 +371,7 @@ func displayCloneResultsStructured(result *repository.BulkCloneResult, format st
 
 	for _, repo := range result.Repositories {
 		item := CloneRepositoryJSONItem{
-			URL:        repo.URL,
+			URL:        gitcmd.RedactURL(repo.URL),
 			Path:       repo.RelativePath,
 			Status:     repo.Status,
 			Branch:     repo.Branch,
