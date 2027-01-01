@@ -277,7 +277,8 @@ configs nearest first, in name order within one depth.
 - **`--push`** includes the nested repositories that are not read-only.
 - **`--recurse-workspaces`** reads the configs inside synced repositories with
   the same walk. They do not inherit the strategy of the config outside. The
-  config of such a repository counts as the root of the tree below it.
+  config of such a repository counts as the root of the tree below it, except
+  that its `configLink`s never replace a file that is not a link.
   `--recursive-depth` limits only this option, not nested `config` workspaces.
 - **Names**: from the second level on, the workspace of a result carries the way
   there, such as `kids/sub/app`.

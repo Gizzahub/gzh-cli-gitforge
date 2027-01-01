@@ -342,6 +342,66 @@ func TestRecursiveSyncPlansNestedConfigsOfRepository(t *testing.T) {
 	}
 }
 
+// The config of a synced repository links the configs of its own workspaces, but
+// must not replace one that a user wrote.
+func TestRecursiveSyncKeepsConfigInPlaceOfLink(t *testing.T) {
+	lib := testutil.TempWorktreeWithBareOrigin(t)
+	dev := testutil.TempWorktreeWithBareOrigin(t)
+	writeSyncKindConfig(t, dev.Clone, "workspaces:\n"+gitWorkspace("lib", lib.Origin)+"    configLink: ./shared.yaml\n")
+	writeStrategyConfig(t, filepath.Join(dev.Clone, "shared.yaml"), "repositories: []\n")
+	writeStrategyConfig(t, filepath.Join(dev.Clone, ".gitignore"), "lib/\n")
+	runGit(t, dev.Clone, "add", ".")
+	runGit(t, dev.Clone, "commit", "-q", "-m", "configs")
+	runGit(t, dev.Clone, "push", "-q", "origin", "HEAD")
+
+	const own = "# mine\nrepositories: []\n"
+	nested := map[string]string{
+		".": "workspaces:\n" + nestedEntry("kids", entryRecursive), "kids": "workspaces:\n" + gitWorkspace("dev", dev.Origin),
+	}
+	readOnly := map[string]string{
+		".": "workspaces:\n" + nestedEntry("kids", entryReadOnly), "kids": "workspaces:\n" + gitWorkspace("dev", dev.Origin),
+	}
+	for _, tc := range []struct {
+		name     string
+		configs  map[string]string
+		dev      string
+		own      string // the config in lib before the sync, if any
+		wantLink bool
+	}{
+		{name: "repository of the root", configs: map[string]string{".": "workspaces:\n" + gitWorkspace("dev", dev.Origin)}, dev: "dev", own: own},
+		{name: "nested repository", configs: nested, dev: "kids/dev", own: own},
+		{name: "read-only above", configs: readOnly, dev: "kids/dev", own: own},
+		{name: "no config there", configs: nested, dev: "kids/dev", wantLink: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := writeNestedTree(t, tc.configs)
+			dir := filepath.Join(root, filepath.FromSlash(tc.dev))
+			runGit(t, root, "clone", "-q", dev.Origin, dir)
+			runGit(t, root, "clone", "-q", lib.Origin, filepath.Join(dir, "lib"))
+			file := filepath.Join(dir, "lib", DefaultConfigFile)
+			if tc.own != "" {
+				writeStrategyConfig(t, file, tc.own)
+			}
+
+			output, err := runSyncForExit(t, root, "--recurse-workspaces")
+			if err != nil {
+				t.Errorf("sync: %v\n%s", err, output)
+			}
+			if isLink, linkErr := config.IsConfigSymlink(file); linkErr != nil || isLink != tc.wantLink {
+				t.Errorf("config is a symlink: %v, error = %v, want %v\n%s", isLink, linkErr, tc.wantLink, output)
+			}
+			if tc.own != "" {
+				if got, readErr := os.ReadFile(file); readErr != nil || string(got) != tc.own {
+					t.Errorf("config = %q, error = %v, want it unchanged", got, readErr)
+				}
+			}
+			if got := strings.Contains(output, "Not linking"); got == tc.wantLink {
+				t.Errorf("output reports a skipped link: %v\n%s", got, output)
+			}
+		})
+	}
+}
+
 // Configs are linked or bootstrapped for the workspaces of the root only. One
 // that is missing further down is reported, not created.
 func TestNestedSyncWritesNoMissingConfig(t *testing.T) {

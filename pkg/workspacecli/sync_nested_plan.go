@@ -10,6 +10,7 @@ import (
 	"io"
 	"maps"
 	"net/url"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -220,28 +221,56 @@ func (p configTreePlanner) planNode(ctx context.Context, node *config.ConfigNode
 // Sync links configs for the root's own workspaces only, so the copy has none,
 // and a link that is not there yet is reported.
 func (p configTreePlanner) withoutConfigLinks(node *config.ConfigNode) *config.Config {
-	cfg := *node.Config
-	cfg.Workspaces = maps.Clone(cfg.Workspaces)
+	return dropConfigLinks(node.Config, node.Dir, func(_ config.WorkspaceType, file, link string) bool {
+		if linked, err := config.IsConfigSymlink(file); err != nil || !linked {
+			fmt.Fprintf(p.out, "  ⚠️  Not linking %s to %s: only the root config links configs\n", file, link)
+		}
+		return true
+	})
+}
+
+// keepUserConfigs returns cfg, the config in dir, for the git planner without
+// the configLinks that would replace a file. The forge planner refuses those.
+func keepUserConfigs(cfg *config.Config, dir string, out io.Writer) *config.Config {
+	return dropConfigLinks(cfg, dir, func(kind config.WorkspaceType, file, link string) bool {
+		if kind != config.WorkspaceTypeGit {
+			return false
+		}
+		info, err := os.Lstat(file)
+		if os.IsNotExist(err) || err == nil && info.Mode()&os.ModeSymlink != 0 {
+			return false
+		}
+		fmt.Fprintf(out, "  ⚠️  Not linking %s to %s: the file there is not a link\n", file, link)
+		return true
+	})
+}
+
+// dropConfigLinks returns a copy of cfg, the config in dir, without the
+// configLinks that drop selects by the kind of workspace, the file to link and
+// the link. cfg itself stays as it is.
+func dropConfigLinks(cfg *config.Config, dir string, drop func(kind config.WorkspaceType, file, link string) bool) *config.Config {
+	unlinkedCfg := *cfg
+	unlinkedCfg.Workspaces = maps.Clone(cfg.Workspaces)
 	for _, name := range slices.Sorted(maps.Keys(cfg.Workspaces)) {
 		ws := cfg.Workspaces[name]
-		// Config workspaces are nodes of their own, which no planner links.
 		if ws == nil || ws.ConfigLink == "" {
 			continue
 		}
-		if kind, err := ws.Kind(); err != nil || kind == config.WorkspaceTypeConfig {
+		kind, err := ws.Kind()
+		if err != nil {
 			continue
 		}
-		file := filepath.Join(resolveWorkspacePath(config.WorkspacePathOrName(ws.Path, name), node.Dir), DefaultConfigFile)
-		if linked, err := config.IsConfigSymlink(file); err != nil || !linked {
-			fmt.Fprintf(p.out, "  ⚠️  Not linking %s to %s: only the root config links configs\n", file, ws.ConfigLink)
+		file := filepath.Join(resolveWorkspacePath(config.WorkspacePathOrName(ws.Path, name), dir), DefaultConfigFile)
+		if !drop(kind, file, ws.ConfigLink) {
+			continue
 		}
 		unlinked := *ws
 		unlinked.ConfigLink = ""
 		// A forge workspace without a link would get a generated config instead.
 		unlinked.ChildConfigMode = config.ChildConfigModeNone
-		cfg.Workspaces[name] = &unlinked
+		unlinkedCfg.Workspaces[name] = &unlinked
 	}
-	return &cfg
+	return &unlinkedCfg
 }
 
 // planRepositories plans the repositories list of node, reached through entry.

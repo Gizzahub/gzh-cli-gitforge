@@ -305,7 +305,7 @@ func planChildWorkspaces(ctx context.Context, cfg *config.Config, childDir strin
 		actions = append(actions, keepActionsOffEnclosingConfigDirs(forgeActions, opts.Enclosing, childDir, opts.Out)...)
 	}
 
-	gitActions, err := planGitWorkspaces(ctx, cfg, childDir, opts.Enclosing, opts.Out, opts.Strategy, false)
+	gitActions, err := planGitWorkspaces(ctx, keepUserConfigs(cfg, childDir, opts.Out), childDir, opts.Enclosing, opts.Out, opts.Strategy, false)
 	if err != nil {
 		fail("Failed to plan git workspaces: %w", err)
 	} else {
