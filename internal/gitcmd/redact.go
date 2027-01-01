@@ -45,11 +45,12 @@ func RedactURL(value string) string {
 
 	// Without a scheme: user:secret@host/path and secret@host/path. A colon
 	// after the "@" is scp syntax, whose username is not a secret.
+	// A colon in a value that is clearly a local path starts no password.
 	at := strings.IndexByte(value, '@')
 	colon := strings.IndexByte(value, ':')
 	slash := strings.IndexByte(value, '/')
 	switch {
-	case at > 0 && colon >= 0 && colon < at:
+	case at > 0 && colon >= 0 && colon < at && !isLocalPath(value):
 		last := strings.LastIndexByte(value, '@')
 		value = redactUserInfo("", value[:last]) + value[last:]
 	case at > 0 && colon < 0 && (slash < 0 || at < slash):
@@ -62,6 +63,33 @@ func RedactURL(value string) string {
 // error output of git or a command line.
 func RedactText(text string) string {
 	return urlInText.ReplaceAllStringFunc(text, redactURLs)
+}
+
+// isLocalPath reports whether the value starts like a file path. "//" does not
+// count: it is rather a URL that lost its scheme.
+func isLocalPath(value string) bool {
+	if strings.HasPrefix(value, "/") {
+		return !strings.HasPrefix(value, "//")
+	}
+	return strings.HasPrefix(value, "./") || strings.HasPrefix(value, "../") || strings.HasPrefix(value, "~/")
+}
+
+// HasTokenParam reports whether the URL has a query parameter with a token.
+func HasTokenParam(url string) bool {
+	return sensitiveParam.MatchString(url)
+}
+
+// StripURLSecrets removes what RedactURL hides, for text that is derived from a
+// URL and outlives it, such as a directory name. The result is not a remote.
+func StripURLSecrets(url string) string {
+	url = RedactURL(url)
+	if end := strings.IndexAny(url, "?#"); end >= 0 {
+		url = url[:end]
+	}
+	if at := strings.LastIndex(url, redacted+"@"); at >= 0 {
+		url = url[at+len(redacted+"@"):]
+	}
+	return url
 }
 
 // redactURLs hides the credentials of every URL in value. Another URL can

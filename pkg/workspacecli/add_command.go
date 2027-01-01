@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/spf13/cobra"
 	"gopkg.in/yaml.v3"
@@ -119,7 +118,7 @@ func (f CommandFactory) runAdd(cmd *cobra.Command, opts *AddOptions) error {
 		return err
 	}
 
-	fmt.Fprintf(cmd.OutOrStdout(), "✓ Added %s to %s\n", hideURLName(name, opts.URL), configPath)
+	fmt.Fprintf(cmd.OutOrStdout(), "✓ Added %s to %s\n", name, configPath)
 	return nil
 }
 
@@ -195,7 +194,7 @@ func appendRepoEntry(config map[string]any, name, url, path string) error {
 			return fmt.Errorf("repository with URL %q already exists", gitcmd.RedactURL(url))
 		}
 		if rm["path"] == path || rm["targetPath"] == path {
-			return fmt.Errorf("repository with path %q already exists", hideURLName(path, url))
+			return fmt.Errorf("repository with path %q already exists", path)
 		}
 	}
 
@@ -205,13 +204,6 @@ func appendRepoEntry(config map[string]any, name, url, path string) error {
 		"path": path,
 	})
 	return nil
-}
-
-// hideURLName redacts a name or path that was derived from url. The name of a
-// URL without a path, such as https://user:secret@host, is its authority and
-// carries the credentials.
-func hideURLName(text, url string) string {
-	return strings.ReplaceAll(text, extractRepoName(url), extractRepoName(gitcmd.RedactURL(url)))
 }
 
 func loadOrCreateConfig(path string) (map[string]any, error) {
@@ -248,7 +240,17 @@ func writeConfig(path string, config map[string]any) error {
 	return os.WriteFile(path, data, 0o600)
 }
 
+// extractRepoName returns the last part of url. It is written to the config and
+// names the checkout directory, so credentials in the URL never become part of it.
 func extractRepoName(url string) string {
+	name := lastURLPart(url)
+	if name == lastURLPart(gitcmd.RedactURL(url)) && !gitcmd.HasTokenParam(url) {
+		return name
+	}
+	return lastURLPart(gitcmd.StripURLSecrets(url))
+}
+
+func lastURLPart(url string) string {
 	// Handle various URL formats
 	// git@github.com:user/repo.git -> repo
 	// https://github.com/user/repo.git -> repo

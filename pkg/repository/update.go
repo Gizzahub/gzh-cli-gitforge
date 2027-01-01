@@ -527,11 +527,33 @@ func getValidStrategies() string {
 // - git@github.com:user/repo.git → repo
 // - ssh://git@server.com/user/repo.git → repo
 //
+// Credentials in the URL never become part of the name.
+//
 // Example:
 //
 //	name, err := ExtractRepoNameFromURL("https://github.com/user/my-repo.git")
 //	// name == "my-repo"
 func ExtractRepoNameFromURL(repoURL string) (string, error) {
+	name, err := repoNameFromURL(repoURL)
+	if err != nil {
+		return "", err
+	}
+	shown, err := repoNameFromURL(gitcmd.RedactURL(repoURL))
+	if err == nil && shown == name && !gitcmd.HasTokenParam(repoURL) {
+		return name, nil
+	}
+
+	// The name carries a credential if redacting the URL changes it. A token
+	// with a "/" can also end up in the name where redaction does not reach.
+	name, err = repoNameFromURL(gitcmd.StripURLSecrets(strings.TrimSpace(repoURL)))
+	if err != nil || strings.Contains(name, "***") {
+		return "", fmt.Errorf("no repository name in URL: %s", gitcmd.RedactURL(repoURL))
+	}
+	return name, nil
+}
+
+// repoNameFromURL returns the last part of the URL as it is written.
+func repoNameFromURL(repoURL string) (string, error) {
 	if repoURL == "" {
 		return "", fmt.Errorf("repository URL cannot be empty")
 	}

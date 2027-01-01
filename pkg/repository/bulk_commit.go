@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/gizzahub/gzh-cli-gitforge/internal/gitcmd"
 )
 
 // BulkCommitOptions configures bulk commit operations.
@@ -540,7 +542,7 @@ func (c *client) executeCommit(ctx context.Context, repoPath, message string, st
 	cmd.Dir = repoPath
 	output, err := cmd.CombinedOutput()
 	if err != nil {
-		return "", fmt.Errorf("failed to commit: %w\nOutput: %s", err, string(output))
+		return "", fmt.Errorf("failed to commit: %w\nOutput: %s", err, gitcmd.RedactText(string(output)))
 	}
 
 	// Get commit hash

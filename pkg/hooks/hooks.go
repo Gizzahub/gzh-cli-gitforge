@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gizzahub/gzh-cli-gitforge/internal/gitcmd"
 	"github.com/gizzahub/gzh-cli-gitforge/pkg/config"
 )
 
@@ -44,6 +45,13 @@ func Execute(ctx context.Context, hooks *config.Hooks, phase, workDir string, lo
 	return ExecuteCommands(ctx, commands, workDir, logger)
 }
 
+// redactedError hides URL credentials in the text of an error, which names the
+// executable if that cannot be started.
+type redactedError struct{ err error }
+
+func (e redactedError) Error() string { return gitcmd.RedactText(e.err.Error()) }
+func (e redactedError) Unwrap() error { return e.err }
+
 // ExecuteCommands runs a list of commands in the specified directory.
 // Returns error if any command fails.
 func ExecuteCommands(ctx context.Context, commands []string, workDir string, logger Logger) error {
@@ -73,11 +81,11 @@ func ExecuteCommands(ctx context.Context, commands []string, workDir string, log
 		cancel()
 
 		if err != nil {
-			return fmt.Errorf("hook %q failed: %w (output: %s)", cmd, err, strings.TrimSpace(string(output)))
+			return fmt.Errorf("hook %q failed: %w (output: %s)", gitcmd.RedactText(cmd), redactedError{err}, gitcmd.RedactText(strings.TrimSpace(string(output))))
 		}
 
 		if logger != nil && len(output) > 0 {
-			logger.Info("hook completed", "command", cmd, "output", strings.TrimSpace(string(output)))
+			logger.Info("hook completed", "command", gitcmd.RedactText(cmd), "output", gitcmd.RedactText(strings.TrimSpace(string(output))))
 		}
 	}
 
@@ -177,7 +185,7 @@ func HasUnsafeCharacters(cmd string) bool {
 func ValidateCommands(commands []string) error {
 	for _, cmd := range commands {
 		if HasUnsafeCharacters(cmd) {
-			return fmt.Errorf("command %q contains shell special characters (pipes, redirects, etc.) - use a script instead", cmd)
+			return fmt.Errorf("command %q contains shell special characters (pipes, redirects, etc.) - use a script instead", gitcmd.RedactText(cmd))
 		}
 	}
 	return nil

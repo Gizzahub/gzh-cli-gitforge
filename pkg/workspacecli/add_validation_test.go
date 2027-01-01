@@ -39,7 +39,7 @@ func runAddCmdOutput(t *testing.T, workDir string, args ...string) (string, erro
 }
 
 func TestWorkspaceAdd_HidesCredentials(t *testing.T) {
-	// A URL without a path makes the credentials part of the derived name.
+	// The name comes from the last part of the URL, which holds the credentials.
 	const url = "https://u:SECRET@host.invalid"
 	dir := t.TempDir()
 	cfg := filepath.Join(dir, DefaultConfigFile)
@@ -48,8 +48,8 @@ func TestWorkspaceAdd_HidesCredentials(t *testing.T) {
 	if err != nil {
 		t.Fatalf("add failed: %v", err)
 	}
-	if !strings.Contains(out, "Added u:***@host.invalid to") || strings.Contains(out, "SECRET") {
-		t.Errorf("output = %q, want the redacted name", out)
+	if !strings.Contains(out, "Added host.invalid to") || strings.Contains(out, "SECRET") {
+		t.Errorf("output = %q, want the name without credentials", out)
 	}
 	data, err := os.ReadFile(cfg)
 	if err != nil {

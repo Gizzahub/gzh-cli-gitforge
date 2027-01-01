@@ -818,7 +818,7 @@ func checkoutResolvedBranchBeforeUpdate(ctx context.Context, targetPath, branch 
 	cmd.Env = append(os.Environ(), env...)
 	output, err := cmd.CombinedOutput()
 	if err != nil {
-		return fmt.Errorf("fetch configured branch %q before update: %w (output: %s)", branch, err, strings.TrimSpace(string(output)))
+		return fmt.Errorf("fetch configured branch %q before update: %w (output: %s)", branch, err, gitcmd.RedactText(strings.TrimSpace(string(output))))
 	}
 	localRef := "refs/heads/" + branch
 	if localBranchExists(ctx, targetPath, localRef) {
@@ -838,7 +838,7 @@ func checkoutResolvedBranchBeforeUpdate(ctx context.Context, targetPath, branch 
 	}
 	output, err = cmd.CombinedOutput()
 	if err != nil {
-		return fmt.Errorf("switch to configured branch %q: %w (output: %s)", branch, err, strings.TrimSpace(string(output)))
+		return fmt.Errorf("switch to configured branch %q: %w (output: %s)", branch, err, gitcmd.RedactText(strings.TrimSpace(string(output))))
 	}
 	current, err := symbolicBranch(ctx, targetPath)
 	if err != nil {
@@ -947,7 +947,7 @@ func checkoutBranch(ctx context.Context, repoPath, branch string, logger repo.Lo
 			cmd := exec.CommandContext(ctx, "git", "-C", repoPath, "checkout", b) // #nosec G204 -- b passed here is validated by SanitizeBranchName; no shell is used.
 			output, err := cmd.CombinedOutput()
 			if err != nil {
-				lastErr = fmt.Errorf("git checkout %s failed: %w (output: %s)", b, err, string(output))
+				lastErr = fmt.Errorf("git checkout %s failed: %w (output: %s)", b, err, gitcmd.RedactText(string(output)))
 				logger.Debug("branch checkout failed, trying next: %s -> %s: %v", repoPath, b, lastErr)
 				continue
 			}

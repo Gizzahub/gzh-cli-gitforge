@@ -2990,7 +2990,7 @@ func pushOneRepo(ctx context.Context, target pushTarget) pushResult {
 		return pushResult{
 			Path:    repoPath,
 			Commits: count,
-			Error:   fmt.Errorf("push failed: %s", strings.TrimSpace(string(pushOutput))),
+			Error:   fmt.Errorf("push failed: %s", gitcmd.RedactText(strings.TrimSpace(string(pushOutput)))),
 		}
 	}
 
