@@ -214,6 +214,10 @@ func readAccessConfig(configPath, canonicalConfig string) (cfg Config, bases []s
 // workspace or listed repository at or below dirPath, whether or not a sync
 // acts on it. A list that a sync generated does not count.
 //
+// The configs of config workspaces count too, at any depth, and also those
+// that sync.recursive does not turn on. A config inside a forge or git
+// workspace counts only when it lies above dirPath or is one of configPaths.
+//
 // ownerReadOnly says that the workspace asking is itself read-only. Its own
 // declaration does not stop it from cleaning up. A config that cannot be read
 // is an error, and the directory must then stay as well.
@@ -224,7 +228,21 @@ func WorkspaceRemovalVeto(dirPath string, ownerReadOnly bool, configPaths ...str
 	}
 	owner := filepath.Dir(dirAbs)
 
-	visit := func(configPath, declared string, access WorkspaceAccess) error {
+	above, aboveErr := ancestorAccessConfigs(dirPath)
+	errs := []error{aboveErr}
+	queue := slices.Concat(above, configPaths)
+
+	visit := func(configPath, declared string, ws *Workspace) error {
+		access := WorkspaceAccess("")
+		if ws != nil {
+			access = ws.Access
+			child, err := childAccessConfig(declared, ws)
+			if err != nil {
+				errs = append(errs, err)
+			} else if child != "" {
+				queue = append(queue, child)
+			}
+		}
 		if pathContains(declared, dirAbs) {
 			if !access.IsValid() {
 				return fmt.Errorf("workspace at %s has invalid access %q", declared, access)
@@ -239,15 +257,50 @@ func WorkspaceRemovalVeto(dirPath string, ownerReadOnly bool, configPaths ...str
 		return nil
 	}
 
-	above, aboveErr := ancestorAccessConfigs(dirPath)
-	errs := []error{aboveErr}
-	for _, configPath := range slices.Concat(above, configPaths) {
+	// A config counts once for each directory it is linked into, because its
+	// relative paths may start there. That also ends a cycle of config
+	// workspaces. An error does not end the search: a later config may still
+	// give the reason.
+	type place struct{ file, dir string }
+	seen := map[place]bool{}
+	for i := 0; i < len(queue); i++ {
+		configPath := queue[i]
+		file, fileErr := canonicalWorkspacePath(configPath)
+		dir, dirErr := canonicalWorkspacePath(filepath.Dir(configPath))
+		if err := errors.Join(fileErr, dirErr); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		if seen[place{file, dir}] {
+			continue
+		}
+		seen[place{file, dir}] = true
+		// Each config starts its own parent chain. A child whose `parent:`
+		// names the config that led here is no cycle.
 		errs = append(errs, visitDeclaredWorkspaces(configPath, map[string]bool{}, visit))
 		if reason != "" {
 			return reason, nil
 		}
 	}
 	return "", errors.Join(errs...)
+}
+
+// childAccessConfig returns the config in dir, the directory of ws, when ws is
+// a config workspace. It returns "" for any other workspace and when dir holds
+// no config. A link that leads nowhere is returned, so that reading it fails.
+func childAccessConfig(dir string, ws *Workspace) (string, error) {
+	// An entry whose type conflicts with its source fits no kind. Its config
+	// may still declare something, so it is read as well.
+	if kind, err := ws.Kind(); err == nil && kind != WorkspaceTypeConfig {
+		return "", nil
+	}
+	path := ChildConfigPath(dir)
+	if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	} else if err != nil {
+		return "", fmt.Errorf("find the config of workspace %s: %w", dir, err)
+	}
+	return path, nil
 }
 
 // generatedListOf reports whether configPath is the repository list a sync
@@ -295,8 +348,8 @@ func declaredRepositories(canonicalConfig string) ([]string, error) {
 
 // visitDeclaredWorkspaces calls visit for every workspace and every listed
 // repository a config declares, nested ones and those of its parents included.
-// A listed repository declares no access.
-func visitDeclaredWorkspaces(configPath string, visited map[string]bool, visit func(configPath, declared string, access WorkspaceAccess) error) error {
+// For a listed repository ws is nil.
+func visitDeclaredWorkspaces(configPath string, visited map[string]bool, visit func(configPath, declared string, ws *Workspace) error) error {
 	canonicalConfig, err := enterAccessConfig(configPath, visited)
 	if err != nil {
 		return err
@@ -311,8 +364,8 @@ func visitDeclaredWorkspaces(configPath string, visited map[string]bool, visit f
 	if err != nil {
 		return err
 	}
-	visitHere := func(declared string, access WorkspaceAccess) error {
-		return visit(configPath, declared, access)
+	visitHere := func(declared string, ws *Workspace) error {
+		return visit(configPath, declared, ws)
 	}
 	for _, base := range bases {
 		if err := visitWorkspaceMap(base, cfg.Workspaces, visitHere); err != nil {
@@ -337,7 +390,7 @@ func visitDeclaredWorkspaces(configPath string, visited map[string]bool, visit f
 	return nil
 }
 
-func visitWorkspaceMap(base string, workspaces map[string]*Workspace, visit func(declared string, access WorkspaceAccess) error) error {
+func visitWorkspaceMap(base string, workspaces map[string]*Workspace, visit func(declared string, ws *Workspace) error) error {
 	for name, ws := range workspaces {
 		if ws == nil {
 			continue
@@ -346,7 +399,7 @@ func visitWorkspaceMap(base string, workspaces map[string]*Workspace, visit func
 		if err != nil {
 			return err
 		}
-		if err := visit(declared, ws.Access); err != nil {
+		if err := visit(declared, ws); err != nil {
 			return err
 		}
 		if err := visitWorkspaceMap(declared, ws.Workspaces, visit); err != nil {
@@ -356,13 +409,13 @@ func visitWorkspaceMap(base string, workspaces map[string]*Workspace, visit func
 	return nil
 }
 
-func visitRepositoryList(base string, repositories []string, visit func(declared string, access WorkspaceAccess) error) error {
+func visitRepositoryList(base string, repositories []string, visit func(declared string, ws *Workspace) error) error {
 	for _, path := range repositories {
 		declared, err := canonicalWorkspacePath(resolveWorkspaceAccessPath(base, path))
 		if err != nil {
 			return err
 		}
-		if err := visit(declared, ""); err != nil {
+		if err := visit(declared, nil); err != nil {
 			return err
 		}
 	}

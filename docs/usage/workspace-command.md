@@ -218,6 +218,8 @@ strategy가 `reset`이나 `reclone`인 저장소에 원격에 없는 로컬 커�
 - 미리보기는 fetch하지 않으므로 마지막으로 fetch한 상태와 비교합니다. 비교할 원격 브랜치가 없으면
   `could not be checked`로 표시합니다.
 - 경고만 표시하며 실행 여부와 종료 코드는 바꾸지 않습니다. 실행 전에 확인하려면 `--interactive`를 쓰세요.
+- `--recurse-workspaces`가 저장소 안에서 찾은 config의 저장소는 미리보기에 나오지 않습니다. 그 config를
+  실행하기 직전에 같은 방식으로 세어 경고하고 바로 실행하므로, `--interactive`로도 멈출 수 없습니다.
 
 `pull`, `fetch`, `rebase`, `skip`은 로컬 커밋을 지우지 않으므로 이 경고가 없습니다.
 
@@ -320,6 +322,7 @@ Git 저장소를 지웁니다. 다음 경로는 지우지 않고, 남긴 이유�
 - 다른 항목이 동기화하는 저장소이거나 그런 저장소가 들어 있는 디렉터리
 - config에 선언된 workspace나 `repositories:` 항목이거나 그것이 들어 있는 디렉터리. 그 항목이
   아무것도 동기화하지 않거나 `enabled: false`여도 적용되며, 자동 생성된 자식 config의 목록은 선언으로 보지 않습니다.
+  config workspace의 config에 있는 선언도 깊이나 `sync.recursive`와 관계없이 포함합니다.
 - 이 workspace가 아닌 다른 항목이 `access: read-only`로 선언한 경로
 - config를 읽을 수 없어 위 조건을 판정하지 못한 경로
 

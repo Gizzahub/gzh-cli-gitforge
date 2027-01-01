@@ -24,7 +24,7 @@ const originHeadRef = "refs/remotes/origin/HEAD"
 // commits. A repository that cannot be checked gets a warning too, because
 // silence would read as "checked and safe".
 //
-// The preview does not fetch, so the count is against the last fetched refs.
+// Nothing is fetched before this check, so the count is against the last fetched refs.
 func discardedCommitsWarning(ctx context.Context, action reposync.Action) string {
 	// ParseStrategy also maps the former name of reclone. The executor refuses
 	// an unknown strategy, so nothing is lost there.

@@ -251,6 +251,16 @@ func runChildSync(ctx context.Context, childDir string, opts recursiveSyncOpts) 
 		return
 	}
 
+	// These repositories were unknown when the preview of the run was shown.
+	for _, action := range allActions {
+		if action.Type == reposync.ActionDelete {
+			continue
+		}
+		if warning := discardedCommitsWarning(ctx, action); warning != "" {
+			fmt.Fprintf(opts.Out, "  ⚠️  %s: %s\n", action.Repo.Name, warning)
+		}
+	}
+
 	// Execute sync
 	staticPlanner := &precomputedPlanner{actions: allActions}
 	executor := reposync.GitExecutor{}

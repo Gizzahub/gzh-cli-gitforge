@@ -312,6 +312,45 @@ func TestSyncPreviewsIgnoreEnclosingRepository(t *testing.T) {
 	}
 }
 
+// A repository that --recurse-workspaces finds is in no preview. The warning
+// comes before its config runs, and only when the strategy discards commits.
+func TestRunChildSyncWarnsAboutDiscardedCommits(t *testing.T) {
+	const warning = "app: 1 local commit not on "
+	for _, tc := range []struct {
+		strategy string
+		readOnly bool
+		warns    bool
+	}{
+		{strategy: "reset", warns: true},
+		{strategy: "reclone", warns: true},
+		{strategy: "pull"},
+		{strategy: "reset", readOnly: true},
+	} {
+		t.Run(fmt.Sprintf("%s, readOnly=%v", tc.strategy, tc.readOnly), func(t *testing.T) {
+			work := localWorkFixture(t)
+			child := t.TempDir()
+			writeStrategyConfig(t, filepath.Join(child, DefaultConfigFile), work.repositories(tc.strategy))
+
+			var out bytes.Buffer
+			runChildSync(t.Context(), child, recursiveSyncOpts{
+				MaxDepth: 1,
+				Visited:  map[string]bool{},
+				Out:      &out,
+				ReadOnly: tc.readOnly,
+				Parallel: 1,
+			})
+			if kept := work.kept(t); kept == tc.warns {
+				t.Errorf("local work kept = %v\n%s", kept, out.String())
+			}
+			if !tc.warns {
+				assertNoCommitWarning(t, "child sync", out.String())
+			} else if !strings.Contains(out.String(), warning) {
+				t.Errorf("output lacks %q:\n%s", warning, out.String())
+			}
+		})
+	}
+}
+
 // The warning only informs: the dry run keeps the commits, the sync still
 // discards them, and both succeed.
 func TestSyncWarnsAboutDiscardedCommitsAndStillRuns(t *testing.T) {

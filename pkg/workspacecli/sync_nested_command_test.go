@@ -474,7 +474,8 @@ func TestRecursiveSyncKeepsConfigWrittenByHook(t *testing.T) {
 }
 
 // A forge workspace that keeps the config of a user is synced like the others,
-// and its orphan cleanup spares what that config declares.
+// and its orphan cleanup spares what that config declares, itself or through a
+// config workspace.
 func TestRecursiveSyncKeepsConfigOfForgeWorkspace(t *testing.T) {
 	repo := testutil.TempWorktreeWithBareOrigin(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -494,10 +495,11 @@ func TestRecursiveSyncKeepsConfigOfForgeWorkspace(t *testing.T) {
 	root := writeNestedTree(t, map[string]string{".": "workspaces:\n" + gitWorkspace("dev", dev)})
 	dir := filepath.Join(root, "dev")
 	runGit(t, root, "clone", "-q", dev, dir)
-	for _, name := range []string{"mine", "orphan"} {
+	for _, name := range []string{"mine", "indirect", "orphan"} {
 		runGit(t, root, "clone", "-q", repo.Origin, filepath.Join(dir, "kept", name))
 	}
-	own := "# mine\n" + listRepo("mine", "mine", repo.Origin, "")
+	own := "# mine\n" + listRepo("mine", "mine", repo.Origin, "") + "workspaces:\n  tools:\n    path: tools\n    type: config\n"
+	writeStrategyConfig(t, filepath.Join(dir, "kept", "tools", DefaultConfigFile), listRepo("indirect", "../indirect", repo.Origin, ""))
 	file := filepath.Join(dir, "kept", DefaultConfigFile)
 	writeStrategyConfig(t, file, own)
 
@@ -511,7 +513,7 @@ func TestRecursiveSyncKeepsConfigOfForgeWorkspace(t *testing.T) {
 	if isLink, linkErr := config.IsConfigSymlink(filepath.Join(dir, "linked", DefaultConfigFile)); linkErr != nil || !isLink {
 		t.Errorf("the other workspace is linked: %v, error = %v", isLink, linkErr)
 	}
-	for path, want := range map[string]bool{"kept/app": true, "linked/app": true, "kept/mine": true, "kept/orphan": false} {
+	for path, want := range map[string]bool{"kept/app": true, "linked/app": true, "kept/mine": true, "kept/indirect": true, "kept/orphan": false} {
 		if _, statErr := os.Stat(filepath.Join(dir, filepath.FromSlash(path), ".git")); (statErr == nil) != want {
 			t.Errorf("%s exists: %v, want %v", path, statErr == nil, want)
 		}
