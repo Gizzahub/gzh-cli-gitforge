@@ -230,17 +230,30 @@ func WorkspaceRemovalVeto(dirPath string, ownerReadOnly bool, configPaths ...str
 
 	above, aboveErr := ancestorAccessConfigs(dirPath)
 	errs := []error{aboveErr}
-	queue := slices.Concat(above, configPaths)
+	// trail holds the directories of the configs that led to a config.
+	type step struct {
+		configPath string
+		trail      []string
+	}
+	var queue []step
+	for _, configPath := range slices.Concat(above, configPaths) {
+		queue = append(queue, step{configPath: configPath})
+	}
+	var trail []string // of the config being read, itself included
 
-	visit := func(configPath, declared string, ws *Workspace) error {
+	visit := func(configPath, written string, ws *Workspace) error {
+		declared, err := canonicalWorkspacePath(written)
+		if err != nil {
+			return err
+		}
 		access := WorkspaceAccess("")
 		if ws != nil {
 			access = ws.Access
-			child, err := childAccessConfig(declared, ws)
+			child, err := childAccessConfig(written, ws)
 			if err != nil {
 				errs = append(errs, err)
 			} else if child != "" {
-				queue = append(queue, child)
+				queue = append(queue, step{child, trail})
 			}
 		}
 		if pathContains(declared, dirAbs) {
@@ -257,24 +270,31 @@ func WorkspaceRemovalVeto(dirPath string, ownerReadOnly bool, configPaths ...str
 		return nil
 	}
 
-	// A config counts once for each directory it is linked into, because its
-	// relative paths may start there. That also ends a cycle of config
-	// workspaces. An error does not end the search: a later config may still
-	// give the reason.
+	// A config counts once for each path that leads to its directory, because
+	// its relative paths may start there. Links can spell such a path in endless
+	// ways, so a directory already read is read again only where sync would
+	// enter it: not in a cycle, and not below MaxConfigDepth. An error does not
+	// end the search: a later config may still give the reason.
 	type place struct{ file, dir string }
 	seen := map[place]bool{}
 	for i := 0; i < len(queue); i++ {
-		configPath := queue[i]
+		configPath := queue[i].configPath
 		file, fileErr := canonicalWorkspacePath(configPath)
 		dir, dirErr := canonicalWorkspacePath(filepath.Dir(configPath))
-		if err := errors.Join(fileErr, dirErr); err != nil {
+		written, writtenErr := filepath.Abs(filepath.Dir(configPath))
+		if err := errors.Join(fileErr, dirErr, writtenErr); err != nil {
 			errs = append(errs, err)
 			continue
 		}
-		if seen[place{file, dir}] {
+		if seen[place{file, written}] {
 			continue
 		}
+		if seen[place{file, dir}] && (slices.Contains(queue[i].trail, dir) || len(queue[i].trail) > MaxConfigDepth) {
+			continue
+		}
+		seen[place{file, written}] = true
 		seen[place{file, dir}] = true
+		trail = append(slices.Clone(queue[i].trail), dir)
 		// Each config starts its own parent chain. A child whose `parent:`
 		// names the config that led here is no cycle.
 		errs = append(errs, visitDeclaredWorkspaces(configPath, map[string]bool{}, visit))
@@ -348,8 +368,9 @@ func declaredRepositories(canonicalConfig string) ([]string, error) {
 
 // visitDeclaredWorkspaces calls visit for every workspace and every listed
 // repository a config declares, nested ones and those of its parents included.
-// For a listed repository ws is nil.
-func visitDeclaredWorkspaces(configPath string, visited map[string]bool, visit func(configPath, declared string, ws *Workspace) error) error {
+// For a listed repository ws is nil. The path is passed as written, with its
+// links unresolved: paths in the config of a linked directory start at the link.
+func visitDeclaredWorkspaces(configPath string, visited map[string]bool, visit func(configPath, written string, ws *Workspace) error) error {
 	canonicalConfig, err := enterAccessConfig(configPath, visited)
 	if err != nil {
 		return err
@@ -364,8 +385,8 @@ func visitDeclaredWorkspaces(configPath string, visited map[string]bool, visit f
 	if err != nil {
 		return err
 	}
-	visitHere := func(declared string, ws *Workspace) error {
-		return visit(configPath, declared, ws)
+	visitHere := func(written string, ws *Workspace) error {
+		return visit(configPath, written, ws)
 	}
 	for _, base := range bases {
 		if err := visitWorkspaceMap(base, cfg.Workspaces, visitHere); err != nil {
@@ -390,32 +411,35 @@ func visitDeclaredWorkspaces(configPath string, visited map[string]bool, visit f
 	return nil
 }
 
-func visitWorkspaceMap(base string, workspaces map[string]*Workspace, visit func(declared string, ws *Workspace) error) error {
+func visitWorkspaceMap(base string, workspaces map[string]*Workspace, visit func(written string, ws *Workspace) error) error {
 	for name, ws := range workspaces {
 		if ws == nil {
 			continue
 		}
-		declared, err := declaredWorkspacePath(base, name, ws)
+		written := resolveWorkspaceAccessPath(base, WorkspacePathOrName(ws.Path, name))
+		if err := visit(written, ws); err != nil {
+			return err
+		}
+		if len(ws.Workspaces) == 0 {
+			continue
+		}
+		// Nested paths may start at a link or at its target.
+		declared, err := canonicalWorkspacePath(written)
 		if err != nil {
 			return err
 		}
-		if err := visit(declared, ws); err != nil {
-			return err
-		}
-		if err := visitWorkspaceMap(declared, ws.Workspaces, visit); err != nil {
-			return err
+		for _, nested := range slices.Compact([]string{written, declared}) {
+			if err := visitWorkspaceMap(nested, ws.Workspaces, visit); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
 }
 
-func visitRepositoryList(base string, repositories []string, visit func(declared string, ws *Workspace) error) error {
+func visitRepositoryList(base string, repositories []string, visit func(written string, ws *Workspace) error) error {
 	for _, path := range repositories {
-		declared, err := canonicalWorkspacePath(resolveWorkspaceAccessPath(base, path))
-		if err != nil {
-			return err
-		}
-		if err := visit(declared, nil); err != nil {
+		if err := visit(resolveWorkspaceAccessPath(base, path), nil); err != nil {
 			return err
 		}
 	}
@@ -424,7 +448,8 @@ func visitRepositoryList(base string, repositories []string, visit func(declared
 
 // workspaceAccessBases returns the directories a config's relative paths may
 // start from. A linked config is read from its target, but `workspace sync`
-// resolves the same paths next to the link, so both readings count.
+// resolves the same paths next to the link, so both readings count. So does the
+// directory as written: when it is a link itself, sync takes ".." from there.
 func workspaceAccessBases(configPath, canonicalConfig string) ([]string, error) {
 	abs, err := filepath.Abs(configPath)
 	if err != nil {
@@ -434,11 +459,13 @@ func workspaceAccessBases(configPath, canonicalConfig string) ([]string, error) 
 	if err != nil {
 		return nil, err
 	}
-	targetDir := filepath.Dir(canonicalConfig)
-	if linkDir == targetDir {
-		return []string{targetDir}, nil
+	bases := []string{filepath.Dir(canonicalConfig)}
+	for _, dir := range []string{linkDir, filepath.Dir(abs)} {
+		if !slices.Contains(bases, dir) {
+			bases = append(bases, dir)
+		}
 	}
-	return []string{targetDir, linkDir}, nil
+	return bases, nil
 }
 
 // workspaceAccessParents resolves `parent:` from every base. With two bases

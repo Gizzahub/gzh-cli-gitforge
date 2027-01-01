@@ -21,7 +21,8 @@ func TestWorkspaceRemovalVetoFollowsConfigWorkspaces(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		files   map[string]string
-		links   map[string]string // directory of the link to that of its target
+		links   map[string]string // config links: directory of the link to that of its target
+		dirs    map[string]string // linked directories: the link to its target
 		configs []string          // passed as configPaths
 		want    string
 		wantErr bool
@@ -86,6 +87,61 @@ func TestWorkspaceRemovalVetoFollowsConfigWorkspaces(t *testing.T) {
 			links: map[string]string{"far/away/first": "far/shared", "org/tools": "far/shared"},
 			want:  declared,
 		},
+		{
+			name:  "linked config workspace directory",
+			files: map[string]string{"org": tools, "far/away/tools": declares},
+			dirs:  map[string]string{"org/tools": "far/away/tools"},
+			want:  declared,
+		},
+		{
+			// The first path to the shared directory does not lead to org/old.
+			name: "one directory linked into two workspaces",
+			files: map[string]string{
+				"org":        "workspaces:\n  first:\n    path: ../far/first\n    type: config\n  later:\n    path: later\n    type: config\n",
+				"org/later":  "workspaces:\n  tools:\n    path: ../tools\n    type: config\n",
+				"far/shared": declares,
+			},
+			dirs: map[string]string{"far/first": "far/shared", "org/tools": "far/shared"},
+			want: declared,
+		},
+		{
+			name: "below a linked config workspace directory",
+			files: map[string]string{
+				"org":                tools,
+				"far/away/tools":     "workspaces:\n  sub:\n    path: sub\n    type: config\n",
+				"far/away/tools/sub": "repositories:\n  - path: ../../old\n    url: https://example.invalid/old.git\n",
+			},
+			dirs: map[string]string{"org/tools": "far/away/tools"},
+			want: declared,
+		},
+		{
+			name: "nested entry of a linked directory",
+			files: map[string]string{
+				"org":            "workspaces:\n  tools:\n    path: tools\n    workspaces:\n      old:\n        path: ../old\n",
+				"far/away/tools": "repositories: []\n",
+			},
+			dirs: map[string]string{"org/tools": "far/away/tools"},
+			want: declared,
+		},
+		{
+			name: "parent of a linked directory",
+			files: map[string]string{
+				"org":            tools,
+				"org/base":       "workspaces:\n  old:\n    path: ../old\n",
+				"far/away/tools": "parent: ../base\n",
+			},
+			dirs: map[string]string{"org/tools": "far/away/tools"},
+			want: declared,
+		},
+		{
+			name: "linked directories that lead to each other",
+			files: map[string]string{
+				"org":   "workspaces:\n  a:\n    path: a\n    type: config\n  b:\n    path: b\n    type: config\n",
+				"far/a": "workspaces:\n  b:\n    path: b\n    type: config\n",
+				"far/b": "workspaces:\n  a:\n    path: a\n    type: config\n",
+			},
+			dirs: map[string]string{"org/a": "far/a", "org/b": "far/b", "far/a/b": "far/b", "far/b/a": "far/a"},
+		},
 		{name: "child names its parent", files: map[string]string{"org": tools, "org/tools": "parent: ..\nrepositories: []\n"}},
 		{
 			name: "configs that lead to each other",
@@ -134,6 +190,15 @@ func TestWorkspaceRemovalVetoFollowsConfigWorkspaces(t *testing.T) {
 					t.Fatal(err)
 				}
 				if err := os.Symlink(configIn(target), configIn(dir)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for dir, target := range tc.dirs {
+				link := filepath.Join(root, filepath.FromSlash(dir))
+				if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(filepath.Join(root, filepath.FromSlash(target)), link); err != nil {
 					t.Fatal(err)
 				}
 			}
