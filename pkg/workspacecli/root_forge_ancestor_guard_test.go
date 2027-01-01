@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/gizzahub/gzh-cli-gitforge/pkg/config"
+	"github.com/gizzahub/gzh-cli-gitforge/pkg/reposync"
 )
 
 // TestPlanForgeWorkspacesRefusesAncestorOfRootConfigDir pins ISSUE-87: the
@@ -54,7 +55,7 @@ func TestPlanForgeWorkspacesRefusesAncestorOfRootConfigDir(t *testing.T) {
 			// A refused workspace never uses the context; the sibling fails fast.
 			ctx, cancel := context.WithCancel(t.Context())
 			cancel()
-			actions, err := planForgeWorkspaces(ctx, cfg, nil, &out, "", false, false)
+			actions, err := planForgeWorkspaces(ctx, cfg, nil, &out, "", false, false, new([]reposync.KeptDirectory))
 			skipped := strings.Contains(out.String(), "Skipping workspace 'org'") &&
 				strings.Contains(out.String(), "contains the config directory")
 			if skipped != tc.refused {
@@ -91,7 +92,7 @@ func TestConfigPlannerRefusesChildForgeWorkspaceBetweenDevboxAndChild(t *testing
 	var out bytes.Buffer
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	actions, err := planConfigWorkspacesWithDryRun(ctx, cfg, configDir, &out, "", true)
+	actions, err := planConfigWorkspacesWithDryRun(ctx, cfg, configDir, &out, "", true, new([]reposync.KeptDirectory))
 	if err != nil || len(actions) != 0 {
 		t.Fatalf("actions=%d err=%v; output:\n%s", len(actions), err, out.String())
 	}

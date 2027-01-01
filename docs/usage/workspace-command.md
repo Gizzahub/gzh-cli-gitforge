@@ -257,7 +257,8 @@ git -C /path/to/repo config --local workflow.integrationBranch master
 건드리지 않고 오류로 끝납니다.
 
 `skip`은 없는 저장소만 clone합니다. 이미 있는 저장소는 fetch, 브랜치 전환, remote 추가를 하지 않고
-`--push`에서도 제외합니다.
+`--push`에서도 제외합니다. `--recurse-workspaces`를 써도 건드리지 않은 저장소 안의 config는 읽지 않으므로,
+그 config에만 있는 저장소는 clone하지 않습니다.
 
 어떤 strategy도 git 저장소가 아닌 폴더를 지우지 않습니다. 저장소를 받을 경로에 비어 있지 않은
 일반 폴더가 있으면 그 경로를 밝힌 오류로 끝납니다.

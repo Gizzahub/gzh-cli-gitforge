@@ -147,7 +147,7 @@ func TestConfigWorkspaceStrategyForFlatChild(t *testing.T) {
 				Workspaces: map[string]*config.Workspace{"child": &ws},
 			}
 			var out bytes.Buffer
-			actions, err := planConfigWorkspacesWithDryRun(context.Background(), cfg, root, &out, tc.override, true)
+			actions, err := planConfigWorkspacesWithDryRun(context.Background(), cfg, root, &out, tc.override, true, new([]reposync.KeptDirectory))
 			if err != nil {
 				t.Fatalf("plan: %v\n%s", err, out.String())
 			}
@@ -201,7 +201,7 @@ func TestWorkspaceConfigStrategySpellings(t *testing.T) {
 			}
 
 			var out bytes.Buffer
-			flat, flatErr := planConfigWorkspacesWithDryRun(context.Background(), cfg, root, &out, "", true)
+			flat, flatErr := planConfigWorkspacesWithDryRun(context.Background(), cfg, root, &out, "", true, new([]reposync.KeptDirectory))
 			git, gitErr := planGitWorkspaces(context.Background(), cfg, root, nil, &out, "", true)
 			if (flatErr != nil) != tc.wantErr || (gitErr != nil) != tc.wantErr {
 				t.Fatalf("plan errors = %v, %v, want error %v\n%s", flatErr, gitErr, tc.wantErr, out.String())
@@ -508,7 +508,7 @@ func TestConfigWorkspaceStrategyForNestedGitWorkspace(t *testing.T) {
 				}},
 			}
 			var out bytes.Buffer
-			actions, err := planConfigWorkspacesWithDryRun(context.Background(), cfg, root, &out, tc.override, true)
+			actions, err := planConfigWorkspacesWithDryRun(context.Background(), cfg, root, &out, tc.override, true, new([]reposync.KeptDirectory))
 			if err != nil {
 				t.Fatalf("plan: %v\n%s", err, out.String())
 			}

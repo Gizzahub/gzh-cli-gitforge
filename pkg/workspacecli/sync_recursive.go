@@ -268,7 +268,9 @@ func planChildWorkspaces(ctx context.Context, cfg *config.Config, childDir strin
 	// This is the post-execution recursion: child syncs always run for real
 	// here, so the planners keep writing child configs.
 	var actions []reposync.Action
-	forgeActions, err := planForgeWorkspaces(ctx, cfg, opts.Enclosing, opts.Out, opts.Strategy, false, false)
+	var kept []reposync.KeptDirectory
+	forgeActions, err := planForgeWorkspaces(ctx, cfg, opts.Enclosing, opts.Out, opts.Strategy, false, false, &kept)
+	printKeptDirectories(opts.Out, kept)
 	if err != nil {
 		fail("Failed to plan forge workspaces: %w", err)
 	} else {
@@ -284,9 +286,17 @@ func planChildWorkspaces(ctx context.Context, cfg *config.Config, childDir strin
 	return actions
 }
 
+// printKeptDirectories names the directories that orphan cleanup left in place.
+func printKeptDirectories(out io.Writer, kept []reposync.KeptDirectory) {
+	for _, dir := range kept {
+		fmt.Fprintf(out, "⚠️  Keeping '%s': %s\n", dir.Path, dir.Reason)
+	}
+}
+
 // scanForChildConfigs shows a dry-run preview of child workspaces that would be
 // recursively synced. For existing repos it checks for .gz-git.yaml; for repos
-// that will be cloned, it notes them as pending.
+// that will be cloned, it notes them as pending. Like the real run, it does not
+// look inside skipped repositories.
 func scanForChildConfigs(out io.Writer, actions []reposync.Action, opts recursiveSyncOpts) {
 	if opts.Depth+1 >= opts.MaxDepth {
 		return
@@ -297,7 +307,7 @@ func scanForChildConfigs(out io.Writer, actions []reposync.Action, opts recursiv
 
 	for _, action := range actions {
 		targetPath := action.Repo.TargetPath
-		if targetPath == "" {
+		if targetPath == "" || action.Type == reposync.ActionSkip {
 			continue
 		}
 

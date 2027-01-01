@@ -112,7 +112,7 @@ func TestSyncPlannersSkipSymlinkToConfigDir(t *testing.T) {
 			name: "config",
 			ws:   &config.Workspace{Path: link, Sync: &config.SyncConfig{Recursive: true}},
 			plan: func(cfg *config.Config, out *bytes.Buffer) (int, error) {
-				actions, err := planConfigWorkspacesWithDryRun(ctx, cfg, configDir, out, "", true)
+				actions, err := planConfigWorkspacesWithDryRun(ctx, cfg, configDir, out, "", true, new([]reposync.KeptDirectory))
 				return len(actions), err
 			},
 		},
@@ -120,7 +120,7 @@ func TestSyncPlannersSkipSymlinkToConfigDir(t *testing.T) {
 			name: "forge",
 			ws:   &config.Workspace{Path: link, Source: &config.ForgeSource{Provider: "gitlab", Org: "self"}},
 			plan: func(cfg *config.Config, out *bytes.Buffer) (int, error) {
-				actions, err := planForgeWorkspaces(ctx, cfg, nil, out, "", false, true)
+				actions, err := planForgeWorkspaces(ctx, cfg, nil, out, "", false, true, new([]reposync.KeptDirectory))
 				return len(actions), err
 			},
 		},
@@ -245,7 +245,7 @@ func TestConfigPlannerSkipsChildEntriesReachingConfigDir(t *testing.T) {
 			"child": {Path: "child", Sync: &config.SyncConfig{Recursive: true}},
 		}}
 		var out bytes.Buffer
-		actions, err := planConfigWorkspacesWithDryRun(ctx, cfg, configDir, &out, "", true)
+		actions, err := planConfigWorkspacesWithDryRun(ctx, cfg, configDir, &out, "", true, new([]reposync.KeptDirectory))
 		if err != nil {
 			t.Fatalf("%s: %v\n%s", tc.name, err, out.String())
 		}
@@ -281,7 +281,7 @@ func TestConfigPlannerSkipsChildWorkspaceBeforeConfigLink(t *testing.T) {
 	}}
 
 	var out bytes.Buffer
-	actions, err := planConfigWorkspacesWithDryRun(context.Background(), cfg, configDir, &out, "", false)
+	actions, err := planConfigWorkspacesWithDryRun(context.Background(), cfg, configDir, &out, "", false, new([]reposync.KeptDirectory))
 	if err != nil {
 		t.Fatalf("planConfigWorkspacesWithDryRun: %v\n%s", err, out.String())
 	}

@@ -208,11 +208,13 @@ func TestWorkspaceSyncOrphanCleanup(t *testing.T) {
 	for _, tc := range []struct {
 		name, orgAccess, root, outer, child string
 		kept                                bool
+		args                                []string
 		warning                             string
 		folder                              bool // the orphan is no git repository
 	}{
 		{name: "plain orphan"},
 		{name: "folder without a repository", folder: true, kept: true, warning: "not a git repository"},
+		{name: "folder without a repository, JSON", folder: true, kept: true, warning: "not a git repository", args: []string{"--output", "json"}},
 		{name: "orphan in the generated list", child: generated},
 		{name: "read-only workspace cleans up after itself", orgAccess: "read-only"},
 		{name: "entry that syncs nothing", root: "  mine:\n    path: org/old\n", kept: true, warning: "declares a workspace there"},
@@ -258,7 +260,7 @@ func TestWorkspaceSyncOrphanCleanup(t *testing.T) {
 			var out bytes.Buffer
 			cmd.SetOut(&out)
 			cmd.SetErr(&out)
-			cmd.SetArgs([]string{"--config", path})
+			cmd.SetArgs(append([]string{"--config", path}, tc.args...))
 			err := cmd.Execute()
 			if _, statErr := os.Stat(orphan); (statErr == nil) != tc.kept {
 				t.Fatalf("orphan kept = %v, want %v (sync error %v)\n%s", statErr == nil, tc.kept, err, out.String())

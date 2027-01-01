@@ -168,6 +168,9 @@ Config File Structure (Reference):
 				planOut = io.Discard
 			}
 
+			// Unexpected directories that orphan cleanup leaves in place.
+			var keptDirs []reposync.KeptDirectory
+
 			// Start planning spinner for TTY mode
 			var planSpinnerProgram *tea.Program
 			if isTerminal() && !isMachine {
@@ -217,7 +220,7 @@ Config File Structure (Reference):
 				loadWorkspacesErr = config.LoadWorkspaces(configDir, recursiveCfg, config.HybridMode)
 				if loadWorkspacesErr == nil {
 					// Get forge actions
-					forgeActions, err := planForgeWorkspaces(ctx, recursiveCfg, nil, planOut, strategy, fullOutput, dryRun)
+					forgeActions, err := planForgeWorkspaces(ctx, recursiveCfg, nil, planOut, strategy, fullOutput, dryRun, &keptDirs)
 					if err != nil {
 						if planSpinnerProgram != nil {
 							planSpinnerProgram.Send(planDoneMsg{})
@@ -241,7 +244,7 @@ Config File Structure (Reference):
 					allActions = append(allActions, gitActions...)
 
 					// Get config workspace actions (type=config with sync.recursive=true)
-					cfgWsActions, err := planConfigWorkspacesWithDryRun(ctx, recursiveCfg, configDir, planOut, strategy, dryRun)
+					cfgWsActions, err := planConfigWorkspacesWithDryRun(ctx, recursiveCfg, configDir, planOut, strategy, dryRun, &keptDirs)
 					if refused := (*refusedConfigsError)(nil); errors.As(err, &refused) {
 						childErr = err // the other workspaces are still synced
 					} else if err != nil {
@@ -274,6 +277,7 @@ Config File Structure (Reference):
 			for _, warning := range accessWarnings {
 				fmt.Fprintf(cmd.ErrOrStderr(), "⚠️  %s\n", warning)
 			}
+			printKeptDirectories(cmd.ErrOrStderr(), keptDirs)
 
 			// Execute self-sync first (sync config directory itself)
 			if recursiveCfg != nil {
@@ -1089,8 +1093,10 @@ func createActionsFromFlatConfig(req reposync.PlanRequest, configDir string) []r
 	return actions
 }
 
-// planForgeWorkspaces generates actions from recursive config workspaces.
-func planForgeWorkspaces(ctx context.Context, cfg *config.Config, enclosing []string, out io.Writer, strategyOverrideStr string, fullOutput, dryRun bool) ([]reposync.Action, error) { //nolint:gocognit,gocyclo // forge workspace planning requires handling many config combinations
+// planForgeWorkspaces generates actions from recursive config workspaces. The
+// directories that orphan cleanup leaves in place go to kept, because out may
+// be discarded.
+func planForgeWorkspaces(ctx context.Context, cfg *config.Config, enclosing []string, out io.Writer, strategyOverrideStr string, fullOutput, dryRun bool, kept *[]reposync.KeptDirectory) ([]reposync.Action, error) { //nolint:gocognit,gocyclo // forge workspace planning requires handling many config combinations
 	workspaces := config.GetForgeWorkspaces(cfg)
 	if len(workspaces) == 0 {
 		return nil, nil
@@ -1275,9 +1281,7 @@ func planForgeWorkspaces(ctx context.Context, cfg *config.Config, enclosing []st
 		}
 
 		fmt.Fprintf(out, "  → Found %d repositories\n", len(plan.Actions))
-		for _, kept := range plan.Kept {
-			fmt.Fprintf(out, "  ⚠️  Keeping '%s': %s\n", kept.Path, kept.Reason)
-		}
+		*kept = append(*kept, plan.Kept...)
 
 		// Handle config: either create symlink (configLink) or write child config
 		if ws.ConfigLink != "" {
@@ -1511,7 +1515,10 @@ func workspaceSyncStrategy(ws *config.Workspace, cfg *config.Config, override re
 // planConfigWorkspaces loads child configs from type=config workspaces with sync.recursive=true
 // and returns their repository actions for inclusion in the parent's execution plan.
 func planConfigWorkspaces(ctx context.Context, cfg *config.Config, configDir string, out io.Writer, strategyOverrideStr string) ([]reposync.Action, error) {
-	return planConfigWorkspacesWithDryRun(ctx, cfg, configDir, out, strategyOverrideStr, false)
+	var kept []reposync.KeptDirectory
+	actions, err := planConfigWorkspacesWithDryRun(ctx, cfg, configDir, out, strategyOverrideStr, false, &kept)
+	printKeptDirectories(out, kept)
+	return actions, err
 }
 
 // refusedConfigsError reports child configs whose workspaces could not be
@@ -1526,7 +1533,7 @@ func (e *refusedConfigsError) Unwrap() error { return e.err }
 // read-only instead of writing child configs. A child whose workspaces do not
 // load does not stop the others: its error, a refusedConfigsError, comes with
 // the actions planned for them. Any other error comes without actions.
-func planConfigWorkspacesWithDryRun(ctx context.Context, cfg *config.Config, configDir string, out io.Writer, strategyOverrideStr string, dryRun bool) ([]reposync.Action, error) { //nolint:gocognit // config workspace planning requires loading and recursing into child configs
+func planConfigWorkspacesWithDryRun(ctx context.Context, cfg *config.Config, configDir string, out io.Writer, strategyOverrideStr string, dryRun bool, kept *[]reposync.KeptDirectory) ([]reposync.Action, error) { //nolint:gocognit // config workspace planning requires loading and recursing into child configs
 	workspaces := config.GetConfigWorkspaces(cfg)
 	if len(workspaces) == 0 {
 		return nil, nil
@@ -1604,7 +1611,7 @@ func planConfigWorkspacesWithDryRun(ctx context.Context, cfg *config.Config, con
 		if childRecursiveCfg != nil {
 			inheritWorkspaceStrategy(childRecursiveCfg, ws, cfg)
 			if err := config.LoadWorkspaces(wsPath, childRecursiveCfg, config.HybridMode); err == nil {
-				forgeActions, fErr := planForgeWorkspaces(ctx, childRecursiveCfg, enclosing, out, strategyOverrideStr, false, dryRun)
+				forgeActions, fErr := planForgeWorkspaces(ctx, childRecursiveCfg, enclosing, out, strategyOverrideStr, false, dryRun, kept)
 				if fErr != nil {
 					return nil, fmt.Errorf("failed to plan forge workspaces in '%s': %w", name, fErr)
 				}

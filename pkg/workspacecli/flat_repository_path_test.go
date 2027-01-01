@@ -66,7 +66,7 @@ func TestConfigPlannerResolvesChildRepositoriesAgainstChildDir(t *testing.T) {
 	}}
 
 	var out bytes.Buffer
-	actions, err := planConfigWorkspacesWithDryRun(context.Background(), cfg, f.configDir, &out, "", true)
+	actions, err := planConfigWorkspacesWithDryRun(context.Background(), cfg, f.configDir, &out, "", true, new([]reposync.KeptDirectory))
 	if err != nil {
 		t.Fatalf("planConfigWorkspacesWithDryRun: %v\n%s", err, out.String())
 	}

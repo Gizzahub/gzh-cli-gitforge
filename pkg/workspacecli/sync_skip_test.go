@@ -4,6 +4,7 @@
 package workspacecli
 
 import (
+	"bytes"
 	"path/filepath"
 	"testing"
 
@@ -62,5 +63,28 @@ func TestCollectPushTargetsLeavesOutSkippedRepositories(t *testing.T) {
 	}}}}
 	if targets := collectPushTargets(result, "", nil); len(targets) != 0 {
 		t.Errorf("push targets = %+v, want none", targets)
+	}
+}
+
+// The preview lists no child config that the run would not reach: a skipped
+// repository is not read, so neither is a config inside it.
+func TestScanForChildConfigsLeavesOutSkippedRepositories(t *testing.T) {
+	repo := t.TempDir()
+	writeStrategyConfig(t, filepath.Join(repo, DefaultConfigFile), "repositories: []\n")
+	for _, tc := range []struct {
+		action reposync.ActionType
+		want   bool
+	}{
+		{action: reposync.ActionUpdate, want: true},
+		{action: reposync.ActionSkip},
+	} {
+		var out bytes.Buffer
+		scanForChildConfigs(&out, []reposync.Action{{
+			Repo: reposync.RepoSpec{Name: "app", TargetPath: repo},
+			Type: tc.action,
+		}}, recursiveSyncOpts{MaxDepth: 3, Visited: map[string]bool{}})
+		if got := bytes.Contains(out.Bytes(), []byte(repo)); got != tc.want {
+			t.Errorf("%s: preview lists the repository = %v, want %v\n%s", tc.action, got, tc.want, out.String())
+		}
 	}
 }
