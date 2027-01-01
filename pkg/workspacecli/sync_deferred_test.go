@@ -1,0 +1,174 @@
+// Copyright (c) 2027 Gizzahub
+// SPDX-License-Identifier: MIT
+
+package workspacecli
+
+import (
+	"bytes"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/gizzahub/gzh-cli-gitforge/internal/testutil"
+	"github.com/gizzahub/gzh-cli-gitforge/pkg/config"
+	"github.com/gizzahub/gzh-cli-gitforge/pkg/reposync"
+)
+
+// originWithConfig returns a remote whose repository holds the given config.
+func originWithConfig(t *testing.T, body string) string {
+	t.Helper()
+	fx := testutil.TempWorktreeWithBareOrigin(t)
+	if body != "" {
+		writeStrategyConfig(t, filepath.Join(fx.Clone, DefaultConfigFile), body)
+		runGit(t, fx.Clone, "add", DefaultConfigFile)
+		runGit(t, fx.Clone, "commit", "-m", "config")
+		runGit(t, fx.Clone, "push", "origin", "HEAD")
+	}
+	return fx.Origin
+}
+
+// What one config calls an orphan may be a repository of any other config of
+// the run, so a recursive sync deletes only once it knows all of them.
+func TestRecursiveSyncDeletesOrphansLast(t *testing.T) {
+	repo := testutil.TempWorktreeWithBareOrigin(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "missing") {
+			http.NotFound(w, r)
+			return
+		}
+		name := "app"
+		if strings.Contains(r.URL.Path, "second") {
+			name = "old"
+		}
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprintf(w, `[{"id":1,"name":%[2]q,"path":%[2]q,"path_with_namespace":"g/%[2]s","default_branch":"master","http_url_to_repo":%[1]q,"ssh_url_to_repo":%[1]q}]`, repo.Origin, name)
+	}))
+	defer server.Close()
+
+	entry := func(path, org string) string {
+		return fmt.Sprintf("  forge:\n    path: %s\n    source:\n      provider: gitlab\n      org: %s\n      baseURL: %s\n"+
+			"    sync:\n      strategy: pull\n      cleanupOrphans: true\n", path, org, server.URL)
+	}
+	forge := func(path, org string) string { return "workspaces:\n" + entry(path, org) }
+	list := func(path string) string {
+		return fmt.Sprintf("strategy: pull\nrepositories:\n  - name: old\n    url: %q\n    path: %s\n", repo.Origin, path)
+	}
+
+	for _, tc := range []struct {
+		name, root, a, b string
+		orphan           string
+		args             []string
+		kept             bool
+		output           string
+	}{
+		{name: "orphan of a child", a: forge("../shared", "first")},
+		{name: "orphan of the root", root: entry("org", "first"), orphan: "org/old"},
+		{name: "later sibling lists it", a: forge("../shared", "first"), b: list("../shared/old"), kept: true},
+		{name: "earlier sibling lists it", a: list("../shared/old"), b: forge("../shared", "first"), kept: true},
+		{name: "siblings share the directory", a: forge("../shared", "first"), b: forge("../shared", "second"), kept: true},
+		{name: "sibling cannot list its repositories", a: forge("../shared", "first"), b: forge("../shared", "missing"), kept: true, output: "Not every repository is known"},
+		{name: "child lists an orphan of the root", root: entry("org", "first"), orphan: "org/old", b: list("../org/old"), kept: true},
+		{
+			name: "config below the depth limit", a: forge("../shared", "first"),
+			b:    fmt.Sprintf("workspaces:\n  c:\n    path: c\n    url: %q\n", originWithConfig(t, list("../../elsewhere"))),
+			args: []string{"--recursive-depth", "1"}, kept: true, output: "was not synced",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			if tc.orphan == "" {
+				tc.orphan = "shared/old"
+			}
+			orphan := filepath.Join(root, filepath.FromSlash(tc.orphan))
+			runGit(t, root, "clone", repo.Origin, orphan)
+			writeStrategyConfig(t, filepath.Join(orphan, "notes.txt"), "orphan\n")
+			path := filepath.Join(root, DefaultConfigFile)
+			writeStrategyConfig(t, path, fmt.Sprintf("workspaces:\n  a:\n    path: a\n    url: %q\n  b:\n    path: b\n    url: %q\n",
+				originWithConfig(t, tc.a), originWithConfig(t, tc.b))+tc.root)
+			t.Chdir(root)
+
+			cmd := CommandFactory{}.newSyncCmd()
+			var out bytes.Buffer
+			cmd.SetOut(&out)
+			cmd.SetErr(&out)
+			cmd.SetArgs(append([]string{"--config", path, "--recurse-workspaces"}, tc.args...))
+			err := cmd.Execute()
+			if _, statErr := os.Stat(filepath.Join(orphan, "notes.txt")); (statErr == nil) != tc.kept {
+				t.Fatalf("orphan kept = %v, want %v (sync error %v)\n%s", statErr == nil, tc.kept, err, out.String())
+			}
+			if !strings.Contains(out.String(), tc.output) {
+				t.Errorf("output does not say %q:\n%s", tc.output, out.String())
+			}
+		})
+	}
+}
+
+// The root syncs b as writable before it knows what a declares.
+func TestRecursiveSyncRecordsAccessDeclaredLater(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, DefaultConfigFile)
+	a := originWithConfig(t, "workspaces:\n  vendor:\n    path: ../b\n    access: read-only\n")
+	writeStrategyConfig(t, path, fmt.Sprintf("strategy: pull\nworkspaces:\n  a:\n    path: a\n    url: %q\n  b:\n    path: b\n    url: %q\n", a, originWithConfig(t, "")))
+	t.Chdir(root)
+
+	cmd := CommandFactory{}.newSyncCmd()
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetErr(&out)
+	cmd.SetArgs([]string{"--config", path, "--recurse-workspaces"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("sync: %v\n%s", err, out.String())
+	}
+	for name, want := range map[string]bool{"a": false, "b": true} {
+		access, _, err := config.WorkspacePushAccess(filepath.Join(root, name))
+		if err != nil || access.IsReadOnly() != want {
+			t.Errorf("push access of %s = %q, %v, want read-only %v\n%s", name, access, err, want, out.String())
+		}
+	}
+}
+
+func TestDeferredSyncHold(t *testing.T) {
+	action := func(name string, kind reposync.ActionType, readOnly bool) reposync.Action {
+		return reposync.Action{Repo: reposync.RepoSpec{Name: name, TargetPath: name}, Type: kind, ReadOnly: readOnly}
+	}
+	raw := []reposync.Action{
+		action("app", reposync.ActionUpdate, false),
+		action("old", reposync.ActionDelete, true),
+		action("old", reposync.ActionDelete, false),
+		action("vetoed", reposync.ActionDelete, false),
+	}
+	settled := []reposync.Action{raw[0], raw[2]}
+	base := t.TempDir()
+
+	d := newDeferredSync()
+	if run := d.hold(settled, raw, base, false); len(run) != 1 || run[0].Repo.Name != "app" {
+		t.Errorf("actions to run = %+v, want only app", run)
+	}
+	if len(d.planned) != 3 || !d.planned[1].ReadOnly || d.planned[2].ReadOnly {
+		t.Errorf("planned = %+v, want app and both deletions of old", d.planned)
+	}
+	for _, planned := range d.planned {
+		if !filepath.IsAbs(planned.Repo.TargetPath) {
+			t.Errorf("planned path %q is not absolute", planned.Repo.TargetPath)
+		}
+	}
+
+	dry := newDeferredSync()
+	if run := dry.hold(settled, raw, base, true); len(run) != 2 || len(dry.planned) != 1 {
+		t.Errorf("dry run runs %+v and plans %+v, want the deletion to stay with the run", run, dry.planned)
+	}
+}
+
+// A deletion is no repository that a push could follow.
+func TestCollectPushTargetsSkipsDeletions(t *testing.T) {
+	result := reposync.ExecutionResult{Succeeded: []reposync.ActionResult{
+		{Action: reposync.Action{Repo: reposync.RepoSpec{Name: "old", TargetPath: filepath.Join(t.TempDir(), "old")}, Type: reposync.ActionDelete}},
+	}}
+	if targets := collectPushTargets(result, "", nil); len(targets) != 0 {
+		t.Errorf("push targets = %+v, want none", targets)
+	}
+}

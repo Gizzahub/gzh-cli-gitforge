@@ -198,6 +198,7 @@ Config File Structure (Reference):
 				recursiveCfg = nil
 			}
 
+			var loadWorkspacesErr error
 			if recursiveCfg != nil {
 				// Auto-create child configs if missing
 				// This handles bootstrapping where child directories don't exist yet.
@@ -212,7 +213,8 @@ Config File Structure (Reference):
 				}
 
 				// Discover workspaces (Hybrid mode)
-				if err := config.LoadWorkspaces(configDir, recursiveCfg, config.HybridMode); err == nil {
+				loadWorkspacesErr = config.LoadWorkspaces(configDir, recursiveCfg, config.HybridMode)
+				if loadWorkspacesErr == nil {
 					// Get forge actions
 					forgeActions, err := planForgeWorkspaces(ctx, recursiveCfg, nil, planOut, strategy, fullOutput, dryRun)
 					if err != nil {
@@ -254,6 +256,7 @@ Config File Structure (Reference):
 			// what any config declares about it. The warnings say why a planned
 			// action changed, so they show in machine formats too.
 			accessConfigs := workspaceAccessConfigs(absConfigPath, recursiveCfg)
+			plannedActions := allActions
 			allActions, unknownAccess, accessWarnings := settleActions(allActions, configDir, accessConfigs)
 
 			// Stop planning spinner
@@ -369,6 +372,15 @@ Config File Structure (Reference):
 				runOpts.Parallel = recursiveCfg.GetParallel()
 			}
 
+			// Child configs may still list what this one would delete, so a
+			// recursive sync deletes only after all of them were read.
+			var deferred *deferredSync
+			if recursive && !isMachine {
+				deferred = newDeferredSync()
+				accessConfigs = deferred.addRoot(configDir, accessConfigs, errors.Join(recursiveErr, loadWorkspacesErr))
+				allActions = deferred.holdRoot(allActions, plannedActions, configDir, runOpts.DryRun)
+			}
+
 			// Use precomputed planner (same as from-config logic)
 			staticPlanner := &precomputedPlanner{actions: allActions}
 			exec := reposync.GitExecutor{}
@@ -382,8 +394,10 @@ Config File Structure (Reference):
 			var execResult reposync.ExecutionResult
 			var durationMs int64
 
-			//nolint:gocritic // ifElseChain: three distinct bool conditions cannot be expressed as a switch
-			if isMachine {
+			//nolint:gocritic // ifElseChain: distinct bool conditions cannot be expressed as a switch
+			if len(allActions) == 0 {
+				// Only deletions were planned, and they wait.
+			} else if isMachine {
 				// No progress display in machine output mode
 				orch := reposync.NewOrchestrator(staticPlanner, exec, state)
 				startTime := time.Now()
@@ -425,6 +439,10 @@ Config File Structure (Reference):
 				integrationTxn, err := prepareWorkspaceIntegrationBranches(ctx, execResult, recursiveCfg, writeLocalIntegrationBranch)
 				// push relies on the access record, so an integration error must
 				// not leave it unwritten.
+				if deferred != nil {
+					deferred.addSynced(execResult, configDir)
+					unknownAccess = resultPaths(execResult, configDir)
+				}
 				if err := errors.Join(err, recordReadOnlyWorkspaceAccess(ctx, execResult, configDir, unknownAccess)); err != nil {
 					return err
 				}
@@ -463,7 +481,8 @@ Config File Structure (Reference):
 			}
 
 			// Recursive child workspace sync
-			if recursive {
+			var deferredErr error
+			if deferred != nil {
 				absConfigDir, err := filepath.Abs(configDir)
 				if err != nil {
 					absConfigDir = configDir
@@ -479,8 +498,15 @@ Config File Structure (Reference):
 					DryRun:    false,
 
 					AccessConfigs: &accessConfigs,
+					Deferred:      deferred,
 				}
 				syncChildWorkspaces(ctx, execResult, rOpts)
+
+				var deleted reposync.ExecutionResult
+				deleted, deferredErr = deferred.finish(ctx, out, accessConfigs, runOpts)
+				execResult.Succeeded = append(execResult.Succeeded, deleted.Succeeded...)
+				execResult.Failed = append(execResult.Failed, deleted.Failed...)
+				execResult.Skipped = append(execResult.Skipped, deleted.Skipped...)
 			}
 
 			// Build and display workspace hierarchy tree
@@ -488,6 +514,10 @@ Config File Structure (Reference):
 			if tree != nil && len(tree.Children) > 0 {
 				fmt.Fprintln(out, "\n── Workspace Hierarchy ──")
 				renderTree(out, tree)
+			}
+
+			if deferredErr != nil {
+				return errors.Join(deferredErr, errSyncPartialFailure(execResult))
 			}
 
 			// Post-sync push: push repos that synced successfully
@@ -2807,6 +2837,9 @@ type pushTarget struct {
 func collectPushTargets(result reposync.ExecutionResult, baseDir string, accessConfigs []string) []pushTarget {
 	targets := make([]pushTarget, 0, len(result.Succeeded))
 	for _, r := range result.Succeeded {
+		if r.Action.Type == reposync.ActionDelete {
+			continue
+		}
 		target := pushTarget{Path: r.Action.Repo.TargetPath, ReadOnly: r.Action.ReadOnly}
 		if !target.ReadOnly {
 			target.ReadOnly, target.AccessErr = config.WorkspaceDeclaredReadOnly(absoluteFrom(target.Path, baseDir), accessConfigs...)

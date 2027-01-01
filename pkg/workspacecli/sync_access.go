@@ -15,10 +15,10 @@ import (
 	"github.com/gizzahub/gzh-cli-gitforge/pkg/reposync"
 )
 
-// workspaceAccessConfigs lists the configs whose access declarations bind a
-// sync of configPath: the file itself and the child config of every config
-// workspace. Configs above a repository are found without being listed, but
-// these may also name repositories outside their own tree.
+// workspaceAccessConfigs lists the configs whose declarations bind a sync of
+// configPath: the file itself and the child config of every config workspace
+// that the sync descends into. Configs above a repository are found without
+// being listed, but these may also name repositories outside their own tree.
 //
 // A nil cfg means the tree did not load, often because one child is broken. The
 // children are then read from the file alone, so the broken one still counts as
@@ -26,9 +26,6 @@ import (
 func workspaceAccessConfigs(configPath string, cfg *config.Config) []string {
 	if cfg == nil {
 		cfg = readConfigAlone(configPath)
-	}
-	if cfg != nil && cfg.Parent == "" && len(cfg.Workspaces) == 0 {
-		return nil // nothing in it can declare access
 	}
 	paths := []string{configPath}
 	configDir := filepath.Dir(configPath)
@@ -38,7 +35,7 @@ func workspaceAccessConfigs(configPath string, cfg *config.Config) []string {
 			path = name
 		}
 		child := filepath.Join(resolveWorkspacePath(path, configDir), DefaultConfigFile)
-		if _, err := os.Stat(child); err == nil {
+		if _, err := os.Stat(child); !os.IsNotExist(err) {
 			paths = append(paths, child)
 		}
 	}

@@ -281,15 +281,27 @@ forge workspace의 `cleanupOrphans`는 그 workspace 디렉터리 바로 아래�
 디렉터리를 지웁니다. 다음 경로는 지우지 않고, 남긴 이유를 경고로 표시합니다.
 
 - 다른 항목이 동기화하는 저장소이거나 그런 저장소가 들어 있는 디렉터리
-- config에 선언된 workspace이거나 그런 workspace가 들어 있는 디렉터리. 그 항목이 아무것도
-  동기화하지 않아도 적용되며, 자동 생성된 자식 config의 목록은 선언으로 보지 않습니다.
+- config에 선언된 workspace나 `repositories:` 항목이거나 그것이 들어 있는 디렉터리. 그 항목이
+  아무것도 동기화하지 않거나 `enabled: false`여도 적용되며, 자동 생성된 자식 config의 목록은 선언으로 보지 않습니다.
 - 이 workspace가 아닌 다른 항목이 `access: read-only`로 선언한 경로
 - config를 읽을 수 없어 위 조건을 판정하지 못한 경로
 
 `--recurse-workspaces`가 저장소 안에서 찾은 config에는 상위 config의 값(5번, 7번)이
 적용되지 않습니다. 같은 단계에서 찾은 config의 `access: read-only`는 첫 config를 실행하기
 전에 모두 읽으므로, 그중 하나를 읽을 수 없으면 나머지도 `reset` 대신 `pull`을 씁니다. 더 깊은
-단계에서 나중에 찾은 config의 선언은 앞에서 이미 끝난 동기화나 삭제를 되돌리지 못합니다.
+단계에서 나중에 찾은 config의 선언은 앞에서 이미 끝난 `reset`을 되돌리지 못합니다.
+
+`--recurse-workspaces`를 쓰면 `cleanupOrphans`의 삭제는 모든 단계의 동기화가 끝난 뒤 한 번에
+실행합니다. 그래서 더 깊은 단계나 같은 단계의 다른 config가 동기화하거나 선언한 경로도
+지우지 않습니다. 다음 경우에는 저장소를 모두 알 수 없으므로 아무것도 지우지 않고 이유를
+표시하며, 이전에 기록한 읽기 전용 표시도 해제하지 않습니다.
+
+- 읽지 못한 config나 목록을 조회하지 못한 workspace가 있을 때
+- 받지 못했거나 동기화에 실패한 저장소가 있을 때
+- `--recursive-depth`를 넘는 등의 이유로 동기화하지 않은 config가 있을 때
+
+이 옵션이 없으면 저장소 안의 config를 읽지 않으므로, 그 config에만 있는 선언은 삭제를 막지
+못합니다.
 
 `repositories:` 목록이 있는 파일에서 3번, 4번, 6번으로 찾은 값이 `skip`처럼 지원하지
 않는 값이거나, 값을 찾으려고 연 `parent:` 파일을 읽을 수 없거나 서로 순환하면

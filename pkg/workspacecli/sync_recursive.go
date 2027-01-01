@@ -35,9 +35,9 @@ type recursiveSyncOpts struct {
 	// ReadOnlyPaths is shared by the whole run: a repository one config made
 	// read-only stays so when another config lists it as writable.
 	ReadOnlyPaths repoPaths
-	// ListedPaths is shared by the whole run: every repository synced so far,
-	// which no later config may delete as its orphan.
-	ListedPaths repoPaths
+	// Deferred is shared by the whole run: the deletions and the lifting of
+	// read-only access that wait until every config was read.
+	Deferred *deferredSync
 	// AccessConfigs is shared by the whole run: the configs found so far, whose
 	// access declarations bind the repositories of every later one.
 	AccessConfigs *[]string
@@ -61,20 +61,10 @@ func syncChildWorkspaces(ctx context.Context, result reposync.ExecutionResult, o
 	if opts.AccessConfigs == nil {
 		opts.AccessConfigs = &[]string{}
 	}
-	if opts.ListedPaths == nil {
-		opts.ListedPaths = make(repoPaths)
+	if opts.Deferred == nil {
+		opts.Deferred = newDeferredSync()
 	}
 	opts.ReadOnlyPaths.add(result, "")
-	for _, r := range slices.Concat(result.Succeeded, result.Failed, result.Skipped) {
-		if r.Action.Type != reposync.ActionDelete && r.Action.Repo.TargetPath != "" {
-			opts.ListedPaths[accessPathKey(r.Action.Repo.TargetPath, "")] = true
-		}
-	}
-
-	if opts.Depth >= opts.MaxDepth {
-		fmt.Fprintf(opts.Out, "\n[recursive] Max depth %d reached, stopping.\n", opts.MaxDepth)
-		return
-	}
 
 	var childDirs []string
 	for _, r := range result.Succeeded {
@@ -93,11 +83,22 @@ func syncChildWorkspaces(ctx context.Context, result reposync.ExecutionResult, o
 		}
 
 		configPath := filepath.Join(absPath, DefaultConfigFile)
-		if _, err := os.Stat(configPath); err == nil && !slices.Contains(childDirs, absPath) {
+		if _, err := os.Stat(configPath); !os.IsNotExist(err) && !slices.Contains(childDirs, absPath) {
 			childDirs = append(childDirs, absPath)
 		}
 	}
 
+	// Every child counts before the first one syncs: a later sibling, or one
+	// that does not load or is too deep, may declare access to what an earlier
+	// one would reset.
+	for _, dir := range childDirs {
+		opts.addAccessConfigs(workspaceAccessConfigs(filepath.Join(dir, DefaultConfigFile), nil))
+	}
+
+	if opts.Depth >= opts.MaxDepth {
+		fmt.Fprintf(opts.Out, "\n[recursive] Max depth %d reached, stopping.\n", opts.MaxDepth)
+		return
+	}
 	if len(childDirs) == 0 {
 		return
 	}
@@ -105,12 +106,6 @@ func syncChildWorkspaces(ctx context.Context, result reposync.ExecutionResult, o
 	fmt.Fprintf(opts.Out, "\n[recursive] Found %d child workspace(s) at depth %d:\n", len(childDirs), opts.Depth+1)
 	for _, dir := range childDirs {
 		fmt.Fprintf(opts.Out, "  → %s\n", dir)
-	}
-
-	// Every child counts before the first one syncs: a later sibling, or one
-	// that does not load, may declare access to what an earlier one would reset.
-	for _, dir := range childDirs {
-		opts.addAccessConfigs(workspaceAccessConfigs(filepath.Join(dir, DefaultConfigFile), nil))
 	}
 
 	for _, dir := range childDirs {
@@ -121,13 +116,26 @@ func syncChildWorkspaces(ctx context.Context, result reposync.ExecutionResult, o
 }
 
 // runChildSync loads config, plans, and executes sync for a single child workspace.
-// Errors are reported as warnings and do not propagate to the parent.
+// Errors are reported as warnings and do not propagate to the parent, but each
+// one that may hide a repository keeps the run from deleting orphans.
 func runChildSync(ctx context.Context, childDir string, opts recursiveSyncOpts) {
 	absPath, err := filepath.Abs(childDir)
 	if err != nil {
 		absPath = childDir
 	}
 	opts.Visited[absPath] = true
+	if opts.AccessConfigs == nil {
+		opts.AccessConfigs = &[]string{}
+	}
+	if opts.Deferred == nil {
+		opts.Deferred = newDeferredSync()
+	}
+	opts.Deferred.read[accessPathKey(absPath, "")] = true
+	warnUnread := func(format string, args ...any) {
+		message := fmt.Sprintf(format, args...)
+		fmt.Fprintf(opts.Out, "  ⚠️  %s\n", message)
+		opts.Deferred.miss("'%s': %s", absPath, message)
+	}
 
 	configPath := filepath.Join(childDir, DefaultConfigFile)
 	fmt.Fprintf(opts.Out, "\n[recursive] Syncing child workspace: %s (depth %d)\n", childDir, opts.Depth+1)
@@ -136,13 +144,13 @@ func runChildSync(ctx context.Context, childDir string, opts recursiveSyncOpts) 
 	loader := FileSpecLoader{}
 	cfgData, err := loader.Load(ctx, configPath)
 	if err != nil {
-		fmt.Fprintf(opts.Out, "  ⚠️  Failed to load config: %v\n", err)
+		warnUnread("Failed to load config: %v", err)
 		return
 	}
 
 	strategyOverride, err := parseStrategyOverride(opts.Strategy)
 	if err != nil {
-		fmt.Fprintf(opts.Out, "  ⚠️  %v\n", err)
+		warnUnread("%v", err)
 		return
 	}
 	if strategyOverride != "" {
@@ -160,24 +168,26 @@ func runChildSync(ctx context.Context, childDir string, opts recursiveSyncOpts) 
 
 	// Load recursive/hierarchical config
 	recursiveCfg, recursiveErr := config.LoadConfigRecursive(childDir, configFile)
-	if recursiveErr != nil && !os.IsNotExist(recursiveErr) {
-		fmt.Fprintf(opts.Out, "  ⚠️  Config warning: %v\n", recursiveErr)
+	if recursiveErr != nil {
+		warnUnread("Config warning: %v", recursiveErr)
 	}
 
 	if recursiveCfg != nil {
-		if err := config.LoadWorkspaces(childDir, recursiveCfg, config.HybridMode); err == nil {
+		if err := config.LoadWorkspaces(childDir, recursiveCfg, config.HybridMode); err != nil {
+			warnUnread("Failed to find workspaces: %v", err)
+		} else {
 			// This is the post-execution recursion: child syncs always run for
 			// real here, so the planners keep writing child configs.
 			forgeActions, fErr := planForgeWorkspaces(ctx, recursiveCfg, opts.Enclosing, opts.Out, opts.Strategy, false, false)
 			if fErr != nil {
-				fmt.Fprintf(opts.Out, "  ⚠️  Failed to plan forge workspaces: %v\n", fErr)
+				warnUnread("Failed to plan forge workspaces: %v", fErr)
 			} else {
 				allActions = append(allActions, keepActionsOffEnclosingConfigDirs(forgeActions, opts.Enclosing, childDir, opts.Out)...)
 			}
 
 			gitActions, gErr := planGitWorkspaces(ctx, recursiveCfg, childDir, opts.Enclosing, opts.Out, opts.Strategy, false)
 			if gErr != nil {
-				fmt.Fprintf(opts.Out, "  ⚠️  Failed to plan git workspaces: %v\n", gErr)
+				warnUnread("Failed to plan git workspaces: %v", gErr)
 			} else {
 				allActions = append(allActions, gitActions...)
 			}
@@ -185,9 +195,6 @@ func runChildSync(ctx context.Context, childDir string, opts recursiveSyncOpts) 
 	}
 
 	// A config that plans nothing can still declare what later ones may write.
-	if opts.AccessConfigs == nil {
-		opts.AccessConfigs = &[]string{}
-	}
 	opts.addAccessConfigs(workspaceAccessConfigs(configPath, recursiveCfg))
 
 	if len(allActions) == 0 {
@@ -200,35 +207,32 @@ func runChildSync(ctx context.Context, childDir string, opts recursiveSyncOpts) 
 			fmt.Fprintf(opts.Out, "  ⚠️  "+format+"\n", args...)
 		})
 	}
-	allActions, unknownAccess, accessWarnings := settleActions(allActions, childDir, *opts.AccessConfigs)
+	settled, _, accessWarnings := settleActions(allActions, childDir, *opts.AccessConfigs)
 	for _, warning := range accessWarnings {
 		fmt.Fprintf(opts.Out, "  ⚠️  %s\n", warning)
 	}
-	allActions = slices.DeleteFunc(allActions, func(action reposync.Action) bool {
-		if action.Type != reposync.ActionDelete || !opts.ListedPaths.anyWithin(action.Repo.TargetPath, childDir) {
-			return false
-		}
-		fmt.Fprintf(opts.Out, "  ⚠️  Keeping '%s': another config lists a repository there\n", action.Repo.TargetPath)
-		return true
-	})
-	for i := range allActions {
-		if opts.ReadOnlyPaths.has(allActions[i].Repo.TargetPath, childDir) {
-			markActionsReadOnly(allActions[i : i+1])
+	for i := range settled {
+		if opts.ReadOnlyPaths.has(settled[i].Repo.TargetPath, childDir) {
+			markActionsReadOnly(settled[i : i+1])
 		}
 	}
 
+	runOpts := cfgData.Run
+	if opts.Parallel > 0 {
+		runOpts.Parallel = opts.Parallel
+	}
+	allActions = opts.Deferred.hold(settled, allActions, childDir, runOpts.DryRun)
+
 	fmt.Fprintf(opts.Out, "  → %d repositories to sync\n", len(allActions))
+	if len(allActions) == 0 {
+		return
+	}
 
 	// Execute sync
 	staticPlanner := &precomputedPlanner{actions: allActions}
 	executor := reposync.GitExecutor{}
 	state := reposync.NewInMemoryStateStore()
 	orch := reposync.NewOrchestrator(staticPlanner, executor, state)
-
-	runOpts := cfgData.Run
-	if opts.Parallel > 0 {
-		runOpts.Parallel = opts.Parallel
-	}
 
 	// Use consoleProgress (no ANSI in-place) for child syncs to avoid display conflicts
 	progress := &consoleProgress{out: opts.Out}
@@ -239,13 +243,15 @@ func runChildSync(ctx context.Context, childDir string, opts recursiveSyncOpts) 
 		State:      state,
 	})
 	if err != nil {
-		fmt.Fprintf(opts.Out, "  ⚠️  Child workspace sync failed: %v\n", err)
+		warnUnread("Child workspace sync failed: %v", err)
 		return
 	}
+	opts.Deferred.addSynced(execResult, childDir)
 
 	// push checks this record, because a repository outside this tree has no
-	// config above it that names the read-only workspace.
-	if err := recordReadOnlyWorkspaceAccess(ctx, execResult, childDir, unknownAccess); err != nil {
+	// config above it that names the read-only workspace. Only finish may lift
+	// an earlier record, as a config read later can still declare it.
+	if err := recordReadOnlyWorkspaceAccess(ctx, execResult, childDir, resultPaths(execResult, childDir)); err != nil {
 		fmt.Fprintf(opts.Out, "  ⚠️  Failed to record workspace access: %v\n", err)
 	}
 
