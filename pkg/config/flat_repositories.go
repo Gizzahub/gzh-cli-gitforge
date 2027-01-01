@@ -4,6 +4,7 @@
 package config
 
 import (
+	"cmp"
 	"fmt"
 	"path/filepath"
 
@@ -52,18 +53,15 @@ type FlatDefaults struct {
 }
 
 // DeclaredStrategy returns the document-wide sync strategy the document
-// itself declares, or "" when it declares none. The order is strategy,
-// sync.strategy, defaults.sync.strategy; the last two match
-// Config.GetSyncStrategy.
+// itself declares, or "" when it declares none. A repositories list reads
+// strategy, sync.strategy, defaults.sync.strategy. Any other document, which
+// is reached only as a parent, keeps the order of Config.GetSyncStrategy so
+// that one file never means two strategies.
 func (d *FlatRepositories) DeclaredStrategy() string {
-	switch {
-	case d.Strategy != "":
-		return d.Strategy
-	case d.Sync.Strategy != "":
-		return d.Sync.Strategy
-	default:
-		return d.Defaults.Sync.Strategy
+	if len(d.Repositories) == 0 {
+		return cmp.Or(d.Sync.Strategy, d.Defaults.Sync.Strategy, d.Strategy)
 	}
+	return cmp.Or(d.Strategy, d.Sync.Strategy, d.Defaults.Sync.Strategy)
 }
 
 // DeclaredStrategy returns the entry's own sync strategy (strategy, then

@@ -632,6 +632,9 @@ type Config struct {
 	// Self-sync configuration (sync config directory itself)
 	SelfSync *SelfSyncConfig `yaml:"selfSync,omitempty"`
 
+	// Strategy is the top-level spelling of the sync strategy; see GetSyncStrategy.
+	Strategy string `yaml:"strategy,omitempty"`
+
 	// Command-specific overrides
 	Sync   *SyncConfig   `yaml:"sync,omitempty"`
 	Branch *BranchConfig `yaml:"branch,omitempty"`
@@ -1030,15 +1033,16 @@ func (c *Config) GetSSHKeyContent() string {
 	return ""
 }
 
-// GetSyncStrategy returns sync strategy (sync.strategy overrides defaults.sync.strategy).
+// GetSyncStrategy returns the sync strategy: sync.strategy, then
+// defaults.sync.strategy, then the top-level strategy.
 func (c *Config) GetSyncStrategy() string {
 	if c.Sync != nil && c.Sync.Strategy != "" {
 		return c.Sync.Strategy
 	}
-	if c.Defaults != nil && c.Defaults.Sync != nil {
+	if c.Defaults != nil && c.Defaults.Sync != nil && c.Defaults.Sync.Strategy != "" {
 		return c.Defaults.Sync.Strategy
 	}
-	return ""
+	return c.Strategy
 }
 
 // GetParallel returns parallel worker count from defaults.sync.parallel.

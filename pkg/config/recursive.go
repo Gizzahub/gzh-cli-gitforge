@@ -4,6 +4,7 @@
 package config
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -356,6 +357,10 @@ func mergeParentConfig(child, parent *Config) {
 		return
 	}
 
+	// The strategy has several spellings, so merging field by field would let
+	// a parent's spelling outrank the child's. The nearest declaration wins.
+	strategy := cmp.Or(child.GetSyncStrategy(), parent.GetSyncStrategy())
+
 	// Merge forge provider settings (parent provides defaults)
 	if child.Provider == "" && parent.Provider != "" {
 		child.Provider = parent.Provider
@@ -382,6 +387,12 @@ func mergeParentConfig(child, parent *Config) {
 		*child.Sync = *parent.Sync
 	} else if child.Sync != nil && parent.Sync != nil {
 		mergeParentSyncConfig(child.Sync, parent.Sync)
+	}
+	if strategy != "" {
+		if child.Sync == nil {
+			child.Sync = &SyncConfig{}
+		}
+		child.Sync.Strategy = strategy
 	}
 
 	if child.Branch == nil && parent.Branch != nil {

@@ -244,8 +244,9 @@ git -C /path/to/repo config --local workflow.integrationBranch master
 | `pull`   | git pull                          |
 | `fetch`  | git fetch만                       |
 | `rebase` | git pull --rebase                 |
+| `clone`  | 기존 폴더를 지우고 다시 clone     |
 
-기본값인 `reset`은 커밋하지 않은 수정과 push하지 않은 커밋을 지웁니다. 로컬 작업이
+기본값인 `reset`과 `clone`은 커밋하지 않은 수정과 push하지 않은 커밋을 지웁니다. 로컬 작업이
 있는 저장소에는 `pull`을 선언하세요. `--strategy`에 모르는 값을 주면 아무 저장소도
 건드리지 않고 오류로 끝납니다.
 
@@ -258,16 +259,23 @@ git -C /path/to/repo config --local workflow.integrationBranch master
 1. 상위 config의 `workspaces:` 항목으로 동기화되면 그 항목의 `sync.strategy`
 1. `parent:`로 이어진 상위 파일 중 값을 선언한 가장 가까운 파일
 1. 상위 config의 `workspaces:` 항목으로 동기화되면 상위 config의 `sync.strategy`,
-   그다음 `defaults.sync.strategy`
+   `defaults.sync.strategy`, `strategy` 순서
 1. `reset`
+
+`workspaces:`가 있는 config는 `sync.strategy`, `defaults.sync.strategy`, `strategy`
+순서로 읽습니다. 그 파일에 값이 없으면 `parent:`로 이어진 가장 가까운 파일의 값을 씁니다.
+`type: git`과 forge workspace에도 1번, 2번, 5번, 7번, 8번이 같은 순서로 적용됩니다.
 
 `--recurse-workspaces`가 저장소 안에서 찾은 config에는 상위 config의 값(5번, 7번)이
 적용되지 않습니다.
 
-그 파일에 값이 없어 찾아간 `parent:` 파일을 읽을 수 없거나 서로 순환하면, 또는
-선언된 값이 `skip`처럼 위 표에 없는 값이면 `reset`으로 넘어가지 않고 오류로
-끝납니다. `--strategy`를 주어도 마찬가지입니다. profile의 `sync.strategy`는 `workspace sync`에 적용되지
-않습니다.
+`repositories:` 목록이 있는 파일에서 3번, 4번, 6번으로 찾은 값이 `skip`처럼 지원하지
+않는 값이거나, 값을 찾으려고 연 `parent:` 파일을 읽을 수 없거나 서로 순환하면
+`reset`으로 넘어가지 않고 오류로 끝납니다. `--strategy`를 주어도 마찬가지입니다.
+5번과 7번의 값은 실제로 적용될 때만 검사합니다. `--recurse-workspaces`로 찾은 config의
+오류는 경고로 표시하고 그 config만 건너뛰며, 종료 코드에는 반영하지 않습니다.
+
+profile의 `sync.strategy`는 `workspace sync`에 적용되지 않습니다.
 
 ## status
 

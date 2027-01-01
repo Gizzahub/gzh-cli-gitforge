@@ -534,23 +534,57 @@ func validateSyncOutput(format string, interactive, push, recursive bool) error 
 	return nil
 }
 
+// recordReadOnlyWorkspaceAccess persists the push policy of every synced
+// repository. A repository listed both ways is read-only, and one failure does
+// not keep the others from being recorded.
 func recordReadOnlyWorkspaceAccess(ctx context.Context, result reposync.ExecutionResult, configDir string) error {
+	readOnly := make(readOnlyPaths)
+	readOnly.add(result, configDir)
+
+	var errs []error
 	for _, actionResult := range result.Succeeded {
+		if actionResult.Action.Type == reposync.ActionDelete {
+			continue
+		}
 		path := actionResult.Action.Repo.TargetPath
 		if !filepath.IsAbs(path) {
 			path = filepath.Join(configDir, path)
 		}
-		var err error
-		if actionResult.Action.ReadOnly {
-			err = config.RecordWorkspaceReadOnly(ctx, path)
+		if readOnly.has(path, configDir) {
+			errs = append(errs, config.RecordWorkspaceReadOnly(ctx, path))
 		} else {
-			err = config.ClearWorkspaceAccessMarker(ctx, path)
-		}
-		if err != nil {
-			return err
+			errs = append(errs, config.ClearWorkspaceAccessMarker(ctx, path))
 		}
 	}
-	return nil
+	return errors.Join(errs...)
+}
+
+// readOnlyPaths is the set of repositories planned as read-only.
+type readOnlyPaths map[string]bool
+
+func (p readOnlyPaths) add(result reposync.ExecutionResult, baseDir string) {
+	for _, results := range [][]reposync.ActionResult{result.Succeeded, result.Failed, result.Skipped} {
+		for _, r := range results {
+			if r.Action.ReadOnly {
+				p[accessPathKey(r.Action.Repo.TargetPath, baseDir)] = true
+			}
+		}
+	}
+}
+
+func (p readOnlyPaths) has(path, baseDir string) bool {
+	return p[accessPathKey(path, baseDir)]
+}
+
+// accessPathKey identifies a repository however its path is spelled.
+func accessPathKey(path, baseDir string) string {
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(baseDir, path)
+	}
+	if canonical, err := canonicalExistingWorkspacePath(path); err == nil {
+		return canonical
+	}
+	return filepath.Clean(path)
 }
 
 // reconcileIntegrationParticipation applies repo-root branch.integrationBranch
