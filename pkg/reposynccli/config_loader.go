@@ -83,7 +83,7 @@ func (l FileSpecLoader) Load(ctx context.Context, path string) (ConfigData, erro
 }
 
 func (l FileSpecLoader) loadData(ctx context.Context, raw []byte, configPath string) (ConfigData, error) { //nolint:gocognit,gocyclo // multi-format config loading with parent inheritance — complexity is inherent
-	// Determine config kind: explicit kind field > filename > content detection
+	// Determine config kind: explicit kind field > content detection
 	kind := config.DetectConfigKind(raw)
 
 	// Route to appropriate loader based on kind

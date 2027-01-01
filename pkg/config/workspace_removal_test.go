@@ -18,7 +18,14 @@ func TestWorkspaceRemovalVetoFollowsConfigWorkspaces(t *testing.T) {
 		declares = "repositories:\n  - path: ../old\n    url: https://example.invalid/old.git\n"
 		declared = "a config declares a workspace there"
 		inherits = "parent: ../../far/away/base.yaml\n"
+		mine     = "repositories:\n  - path: mine\n    url: https://example.invalid/mine.git\n"
+		toMiddle = "parent: ../../shared\n"
 	)
+	// Only from shared, which has no list of its own, does the path lead to org/old.
+	middle := map[string]string{
+		"shared/.gz-git.yaml":       "parent: top/deep/base.yaml\n",
+		"shared/top/deep/base.yaml": "repositories:\n  - path: ../org/old\n    url: https://example.invalid/old.git\n",
+	}
 	for _, tc := range []struct {
 		name    string
 		files   map[string]string
@@ -166,21 +173,45 @@ func TestWorkspaceRemovalVetoFollowsConfigWorkspaces(t *testing.T) {
 		},
 		{
 			name:    "list inherited in a linked directory",
-			files:   map[string]string{"org": tools, "real/deep/down/tools": "parent: ../../../far/away/base.yaml\n"},
+			files:   map[string]string{"org": tools, "real/deep/down/tools": "parent: ../../../../far/away/base.yaml\n"},
 			parents: map[string]string{"far/away/base.yaml": declares},
 			dirs:    map[string]string{"org/tools": "real/deep/down/tools"},
 			want:    declared,
 		},
 		{
+			name:    "parent inherits the list",
+			files:   map[string]string{"org": tools, "org/tools": toMiddle},
+			parents: middle,
+			want:    declared,
+		},
+		{
+			name:    "parent of a config with its own list inherits",
+			files:   map[string]string{"org": tools, "org/tools": toMiddle + mine},
+			parents: middle,
+			want:    declared,
+		},
+		{
+			name:    "parent of a workspace config inherits",
+			files:   map[string]string{"org": tools, "org/tools": toMiddle + "kind: workspace\n"},
+			parents: middle,
+			want:    declared,
+		},
+		{
+			name:    "list inherited from a generated config",
+			files:   map[string]string{"org": tools, "org/tools": "parent: ../gen.yaml\n"},
+			parents: map[string]string{"org/gen.yaml": "# AUTO-GENERATED\n" + declares},
+			want:    declared,
+		},
+		{
 			name:    "own list replaces that of the parent",
-			files:   map[string]string{"org": tools, "org/tools": inherits + "repositories:\n  - path: mine\n    url: https://example.invalid/mine.git\n"},
+			files:   map[string]string{"org": tools, "org/tools": inherits + mine},
 			parents: map[string]string{"far/away/base.yaml": declares},
 		},
 		{
 			name:  "list of the parent replaces that of the grandparent",
 			files: map[string]string{"org": tools, "org/tools": inherits},
 			parents: map[string]string{
-				"far/away/base.yaml":   "parent: up/top.yaml\nrepositories:\n  - path: mine\n    url: https://example.invalid/mine.git\n",
+				"far/away/base.yaml":   "parent: up/top.yaml\n" + mine,
 				"far/away/up/top.yaml": declares,
 			},
 		},

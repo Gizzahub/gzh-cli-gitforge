@@ -395,7 +395,7 @@ func declaredRepositories(canonicalConfig string) ([]string, ConfigKind, error) 
 // links unresolved: paths in the config of a linked directory start at the link.
 func visitDeclaredWorkspaces(configPath string, visit func(configPath, written string, ws *Workspace) error) error {
 	chain := declarationChain{visited: map[string]bool{}, visit: visit}
-	return chain.follow(configPath, nil, true)
+	return chain.follow(configPath, nil)
 }
 
 // declarationChain visits what a config and its parents declare.
@@ -404,10 +404,16 @@ type declarationChain struct {
 	visit   func(configPath, written string, ws *Workspace) error
 }
 
+// listHeir is a config without a repository list, which takes the one of its
+// parent. The paths in that list start from the directories of the heir.
+type listHeir struct {
+	configPath string
+	bases      []string
+}
+
 // follow visits the declarations of one config, then those of its parents.
-// first marks the config the chain starts at. heirBases are the directories its
-// relative paths may start from, as long as it still inherits a repository list.
-func (c declarationChain) follow(configPath string, heirBases []string, first bool) error {
+// heirs are the configs below it that still lack a repository list.
+func (c declarationChain) follow(configPath string, heirs []listHeir) error {
 	canonicalConfig, err := enterAccessConfig(configPath, c.visited)
 	if err != nil {
 		return err
@@ -429,26 +435,17 @@ func (c declarationChain) follow(configPath string, heirBases []string, first bo
 		if err := visitWorkspaceMap(base, cfg.Workspaces, visitHere); err != nil {
 			return err
 		}
-		if err := visitRepositoryList(base, repositories, visitHere); err != nil {
-			return err
-		}
 	}
-	// A workspace config takes no repository list from its parent.
-	if first && kind == KindRepositories {
-		heirBases = bases
+	// A config that is only a parent here can also be used on its own.
+	self := listHeir{configPath: configPath, bases: bases}
+	if err := c.visitList(repositories, slices.Concat(heirs, []listHeir{self})); err != nil {
+		return err
 	}
-	if len(repositories) > 0 {
-		// The nearest list replaces those of the parents. `workspace status`
-		// resolves its paths from the config that inherits it.
-		for _, base := range heirBases {
-			if slices.Contains(bases, base) {
-				continue
-			}
-			if err := visitRepositoryList(base, repositories, visitHere); err != nil {
-				return err
-			}
-		}
-		heirBases = nil
+	switch {
+	case len(repositories) > 0:
+		heirs = nil // The nearest list replaces those of the parents.
+	case kind == KindRepositories: // A workspace config inherits no list.
+		heirs = slices.Concat(heirs, []listHeir{self})
 	}
 	if cfg.Parent == "" {
 		return nil
@@ -458,8 +455,23 @@ func (c declarationChain) follow(configPath string, heirBases []string, first bo
 		return err
 	}
 	for _, parent := range parents {
-		if err := c.follow(parent, heirBases, false); err != nil {
+		if err := c.follow(parent, heirs); err != nil {
 			return err
+		}
+	}
+	return nil
+}
+
+// visitList visits a repository list once for each config that uses it.
+func (c declarationChain) visitList(repositories []string, users []listHeir) error {
+	for _, user := range users {
+		visitUser := func(written string, ws *Workspace) error {
+			return c.visit(user.configPath, written, ws)
+		}
+		for _, base := range user.bases {
+			if err := visitRepositoryList(base, repositories, visitUser); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
