@@ -274,15 +274,22 @@ git -C /path/to/repo config --local workflow.integrationBranch master
 그 항목 자체는 아무것도 동기화하지 않을 때도 적용됩니다.
 
 config를 읽을 수 없어 읽기 전용인지 판정하지 못하면 `reset` 대신 `pull`을 쓰고
-경고를 표시합니다.
+경고를 표시합니다. 이때 `--push`는 그 저장소를 건너뛰며, 이전에 기록한 읽기 전용 표시도
+바꾸지 않습니다.
 
-forge workspace의 `cleanupOrphans`는 다른 항목이 나열한 저장소와 그 저장소가 들어 있는
-디렉터리를 지우지 않습니다. 다른 config나 항목이 `access: read-only`로 선언한 경로이거나
-읽기 전용인지 판정하지 못한 경로도 지우지 않으며, 남긴 이유를 경고로 표시합니다.
+forge workspace의 `cleanupOrphans`는 그 workspace 디렉터리 바로 아래에서 forge 목록에 없는
+디렉터리를 지웁니다. 다음 경로는 지우지 않고, 남긴 이유를 경고로 표시합니다.
+
+- 다른 항목이 동기화하는 저장소이거나 그런 저장소가 들어 있는 디렉터리
+- config에 선언된 workspace이거나 그런 workspace가 들어 있는 디렉터리. 그 항목이 아무것도
+  동기화하지 않아도 적용되며, 자동 생성된 자식 config의 목록은 선언으로 보지 않습니다.
+- 이 workspace가 아닌 다른 항목이 `access: read-only`로 선언한 경로
+- config를 읽을 수 없어 위 조건을 판정하지 못한 경로
 
 `--recurse-workspaces`가 저장소 안에서 찾은 config에는 상위 config의 값(5번, 7번)이
-적용되지 않습니다. 이렇게 찾은 config들은 차례로 실행되므로, 나중에 찾은 config의
-`access: read-only`는 앞에서 이미 끝난 동기화를 되돌리지 못합니다.
+적용되지 않습니다. 같은 단계에서 찾은 config의 `access: read-only`는 첫 config를 실행하기
+전에 모두 읽으므로, 그중 하나를 읽을 수 없으면 나머지도 `reset` 대신 `pull`을 씁니다. 더 깊은
+단계에서 나중에 찾은 config의 선언은 앞에서 이미 끝난 동기화나 삭제를 되돌리지 못합니다.
 
 `repositories:` 목록이 있는 파일에서 3번, 4번, 6번으로 찾은 값이 `skip`처럼 지원하지
 않는 값이거나, 값을 찾으려고 연 `parent:` 파일을 읽을 수 없거나 서로 순환하면

@@ -291,7 +291,7 @@ func TestPrepareWorkspaceIntegrationBranchesDefersWriteUntilAfterAccessMarker(t 
 		Repo:     reposync.RepoSpec{TargetPath: t.TempDir()},
 		ReadOnly: true,
 	}}}}
-	if err := recordReadOnlyWorkspaceAccess(context.Background(), markerFailure, ""); err == nil {
+	if err := recordReadOnlyWorkspaceAccess(context.Background(), markerFailure, "", nil); err == nil {
 		t.Fatal("expected access-marker failure for non-Git target")
 	}
 	if _, err := gitOutputE(fx.Clone, "config", "--local", "--get", "workflow.integrationBranch"); err == nil {

@@ -594,7 +594,7 @@ func TestRunChildSyncReadOnlyWinsInsideOneConfig(t *testing.T) {
 	runChildSync(context.Background(), child, recursiveSyncOpts{
 		MaxDepth:      1,
 		Visited:       map[string]bool{},
-		ReadOnlyPaths: make(readOnlyPaths),
+		ReadOnlyPaths: make(repoPaths),
 		Out:           &out,
 		Parallel:      1,
 	})
@@ -633,7 +633,7 @@ func TestRecordReadOnlyWorkspaceAccessWithoutSuccess(t *testing.T) {
 			if err := config.ClearWorkspaceAccessMarker(context.Background(), fx.Clone); err != nil {
 				t.Fatal(err)
 			}
-			if err := recordReadOnlyWorkspaceAccess(context.Background(), tc.result, t.TempDir()); err != nil {
+			if err := recordReadOnlyWorkspaceAccess(context.Background(), tc.result, t.TempDir(), nil); err != nil {
 				t.Fatal(err)
 			}
 			access, _, err := config.WorkspacePushAccess(fx.Clone)

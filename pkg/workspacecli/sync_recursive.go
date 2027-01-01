@@ -34,22 +34,42 @@ type recursiveSyncOpts struct {
 	ReadOnly bool
 	// ReadOnlyPaths is shared by the whole run: a repository one config made
 	// read-only stays so when another config lists it as writable.
-	ReadOnlyPaths readOnlyPaths
-	// AccessConfigs is shared by the whole run: the configs read so far, whose
+	ReadOnlyPaths repoPaths
+	// ListedPaths is shared by the whole run: every repository synced so far,
+	// which no later config may delete as its orphan.
+	ListedPaths repoPaths
+	// AccessConfigs is shared by the whole run: the configs found so far, whose
 	// access declarations bind the repositories of every later one.
 	AccessConfigs *[]string
+}
+
+// addAccessConfigs registers the configs that are not registered yet.
+func (opts recursiveSyncOpts) addAccessConfigs(paths []string) {
+	for _, path := range paths {
+		if !slices.Contains(*opts.AccessConfigs, path) {
+			*opts.AccessConfigs = append(*opts.AccessConfigs, path)
+		}
+	}
 }
 
 // syncChildWorkspaces scans succeeded execution results for child workspaces
 // containing .gz-git.yaml and recursively syncs them.
 func syncChildWorkspaces(ctx context.Context, result reposync.ExecutionResult, opts recursiveSyncOpts) {
 	if opts.ReadOnlyPaths == nil {
-		opts.ReadOnlyPaths = make(readOnlyPaths)
+		opts.ReadOnlyPaths = make(repoPaths)
 	}
 	if opts.AccessConfigs == nil {
 		opts.AccessConfigs = &[]string{}
 	}
+	if opts.ListedPaths == nil {
+		opts.ListedPaths = make(repoPaths)
+	}
 	opts.ReadOnlyPaths.add(result, "")
+	for _, r := range slices.Concat(result.Succeeded, result.Failed, result.Skipped) {
+		if r.Action.Type != reposync.ActionDelete && r.Action.Repo.TargetPath != "" {
+			opts.ListedPaths[accessPathKey(r.Action.Repo.TargetPath, "")] = true
+		}
+	}
 
 	if opts.Depth >= opts.MaxDepth {
 		fmt.Fprintf(opts.Out, "\n[recursive] Max depth %d reached, stopping.\n", opts.MaxDepth)
@@ -85,6 +105,12 @@ func syncChildWorkspaces(ctx context.Context, result reposync.ExecutionResult, o
 	fmt.Fprintf(opts.Out, "\n[recursive] Found %d child workspace(s) at depth %d:\n", len(childDirs), opts.Depth+1)
 	for _, dir := range childDirs {
 		fmt.Fprintf(opts.Out, "  → %s\n", dir)
+	}
+
+	// Every child counts before the first one syncs: a later sibling, or one
+	// that does not load, may declare access to what an earlier one would reset.
+	for _, dir := range childDirs {
+		opts.addAccessConfigs(workspaceAccessConfigs(filepath.Join(dir, DefaultConfigFile), nil))
 	}
 
 	for _, dir := range childDirs {
@@ -162,19 +188,31 @@ func runChildSync(ctx context.Context, childDir string, opts recursiveSyncOpts) 
 	if opts.AccessConfigs == nil {
 		opts.AccessConfigs = &[]string{}
 	}
-	*opts.AccessConfigs = append(*opts.AccessConfigs, workspaceAccessConfigs(configPath, recursiveCfg)...)
+	opts.addAccessConfigs(workspaceAccessConfigs(configPath, recursiveCfg))
 
 	if len(allActions) == 0 {
 		fmt.Fprintf(opts.Out, "  No repositories found in child workspace.\n")
 		return
 	}
 
-	allActions, accessWarnings := settleActions(allActions, childDir, *opts.AccessConfigs)
+	if opts.ReadOnly {
+		allActions = limitToReadOnly(allActions, func(format string, args ...any) {
+			fmt.Fprintf(opts.Out, "  ⚠️  "+format+"\n", args...)
+		})
+	}
+	allActions, unknownAccess, accessWarnings := settleActions(allActions, childDir, *opts.AccessConfigs)
 	for _, warning := range accessWarnings {
 		fmt.Fprintf(opts.Out, "  ⚠️  %s\n", warning)
 	}
+	allActions = slices.DeleteFunc(allActions, func(action reposync.Action) bool {
+		if action.Type != reposync.ActionDelete || !opts.ListedPaths.anyWithin(action.Repo.TargetPath, childDir) {
+			return false
+		}
+		fmt.Fprintf(opts.Out, "  ⚠️  Keeping '%s': another config lists a repository there\n", action.Repo.TargetPath)
+		return true
+	})
 	for i := range allActions {
-		if opts.ReadOnly || opts.ReadOnlyPaths.has(allActions[i].Repo.TargetPath, childDir) {
+		if opts.ReadOnlyPaths.has(allActions[i].Repo.TargetPath, childDir) {
 			markActionsReadOnly(allActions[i : i+1])
 		}
 	}
@@ -207,7 +245,7 @@ func runChildSync(ctx context.Context, childDir string, opts recursiveSyncOpts) 
 
 	// push checks this record, because a repository outside this tree has no
 	// config above it that names the read-only workspace.
-	if err := recordReadOnlyWorkspaceAccess(ctx, execResult, childDir); err != nil {
+	if err := recordReadOnlyWorkspaceAccess(ctx, execResult, childDir, unknownAccess); err != nil {
 		fmt.Fprintf(opts.Out, "  ⚠️  Failed to record workspace access: %v\n", err)
 	}
 

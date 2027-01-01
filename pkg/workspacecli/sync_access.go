@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 
 	"gopkg.in/yaml.v3"
 
@@ -65,75 +64,110 @@ func readConfigAlone(path string) *config.Config {
 }
 
 // settleActions turns the actions of all planners into the ones to run: at
-// most one per repository, none that deletes a repository another entry lists,
-// and read-only wherever push would refuse to write. A planner sees only its
-// own workspace, so a read-only entry that plans nothing itself is known only
-// here. The returned warnings name every action it dropped or weakened.
-func settleActions(actions []reposync.Action, baseDir string, accessConfigs []string) (settled []reposync.Action, warnings []string) {
+// most one per repository, no deletion that dropForbiddenDeletes rejects, and
+// read-only wherever push would refuse to write. A planner sees only its own
+// workspace, so a read-only entry that plans nothing itself is known only here.
+//
+// unknown holds the repositories whose access no config could tell. They keep
+// local work, and their push access must be neither granted nor lifted. The
+// warnings name every action that was dropped or weakened.
+func settleActions(actions []reposync.Action, baseDir string, accessConfigs []string) (settled []reposync.Action, unknown repoPaths, warnings []string) {
 	warn := func(format string, args ...any) {
 		if message := fmt.Sprintf(format, args...); !slices.Contains(warnings, message) {
 			warnings = append(warnings, message)
 		}
 	}
 
+	unknown = make(repoPaths)
 	settled = make([]reposync.Action, 0, len(actions))
-	for _, action := range deduplicateActions(dropDeletesOfListed(actions, baseDir, warn), baseDir) {
+	for _, action := range deduplicateActions(dropForbiddenDeletes(actions, baseDir, accessConfigs, warn), baseDir) {
 		target := action.Repo.TargetPath
-		if target == "" || action.ReadOnly {
+		if target == "" || action.ReadOnly || action.Type == reposync.ActionDelete {
 			settled = append(settled, action)
 			continue
 		}
-		if !filepath.IsAbs(target) {
-			target = filepath.Join(baseDir, target)
-		}
 
-		readOnly, err := config.WorkspaceDeclaredReadOnly(target, accessConfigs...)
-		// Every other strategy, an empty one included, discards local work.
-		keepsWork := slices.Contains([]reposync.Strategy{
-			reposync.StrategyPull, reposync.StrategyFetch, reposync.StrategyRebase,
-		}, action.Strategy)
+		readOnly, err := config.WorkspaceDeclaredReadOnly(absoluteFrom(target, baseDir), accessConfigs...)
 		switch {
-		case action.Type == reposync.ActionDelete && readOnly:
-			warn("Keeping '%s': a config declares it read-only", target)
-			continue
-		case action.Type == reposync.ActionDelete && err != nil:
-			warn("Keeping '%s': cannot tell whether it is read-only: %v", target, err)
-			continue
 		case readOnly:
 			action.ReadOnly = true
 			action.Strategy = reposync.StrategyPull
-		case err != nil && !keepsWork:
-			warn("Using 'pull' instead of '%s' where access cannot be determined: %v", action.Strategy, err)
-			action.Strategy = reposync.StrategyPull
+		case err != nil:
+			unknown[accessPathKey(target, baseDir)] = true
+			warn("Not pushing, and keeping the recorded access, where access cannot be determined: %v", err)
+			// Every other strategy, an empty one included, discards local work.
+			if !slices.Contains([]reposync.Strategy{
+				reposync.StrategyPull, reposync.StrategyFetch, reposync.StrategyRebase,
+			}, action.Strategy) {
+				warn("Using 'pull' instead of '%s' where access cannot be determined: %v", action.Strategy, err)
+				action.Strategy = reposync.StrategyPull
+			}
 		}
 		settled = append(settled, action)
 	}
-	return settled, warnings
+	return settled, unknown, warnings
 }
 
-// dropDeletesOfListed removes the deletion of a directory that is, or holds, a
-// repository another action syncs: an orphan of one workspace may belong to
-// another.
-func dropDeletesOfListed(actions []reposync.Action, baseDir string, warn func(string, ...any)) []reposync.Action {
-	var listed []string
+// dropForbiddenDeletes removes every deletion of a directory that something
+// still claims: a repository another action syncs there or below, or a config,
+// as config.WorkspaceRemovalVeto tells. An orphan of one workspace may belong
+// to another. It must run before duplicates are merged: workspaces sharing a
+// directory plan the same deletion, and one that may not delete it decides.
+func dropForbiddenDeletes(actions []reposync.Action, baseDir string, accessConfigs []string, warn func(string, ...any)) []reposync.Action {
+	listed := make(repoPaths)
 	for _, action := range actions {
 		if action.Type != reposync.ActionDelete && action.Repo.TargetPath != "" {
-			listed = append(listed, accessPathKey(action.Repo.TargetPath, baseDir))
+			listed[accessPathKey(action.Repo.TargetPath, baseDir)] = true
 		}
 	}
 
+	forbidden := make(repoPaths)
+	for _, action := range actions {
+		if action.Type != reposync.ActionDelete || action.Repo.TargetPath == "" || forbidden.has(action.Repo.TargetPath, baseDir) {
+			continue
+		}
+		target := accessPathKey(action.Repo.TargetPath, baseDir)
+		if listed.anyWithin(target, baseDir) {
+			warn("Keeping '%s': another entry lists a repository there", target)
+			forbidden[target] = true
+			continue
+		}
+		// Only the workspace that planned the deletion marked it read-only.
+		reason, err := config.WorkspaceRemovalVeto(absoluteFrom(action.Repo.TargetPath, baseDir), action.ReadOnly, accessConfigs...)
+		switch {
+		case err != nil:
+			warn("Keeping '%s': cannot tell whether a config protects it: %v", target, err)
+			forbidden[target] = true
+		case reason != "":
+			warn("Keeping '%s': %s", target, reason)
+			forbidden[target] = true
+		}
+	}
+
+	return slices.DeleteFunc(slices.Clone(actions), func(action reposync.Action) bool {
+		return action.Type == reposync.ActionDelete && action.Repo.TargetPath != "" && forbidden.has(action.Repo.TargetPath, baseDir)
+	})
+}
+
+// limitToReadOnly applies the read-only access of an enclosing workspace to
+// the actions planned below it: nothing there is deleted, and everything else
+// only pulls.
+func limitToReadOnly(actions []reposync.Action, warn func(string, ...any)) []reposync.Action {
 	kept := make([]reposync.Action, 0, len(actions))
 	for _, action := range actions {
-		if action.Type == reposync.ActionDelete && action.Repo.TargetPath != "" {
-			target := accessPathKey(action.Repo.TargetPath, baseDir)
-			if slices.ContainsFunc(listed, func(path string) bool {
-				return path == target || strings.HasPrefix(path, target+string(filepath.Separator))
-			}) {
-				warn("Keeping '%s': another entry lists a repository there", target)
-				continue
-			}
+		if action.Type == reposync.ActionDelete {
+			warn("Keeping '%s': it is in a read-only workspace", action.Repo.TargetPath)
+			continue
 		}
 		kept = append(kept, action)
 	}
+	markActionsReadOnly(kept)
 	return kept
+}
+
+func absoluteFrom(path, baseDir string) string {
+	if filepath.IsAbs(path) {
+		return path
+	}
+	return filepath.Join(baseDir, path)
 }

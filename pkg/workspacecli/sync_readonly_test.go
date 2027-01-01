@@ -22,7 +22,7 @@ func TestCollectPushTargetsPreservesReadOnlyContract(t *testing.T) {
 		},
 	}}}
 
-	targets := collectPushTargets(result)
+	targets := collectPushTargets(result, "", nil)
 	if len(targets) != 1 || !targets[0].ReadOnly {
 		t.Fatalf("targets = %#v, want one read-only target", targets)
 	}
@@ -38,7 +38,7 @@ func TestRecordReadOnlyWorkspaceAccessPersistsExternalContract(t *testing.T) {
 		Action: reposync.Action{Repo: reposync.RepoSpec{TargetPath: repoPath}, ReadOnly: true},
 	}}}
 
-	if err := recordReadOnlyWorkspaceAccess(context.Background(), result, ""); err != nil {
+	if err := recordReadOnlyWorkspaceAccess(context.Background(), result, "", nil); err != nil {
 		t.Fatal(err)
 	}
 	marker := exec.CommandContext(context.Background(), "git", "-C", repoPath, "config", "--local", "--get", "gz-git.workspaceAccess")
@@ -51,7 +51,7 @@ func TestRecordReadOnlyWorkspaceAccessPersistsExternalContract(t *testing.T) {
 	}
 
 	result.Succeeded[0].Action.ReadOnly = false
-	if err := recordReadOnlyWorkspaceAccess(context.Background(), result, ""); err != nil {
+	if err := recordReadOnlyWorkspaceAccess(context.Background(), result, "", nil); err != nil {
 		t.Fatal(err)
 	}
 	marker = exec.CommandContext(context.Background(), "git", "-C", repoPath, "config", "--local", "--get", "gz-git.workspaceAccess")

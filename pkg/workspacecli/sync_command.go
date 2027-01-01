@@ -254,7 +254,7 @@ Config File Structure (Reference):
 			// what any config declares about it. The warnings say why a planned
 			// action changed, so they show in machine formats too.
 			accessConfigs := workspaceAccessConfigs(absConfigPath, recursiveCfg)
-			allActions, accessWarnings := settleActions(allActions, configDir, accessConfigs)
+			allActions, unknownAccess, accessWarnings := settleActions(allActions, configDir, accessConfigs)
 
 			// Stop planning spinner
 			if planSpinnerProgram != nil {
@@ -425,7 +425,7 @@ Config File Structure (Reference):
 				integrationTxn, err := prepareWorkspaceIntegrationBranches(ctx, execResult, recursiveCfg, writeLocalIntegrationBranch)
 				// push relies on the access record, so an integration error must
 				// not leave it unwritten.
-				if err := errors.Join(err, recordReadOnlyWorkspaceAccess(ctx, execResult, configDir)); err != nil {
+				if err := errors.Join(err, recordReadOnlyWorkspaceAccess(ctx, execResult, configDir, unknownAccess)); err != nil {
 					return err
 				}
 				participationErr = reconcileIntegrationParticipationExcept(ctx, execResult, configDir, controllerIntegrationWorkspaces(recursiveCfg))
@@ -492,7 +492,7 @@ Config File Structure (Reference):
 
 			// Post-sync push: push repos that synced successfully
 			if pushAfterSync && !dryRun {
-				pushTargets := collectPushTargets(execResult)
+				pushTargets := collectPushTargets(execResult, configDir, accessConfigs)
 				if len(pushTargets) > 0 {
 					fmt.Fprintln(out, "")
 					fmt.Fprintln(out, "─── Post-sync push ────────────────────────────────────────────")
@@ -547,8 +547,9 @@ func validateSyncOutput(format string, interactive, push, recursive bool) error 
 // repository. A repository listed both ways is read-only, and one failure does
 // not keep the others from being recorded. Read-only access is recorded even
 // when the sync itself failed or was skipped, as long as the repository exists.
-func recordReadOnlyWorkspaceAccess(ctx context.Context, result reposync.ExecutionResult, configDir string) error {
-	readOnly := make(readOnlyPaths)
+// A repository in unknown keeps the record it has.
+func recordReadOnlyWorkspaceAccess(ctx context.Context, result reposync.ExecutionResult, configDir string, unknown repoPaths) error {
+	readOnly := make(repoPaths)
 	readOnly.add(result, configDir)
 
 	var errs []error
@@ -560,9 +561,10 @@ func recordReadOnlyWorkspaceAccess(ctx context.Context, result reposync.Executio
 		if !filepath.IsAbs(path) {
 			path = filepath.Join(configDir, path)
 		}
-		if readOnly.has(path, configDir) {
+		switch {
+		case readOnly.has(path, configDir):
 			errs = append(errs, config.RecordWorkspaceReadOnly(ctx, path))
-		} else {
+		case !unknown.has(path, configDir):
 			errs = append(errs, config.ClearWorkspaceAccessMarker(ctx, path))
 		}
 	}
@@ -589,10 +591,11 @@ func isRepositoryRoot(ctx context.Context, path string) bool {
 	return err == nil && strings.TrimSpace(string(prefix)) == ""
 }
 
-// readOnlyPaths is the set of repositories planned as read-only.
-type readOnlyPaths map[string]bool
+// repoPaths is a set of repositories, keyed by accessPathKey.
+type repoPaths map[string]bool
 
-func (p readOnlyPaths) add(result reposync.ExecutionResult, baseDir string) {
+// add puts the repositories result planned as read-only into the set.
+func (p repoPaths) add(result reposync.ExecutionResult, baseDir string) {
 	for _, results := range [][]reposync.ActionResult{result.Succeeded, result.Failed, result.Skipped} {
 		for _, r := range results {
 			if r.Action.ReadOnly {
@@ -602,8 +605,19 @@ func (p readOnlyPaths) add(result reposync.ExecutionResult, baseDir string) {
 	}
 }
 
-func (p readOnlyPaths) has(path, baseDir string) bool {
+func (p repoPaths) has(path, baseDir string) bool {
 	return p[accessPathKey(path, baseDir)]
+}
+
+// anyWithin reports whether the set holds dir or a repository below it.
+func (p repoPaths) anyWithin(dir, baseDir string) bool {
+	dir = accessPathKey(dir, baseDir)
+	for path := range p {
+		if path == dir || strings.HasPrefix(path, dir+string(filepath.Separator)) {
+			return true
+		}
+	}
+	return false
 }
 
 // accessPathKey identifies a repository however its path is spelled. Links are
@@ -1539,7 +1553,9 @@ func planConfigWorkspacesWithDryRun(ctx context.Context, cfg *config.Config, con
 				}
 				forgeActions = keepActionsOffEnclosingConfigDirs(forgeActions, enclosing, name, out)
 				if ws.Access.IsReadOnly() {
-					markActionsReadOnly(forgeActions)
+					forgeActions = limitToReadOnly(forgeActions, func(format string, args ...any) {
+						fmt.Fprintf(out, "  ⚠️  "+format+"\n", args...)
+					})
 				}
 				allActions = append(allActions, forgeActions...)
 
@@ -1597,6 +1613,10 @@ func writeChildForgeConfig(out io.Writer, parentCfg *config.Config, ws *config.W
 	if len(actions) == 0 {
 		return nil
 	}
+	// An orphan about to be deleted is not part of the workspace.
+	actions = slices.DeleteFunc(slices.Clone(actions), func(action reposync.Action) bool {
+		return action.Type == reposync.ActionDelete
+	})
 
 	// Get child config mode (workspace > config > default)
 	mode := ws.ChildConfigMode
@@ -2777,13 +2797,21 @@ type pushResult struct {
 type pushTarget struct {
 	Path     string
 	ReadOnly bool
+	// AccessErr is why no config could tell the access of the repository.
+	AccessErr error
 }
 
-// collectPushTargets returns target paths from successfully synced repos.
-func collectPushTargets(result reposync.ExecutionResult) []pushTarget {
+// collectPushTargets returns target paths from successfully synced repos. It
+// asks accessConfigs again, because a recursive sync adds the ones it finds
+// after the repositories here were planned.
+func collectPushTargets(result reposync.ExecutionResult, baseDir string, accessConfigs []string) []pushTarget {
 	targets := make([]pushTarget, 0, len(result.Succeeded))
 	for _, r := range result.Succeeded {
-		targets = append(targets, pushTarget{Path: r.Action.Repo.TargetPath, ReadOnly: r.Action.ReadOnly})
+		target := pushTarget{Path: r.Action.Repo.TargetPath, ReadOnly: r.Action.ReadOnly}
+		if !target.ReadOnly {
+			target.ReadOnly, target.AccessErr = config.WorkspaceDeclaredReadOnly(absoluteFrom(target.Path, baseDir), accessConfigs...)
+		}
+		targets = append(targets, target)
 	}
 	return targets
 }
@@ -2818,6 +2846,9 @@ func pushOneRepo(ctx context.Context, target pushTarget) pushResult {
 	repoPath := target.Path
 	if target.ReadOnly {
 		return pushResult{Path: repoPath, Message: "read-only workspace; push skipped"}
+	}
+	if target.AccessErr != nil {
+		return pushResult{Path: repoPath, Message: fmt.Sprintf("workspace access cannot be determined; push skipped: %v", target.AccessErr)}
 	}
 	access, source, err := config.WorkspacePushAccessContext(ctx, repoPath)
 	if err != nil {
