@@ -17,6 +17,8 @@ func TestParseForgeRemote_ErrorsHideCredentials(t *testing.T) {
 		"https://u:SECRET%zz@host/o/r.git", // invalid escape
 		"SECRET@host/o/r.git",
 		"https://host/onlyone?access_token=SECRET",
+		"host/onlyone?access_token=SECRET",
+		"git@host:onlyone?private_token=SECRET",
 	} {
 		_, err := ParseForgeRemote(raw)
 		if err == nil {

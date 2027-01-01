@@ -18,8 +18,9 @@ const oauthBasicFiller = "x-oauth-basic"
 // urlInText matches a URL up to the next whitespace.
 var urlInText = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.-]*://\S*`)
 
-// schemeAtEnd matches the scheme name of a URL that directly follows a host.
-var schemeAtEnd = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.-]*:$`)
+// schemeAtEnd captures the scheme of a URL that directly follows a host. Only
+// whole, known schemes count, because a username can precede "://" as well.
+var schemeAtEnd = regexp.MustCompile(`(?i)(?:^|[^\w+.-])((?:https?|ssh|git|ftps?|file):)$`)
 
 // sensitiveParam matches the query parameters in which GitHub, GitLab and Gitea
 // take credentials. Other parameter names are not recognized.
@@ -48,12 +49,11 @@ func RedactURL(value string) string {
 	slash := strings.IndexByte(value, '/')
 	switch {
 	case at > 0 && colon >= 0 && colon < at:
-		return value[:colon+1] + redacted + value[strings.LastIndexByte(value, '@'):]
+		value = value[:colon+1] + redacted + value[strings.LastIndexByte(value, '@'):]
 	case at > 0 && colon < 0 && (slash < 0 || at < slash):
-		return redacted + value[at:]
-	default:
-		return value
+		value = redacted + value[at:]
 	}
+	return redactParams(value)
 }
 
 // RedactText hides the credentials of every URL inside free text, such as the
@@ -72,7 +72,11 @@ func redactURLs(value string) string {
 		value = tail
 	}
 	done.WriteString(value)
-	return sensitiveParam.ReplaceAllString(done.String(), "${1}"+redacted)
+	return redactParams(done.String())
+}
+
+func redactParams(value string) string {
+	return sensitiveParam.ReplaceAllString(value, "${1}"+redacted)
 }
 
 // redactAuthority hides the credentials of the first URL in value, which must
@@ -97,8 +101,10 @@ func redactAuthority(value string) (head, tail string) {
 	ipv6 := strings.HasPrefix(authority, "[")
 	if ipv6 || colon < 0 || isPort(authority[colon+1:]) {
 		// In "h1,https://h2" the colon belongs to the scheme of the next URL.
-		if next := schemeAtEnd.FindStringIndex(authority); next != nil && strings.HasPrefix(value[end:], "//") {
-			return value[:start+next[0]], value[start+next[0]:]
+		// In https://git://pass@host "git" is a username despite its name.
+		next := schemeAtEnd.FindStringSubmatchIndex(authority)
+		if next != nil && (next[2] > 0 || at < end) && strings.HasPrefix(value[end:], "//") {
+			return value[:start+next[2]], value[start+next[2]:]
 		}
 		// An empty port before a path with "@" is valid but hardly ever
 		// written. Read it as a password that starts with "/", "?" or "#".

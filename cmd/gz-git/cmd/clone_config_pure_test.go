@@ -71,6 +71,10 @@ func TestValidateStrategyAndFlatRepos(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), `"https://u:***@host.invalid/"`) || strings.Contains(err.Error(), "SECRET") {
 		t.Errorf("error = %v, want the redacted URL", err)
 	}
+	err = validateFlatRepositories([]CloneRepoSpec{{URL: "https://host.invalid/r.git?private_token=SECRET&x=a b"}}, "")
+	if err == nil || strings.Contains(err.Error(), "SECRET") {
+		t.Errorf("error = %v, want the redacted name", err)
+	}
 }
 
 func TestValidateCloneConfig(t *testing.T) {

@@ -63,6 +63,7 @@ func TestWorkspaceAdd_HidesCredentials(t *testing.T) {
 		"repository with URL":    url,
 		"repository with path":   "ssh://u:SECRET@host.invalid",
 		"invalid repository URL": "ftp://u:SECRET@host.invalid/r",
+		"unsupported scheme":     "host.invalid/o/r.git?private_token=SECRET",
 	} {
 		out, err := runAddCmdOutput(t, dir, "-c", cfg, arg)
 		if err == nil || !strings.Contains(err.Error(), want) {

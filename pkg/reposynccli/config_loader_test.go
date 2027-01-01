@@ -99,6 +99,15 @@ repositories:
 			wantErrMatch: `cannot extract name from URL "https://u:***@host.invalid/"`,
 		},
 		{
+			name: "invalid name in URL - error without credentials",
+			yaml: `
+repositories:
+  - url: "https://host.invalid/r.git?private_token=SECRET&x=a b"
+`,
+			wantErr:      true,
+			wantErrMatch: `x=a b": invalid repository name extracted: r.git?private_token=***&x=a b`,
+		},
+		{
 			name: "SSH URL with port",
 			yaml: `
 repositories:
