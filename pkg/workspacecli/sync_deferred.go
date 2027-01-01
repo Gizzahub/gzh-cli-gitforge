@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/gizzahub/gzh-cli-gitforge/pkg/config"
 	"github.com/gizzahub/gzh-cli-gitforge/pkg/reposync"
@@ -183,25 +184,43 @@ func (d *deferredSync) findUnread(ctx context.Context, accessConfigs []string) {
 }
 
 // mayBeOutdated reports whether a repository that synced without an error can
-// still hold an older config than its remote. A skipped update is no error, and
-// a fetch leaves the working tree as it was. The executor collects PostStatus
-// only from a repository it really updated.
+// still hold an older config than its remote. None of these is an error: an
+// update skipped for a dirty tree, which has no PostStatus, a conflicting rebase
+// that was aborted, and a fetch, which leaves the working tree as it was.
 func mayBeOutdated(ctx context.Context, r reposync.ActionResult) bool {
 	status := r.PostStatus
 	if status == nil || status.StatusErr != nil || status.BehindBy > 0 || status.HasConflicts {
 		return true
 	}
 	switch r.Action.Strategy {
-	case reposync.StrategyPull, reposync.StrategyRebase:
-		return status.IsDirty // both refuse a dirty tree, so it was not updated
-	case reposync.StrategyFetch:
-		// Without an upstream, nothing tells how far behind the branch is.
-		path := r.Action.Repo.TargetPath
-		return exec.CommandContext(ctx, "git", "-C", path, "rev-parse", "--verify", "--quiet", "@{upstream}").Run() != nil // #nosec G204 -- fixed git query for a selected repository.
+	case reposync.StrategyPull:
+		return status.IsDirty
+	case reposync.StrategyRebase, reposync.StrategyFetch:
+		return status.IsDirty || !containsRemoteTarget(ctx, r.Action.Repo, status.Branch)
 	case reposync.StrategyReset, reposync.StrategyClone:
 		// Both replace the working tree with the remote state.
 	}
 	return false
+}
+
+// containsRemoteTarget reports whether HEAD contains the remote branch that the
+// repository syncs to. That need not be the upstream of the current branch,
+// which BehindBy counts from. The executor checks out the configured branch it
+// resolved, and falls back to origin/HEAD.
+func containsRemoteTarget(ctx context.Context, repo reposync.RepoSpec, current string) bool {
+	target := "refs/remotes/origin/HEAD"
+	for candidate := range strings.SplitSeq(repo.Branch, ",") {
+		candidate = strings.TrimSpace(candidate)
+		if candidate == "HEAD" {
+			break
+		}
+		if candidate != "" && candidate == current {
+			target = "refs/remotes/origin/" + candidate
+			break
+		}
+	}
+	// A target that cannot be read fails too, and so counts as not contained.
+	return exec.CommandContext(ctx, "git", "-C", repo.TargetPath, "merge-base", "--is-ancestor", target, "HEAD").Run() == nil // #nosec G204 -- fixed git query for a selected repository.
 }
 
 func (d *deferredSync) recordAccess(ctx context.Context, accessConfigs []string) error {

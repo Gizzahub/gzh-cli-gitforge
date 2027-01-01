@@ -65,6 +65,7 @@ func TestRecursiveSyncDeletesOrphansLast(t *testing.T) {
 		args             []string
 		strategy         string // of a and b, "pull" when empty
 		staleB           string // a file that b, one commit behind, holds untracked
+		localB           string // the config that b commits on a branch of its own
 		kept             bool
 		output           string
 	}{
@@ -82,6 +83,10 @@ func TestRecursiveSyncDeletesOrphansLast(t *testing.T) {
 		{
 			name: "sibling only fetched", a: forge("../shared", "first"), b: list("../shared/old"),
 			strategy: "fetch", staleB: ".git/marker", kept: true, output: "was not brought up to date",
+		},
+		{
+			name: "sibling whose rebase was aborted", a: forge("../shared", "first"), b: list("../shared/old"),
+			strategy: "rebase", staleB: ".git/marker", localB: list("../elsewhere"), kept: true, output: "was not brought up to date",
 		},
 		{
 			name: "config below the depth limit", a: forge("../shared", "first"),
@@ -104,6 +109,13 @@ func TestRecursiveSyncDeletesOrphansLast(t *testing.T) {
 				runGit(t, root, "clone", originB, "b")
 				runGit(t, filepath.Join(root, "b"), "reset", "--hard", "HEAD~1")
 				writeStrategyConfig(t, filepath.Join(root, "b", filepath.FromSlash(tc.staleB)), "local\n")
+			}
+			if tc.localB != "" {
+				b := filepath.Join(root, "b")
+				runGit(t, b, "checkout", "--no-track", "-b", "feature")
+				writeStrategyConfig(t, filepath.Join(b, DefaultConfigFile), tc.localB)
+				runGit(t, b, "add", DefaultConfigFile)
+				runGit(t, b, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-m", "local config")
 			}
 			if tc.strategy == "" {
 				tc.strategy = "pull"
@@ -213,7 +225,7 @@ func TestFindUnreadNotesOutdatedRepositories(t *testing.T) {
 		{name: "reset and dirty", strategy: reposync.StrategyReset, status: &reposync.PostSyncStatus{IsDirty: true}, want: true},
 		{name: "skipped or dry run", strategy: reposync.StrategyPull},
 		{name: "behind", strategy: reposync.StrategyFetch, status: &reposync.PostSyncStatus{BehindBy: 1}},
-		{name: "fetched without an upstream", strategy: reposync.StrategyFetch, status: updated},
+		{name: "fetched, remote unreadable", strategy: reposync.StrategyFetch, status: updated},
 		{name: "status unreadable", strategy: reposync.StrategyReset, status: &reposync.PostSyncStatus{StatusErr: errors.New("git status failed")}},
 		{name: "conflicts", strategy: reposync.StrategyRebase, status: &reposync.PostSyncStatus{HasConflicts: true}},
 		{name: "pull refused a dirty tree", strategy: reposync.StrategyPull, status: &reposync.PostSyncStatus{IsDirty: true}},
@@ -233,5 +245,35 @@ func TestFindUnreadNotesOutdatedRepositories(t *testing.T) {
 				t.Errorf("knows every repository = %v, want %v: %v", got, tc.want, d.unread)
 			}
 		})
+	}
+}
+
+// The upstream of a branch need not be the branch that the repository syncs to.
+func TestContainsRemoteTarget(t *testing.T) {
+	origin := originWithConfig(t, "strategy: pull\n")
+	root := t.TempDir()
+	path := filepath.Join(root, "app")
+	runGit(t, root, "clone", origin, "app")
+	runGit(t, path, "checkout", "-b", "feature", "HEAD~1")
+	runGit(t, path, "push", "-u", "origin", "feature")
+	for _, tc := range []struct {
+		branch, current string
+		want            bool
+	}{
+		{branch: "", current: "feature"},
+		{branch: "feature", current: "feature", want: true},
+		{branch: "gone, feature", current: "feature", want: true},
+		{branch: "HEAD,feature", current: "feature"},
+		{branch: "gone", current: "feature"},
+		{branch: "local", current: "local"},
+	} {
+		repo := reposync.RepoSpec{TargetPath: path, Branch: tc.branch}
+		if got := containsRemoteTarget(t.Context(), repo, tc.current); got != tc.want {
+			t.Errorf("branch %q on %s: contains the target = %v, want %v", tc.branch, tc.current, got, tc.want)
+		}
+	}
+	runGit(t, path, "merge", "--ff-only", "origin/HEAD")
+	if !containsRemoteTarget(t.Context(), reposync.RepoSpec{TargetPath: path}, "feature") {
+		t.Error("a branch that merged origin/HEAD should contain it")
 	}
 }
