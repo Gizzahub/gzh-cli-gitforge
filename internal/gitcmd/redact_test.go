@@ -53,6 +53,8 @@ func TestRedactURL(t *testing.T) {
 		{"username is a scheme name", "https://git://SEC/RET@host/r.git", "https://git:***@host/r.git"},
 		{"username ends in a scheme name", "https://my-git://SEC/RET@host/r.git", "https://my-git:***@host/r.git"},
 		{"URL after ipv6", "http://[::1],https://u:SECRET@h/x", "http://[::1],https://u:***@h/x"},
+		{"unknown scheme after host", "https://h1,rsync://u:SECRET@h2/x", "https://h1,rsync:***@h2/x"},
+		{"unknown scheme after ipv6", "https://[::1],rsync://u:SECRET@h2/x", "https://[::1],rsync:***@h2/x"},
 		{"password starts with two slashes", "https://oauth2://SEC/RET@host/r.git", "https://oauth2:***@host/r.git"},
 		{"query token without a scheme", "host/r.git?access_token=SECRET", "host/r.git?access_token=***"},
 		{"query token in scp form", "git@host:o/r.git?private_token=SECRET", "git@host:o/r.git?private_token=***"},

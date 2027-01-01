@@ -107,10 +107,13 @@ func redactAuthority(value string) (head, tail string) {
 			return value[:start+next[2]], value[start+next[2]:]
 		}
 		// An empty port before a path with "@" is valid but hardly ever
-		// written. Read it as a password that starts with "/", "?" or "#".
-		emptyPort := !ipv6 && colon >= 0 && colon == len(authority)-1
-		if !emptyPort || at < end {
+		// written. Read it as a password that starts with "/", "?" or "#". This
+		// also covers a following URL whose scheme is not a known one.
+		if !strings.HasSuffix(authority, ":") || at < end {
 			return value[:end], value[end:]
+		}
+		if ipv6 {
+			colon = len(authority) - 1 // earlier colons belong to the address
 		}
 	}
 	if at > end {
