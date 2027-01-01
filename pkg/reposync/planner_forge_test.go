@@ -392,7 +392,10 @@ func TestForgePlanner_toRepoSpec(t *testing.T) {
 			SSHURL:   "git@github.com:org/myrepo.git",
 		}
 
-		spec := planner.toRepoSpec(repo)
+		spec, err := planner.toRepoSpec(repo)
+		if err != nil {
+			t.Fatal(err)
+		}
 
 		if spec.CloneURL != repo.CloneURL {
 			t.Errorf("expected HTTPS URL %s, got %s", repo.CloneURL, spec.CloneURL)
@@ -411,7 +414,10 @@ func TestForgePlanner_toRepoSpec(t *testing.T) {
 			SSHURL:   "git@github.com:org/myrepo.git",
 		}
 
-		spec := planner.toRepoSpec(repo)
+		spec, err := planner.toRepoSpec(repo)
+		if err != nil {
+			t.Fatal(err)
+		}
 
 		if spec.CloneURL != repo.SSHURL {
 			t.Errorf("expected SSH URL %s, got %s", repo.SSHURL, spec.CloneURL)
@@ -430,7 +436,10 @@ func TestForgePlanner_toRepoSpec(t *testing.T) {
 			SSHURL:   "",
 		}
 
-		spec := planner.toRepoSpec(repo)
+		spec, err := planner.toRepoSpec(repo)
+		if err != nil {
+			t.Fatal(err)
+		}
 
 		if spec.CloneURL != repo.CloneURL {
 			t.Errorf("expected HTTPS fallback %s, got %s", repo.CloneURL, spec.CloneURL)
@@ -444,7 +453,10 @@ func TestForgePlanner_toRepoSpec(t *testing.T) {
 		})
 		repo := &provider.Repository{Name: "myproject"}
 
-		spec := planner.toRepoSpec(repo)
+		spec, err := planner.toRepoSpec(repo)
+		if err != nil {
+			t.Fatal(err)
+		}
 
 		expected := filepath.FromSlash("/home/user/repos/myproject")
 		if spec.TargetPath != expected {
@@ -457,7 +469,10 @@ func TestForgePlanner_toRepoSpec(t *testing.T) {
 		planner := NewForgePlanner(p, ForgePlannerConfig{TargetPath: "/tmp"})
 		repo := &provider.Repository{Name: "myrepo"}
 
-		spec := planner.toRepoSpec(repo)
+		spec, err := planner.toRepoSpec(repo)
+		if err != nil {
+			t.Fatal(err)
+		}
 
 		if spec.Provider != "gitea" {
 			t.Errorf("expected provider gitea, got %s", spec.Provider)
@@ -472,7 +487,10 @@ func TestForgePlanner_toRepoSpec(t *testing.T) {
 		})
 		repo := &provider.Repository{Name: "myrepo"}
 
-		spec := planner.toRepoSpec(repo)
+		spec, err := planner.toRepoSpec(repo)
+		if err != nil {
+			t.Fatal(err)
+		}
 
 		if spec.Branch != "develop,master" {
 			t.Errorf("expected branch 'develop,master', got '%s'", spec.Branch)
@@ -486,7 +504,10 @@ func TestForgePlanner_toRepoSpec(t *testing.T) {
 		})
 		repo := &provider.Repository{Name: "myrepo"}
 
-		spec := planner.toRepoSpec(repo)
+		spec, err := planner.toRepoSpec(repo)
+		if err != nil {
+			t.Fatal(err)
+		}
 
 		if spec.Branch != "" {
 			t.Errorf("expected empty branch, got '%s'", spec.Branch)
@@ -514,7 +535,10 @@ func TestForgePlanner_planOrphanCleanup(t *testing.T) {
 		p := &mockForgeProvider{name: "github"}
 		planner := NewForgePlanner(p, ForgePlannerConfig{TargetPath: tmpDir})
 
-		actions := planner.planOrphanCleanup(repos, []string{tmpDir})
+		actions, err := planner.planOrphanCleanup(repos, []string{tmpDir})
+		if err != nil {
+			t.Fatal(err)
+		}
 
 		if len(actions) != 1 {
 			t.Fatalf("expected 1 orphan action, got %d", len(actions))
@@ -543,7 +567,10 @@ func TestForgePlanner_planOrphanCleanup(t *testing.T) {
 		p := &mockForgeProvider{name: "github"}
 		planner := NewForgePlanner(p, ForgePlannerConfig{TargetPath: tmpDir})
 
-		actions := planner.planOrphanCleanup([]*provider.Repository{}, []string{tmpDir})
+		actions, err := planner.planOrphanCleanup([]*provider.Repository{}, []string{tmpDir})
+		if err != nil {
+			t.Fatal(err)
+		}
 
 		if len(actions) != 1 {
 			t.Fatalf("expected 1 action for leftover dir, got %d", len(actions))
@@ -568,7 +595,10 @@ func TestForgePlanner_planOrphanCleanup(t *testing.T) {
 		p := &mockForgeProvider{name: "github"}
 		planner := NewForgePlanner(p, ForgePlannerConfig{TargetPath: tmpDir})
 
-		actions := planner.planOrphanCleanup([]*provider.Repository{}, []string{tmpDir})
+		actions, err := planner.planOrphanCleanup([]*provider.Repository{}, []string{tmpDir})
+		if err != nil {
+			t.Fatal(err)
+		}
 
 		if len(actions) != 1 {
 			t.Fatalf("expected 1 action, got %d", len(actions))
@@ -590,7 +620,10 @@ func TestForgePlanner_planOrphanCleanup(t *testing.T) {
 		p := &mockForgeProvider{name: "github"}
 		planner := NewForgePlanner(p, ForgePlannerConfig{TargetPath: tmpDir})
 
-		actions := planner.planOrphanCleanup([]*provider.Repository{}, []string{tmpDir})
+		actions, err := planner.planOrphanCleanup([]*provider.Repository{}, []string{tmpDir})
+		if err != nil {
+			t.Fatal(err)
+		}
 
 		if len(actions) != 0 {
 			t.Errorf("expected 0 actions for hidden dir, got %d", len(actions))
@@ -824,7 +857,10 @@ func TestForgePlanner_buildTargetPath(t *testing.T) {
 			p := &mockForgeProvider{name: "gitlab"}
 			planner := NewForgePlanner(p, tt.config)
 
-			result := planner.buildTargetPath(tt.repo)
+			result, err := planner.buildTargetPath(tt.repo)
+			if err != nil {
+				t.Fatal(err)
+			}
 
 			if result != tt.expected {
 				t.Errorf("buildTargetPath() = %s, want %s", result, tt.expected)

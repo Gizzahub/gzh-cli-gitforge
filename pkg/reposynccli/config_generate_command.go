@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -190,7 +191,10 @@ func RunConfigGenerate(cmd *cobra.Command, opts *ConfigGenerateOptions) error {
 	// Build repository entries for template
 	repoEntries := make([]templates.ForgeRepoData, 0, len(repos))
 	for _, repo := range repos {
-		targetPath := buildTargetPath(repo, opts)
+		targetPath, err := buildTargetPath(repo, opts)
+		if err != nil {
+			return err
+		}
 		// Omit path if the directory name equals repo name (compact output)
 		// Path defaults to Name when loading config, so redundant paths can be omitted
 		pathOutput := targetPath
@@ -307,28 +311,23 @@ func fetchRepositoriesFromForge(ctx context.Context, forgeProvider provider.Prov
 	return filtered, nil
 }
 
-func buildTargetPath(repo *provider.Repository, opts *ConfigGenerateOptions) string {
-	basePath := opts.Path
-	projectPath := repo.FullName
-
-	if !opts.IncludeSubgroups || opts.SubgroupMode == "" {
-		return fmt.Sprintf("%s/%s", basePath, repo.Name)
-	}
-
-	switch opts.SubgroupMode {
-	case "flat":
-		// Replace slashes with dashes: parent-group/subgroup/repo → parent-group-subgroup-repo
-		flat := projectPath
-		for i := 0; i < len(flat); i++ {
-			if flat[i] == '/' {
-				flat = flat[:i] + "-" + flat[i+1:]
-			}
+// buildTargetPath returns the path written for repo. It fails when the names
+// supplied by the forge would place the repository outside opts.Path.
+func buildTargetPath(repo *provider.Repository, opts *ConfigGenerateOptions) (string, error) {
+	relPath := repo.Name
+	if opts.IncludeSubgroups {
+		switch opts.SubgroupMode {
+		case "flat":
+			// Replace slashes with dashes: parent-group/subgroup/repo → parent-group-subgroup-repo
+			relPath = strings.ReplaceAll(repo.FullName, "/", "-")
+		case "nested":
+			// Keep directory structure: parent-group/subgroup/repo
+			relPath = repo.FullName
 		}
-		return fmt.Sprintf("%s/%s", basePath, flat)
-	case "nested":
-		// Keep directory structure: parent-group/subgroup/repo
-		return fmt.Sprintf("%s/%s", basePath, projectPath)
-	default:
-		return fmt.Sprintf("%s/%s", basePath, repo.Name)
 	}
+
+	if err := reposync.ValidateForgeRepoPath(repo, relPath); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%s/%s", opts.Path, relPath), nil
 }

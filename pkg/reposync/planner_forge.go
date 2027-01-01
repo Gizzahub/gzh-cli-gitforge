@@ -148,7 +148,10 @@ func (p *ForgePlanner) Plan(ctx context.Context, req PlanRequest) (Plan, error) 
 	actions := make([]Action, 0, len(filteredRepos))
 
 	for _, repo := range filteredRepos {
-		repoSpec := p.toRepoSpec(repo)
+		repoSpec, err := p.toRepoSpec(repo)
+		if err != nil {
+			return Plan{}, err
+		}
 
 		// Check if repository exists locally
 		targetPath := repoSpec.TargetPath
@@ -181,7 +184,10 @@ func (p *ForgePlanner) Plan(ctx context.Context, req PlanRequest) (Plan, error) 
 
 	// Handle orphan cleanup if enabled
 	if req.Options.CleanupOrphans && len(req.Options.Roots) > 0 {
-		orphanActions := p.planOrphanCleanup(repos, req.Options.Roots)
+		orphanActions, err := p.planOrphanCleanup(repos, req.Options.Roots)
+		if err != nil {
+			return Plan{}, err
+		}
 		actions = append(actions, orphanActions...)
 	}
 
@@ -253,7 +259,7 @@ func containsStringSlice(slice []string, target string) bool {
 }
 
 // toRepoSpec converts a provider.Repository to a RepoSpec.
-func (p *ForgePlanner) toRepoSpec(repo *provider.Repository) RepoSpec {
+func (p *ForgePlanner) toRepoSpec(repo *provider.Repository) (RepoSpec, error) {
 	// Select clone URL based on protocol
 	cloneURL := repo.CloneURL // default: HTTPS
 	if p.config.CloneProto == "ssh" && repo.SSHURL != "" {
@@ -261,7 +267,10 @@ func (p *ForgePlanner) toRepoSpec(repo *provider.Repository) RepoSpec {
 	}
 
 	// Build target path based on subgroup mode
-	targetPath := p.buildTargetPath(repo)
+	targetPath, err := p.buildTargetPath(repo)
+	if err != nil {
+		return RepoSpec{}, err
+	}
 
 	// Copy auth config with provider name for URL injection
 	auth := p.config.Auth
@@ -275,19 +284,29 @@ func (p *ForgePlanner) toRepoSpec(repo *provider.Repository) RepoSpec {
 		TargetPath: targetPath,
 		Branch:     p.config.Branch,
 		Auth:       auth,
-	}
+	}, nil
 }
 
-// buildTargetPath constructs the target path based on subgroup mode.
-func (p *ForgePlanner) buildTargetPath(repo *provider.Repository) string {
-	basePath := p.config.TargetPath
+// buildTargetPath constructs the target path based on subgroup mode. It fails
+// when the names supplied by the forge would place the repository outside the
+// target directory.
+func (p *ForgePlanner) buildTargetPath(repo *provider.Repository) (string, error) {
+	relPath := p.relativeTargetPath(repo)
+	if err := ValidateForgeRepoPath(repo, relPath); err != nil {
+		return "", err
+	}
+	return filepath.Join(p.config.TargetPath, relPath), nil
+}
 
+// relativeTargetPath returns the unvalidated repository path below the target
+// directory.
+func (p *ForgePlanner) relativeTargetPath(repo *provider.Repository) string {
 	// Use FullName for subgroup handling (e.g., "parent-group/subgroup/repo")
 	projectPath := repo.FullName
 
 	// If not including subgroups or mode is empty, use simple name
 	if !p.config.IncludeSubgroups || p.config.SubgroupMode == "" {
-		return filepath.Join(basePath, repo.Name)
+		return repo.Name
 	}
 
 	// Strip organization prefix from projectPath
@@ -303,17 +322,16 @@ func (p *ForgePlanner) buildTargetPath(repo *provider.Repository) string {
 		if separator == "" {
 			separator = "-" // default for backward compatibility
 		}
-		flat := strings.ReplaceAll(subPath, "/", separator)
-		return filepath.Join(basePath, flat)
+		return strings.ReplaceAll(subPath, "/", separator)
 
 	case "nested":
 		// Keep directory structure
 		// Example: "subgroup/repo" -> "subgroup/repo"
-		return filepath.Join(basePath, subPath)
+		return subPath
 
 	default:
 		// Default to repo name only
-		return filepath.Join(basePath, repo.Name)
+		return repo.Name
 	}
 }
 
@@ -335,14 +353,20 @@ func (p *ForgePlanner) stripOrgPrefix(fullName string) string {
 	return strings.Join(parts[1:], "/")
 }
 
-// planOrphanCleanup identifies directories that should be deleted.
-func (p *ForgePlanner) planOrphanCleanup(repos []*provider.Repository, roots []string) []Action {
+// planOrphanCleanup identifies directories that should be deleted. It fails
+// without planning any deletion when a repository has no valid target path,
+// because the set of expected directories would then be incomplete.
+func (p *ForgePlanner) planOrphanCleanup(repos []*provider.Repository, roots []string) ([]Action, error) {
 	// Build a set of expected repository directory names from the full forge
 	// repository list. Name/full-name filters limit sync targets, but must not
 	// make valid forge repositories look like local orphans.
 	expectedDirs := make(map[string]struct{}, len(repos))
 	for _, repo := range repos {
-		expectedDirs[filepath.Base(p.buildTargetPath(repo))] = struct{}{}
+		targetPath, err := p.buildTargetPath(repo)
+		if err != nil {
+			return nil, err
+		}
+		expectedDirs[filepath.Base(targetPath)] = struct{}{}
 	}
 
 	var deleteActions []Action
@@ -383,7 +407,7 @@ func (p *ForgePlanner) planOrphanCleanup(repos []*provider.Repository, roots []s
 		}
 	}
 
-	return deleteActions
+	return deleteActions, nil
 }
 
 // Describe returns a description of the planner configuration.
