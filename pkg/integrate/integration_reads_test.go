@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -70,6 +71,9 @@ func TestCrossMergeOnlyDivergentRefs(t *testing.T) {
 }
 
 func TestReceiptRepositoryIdentity(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Git interceptor uses a Unix shell script")
+	}
 	f := newCleanupRetryFX(t, "@true")
 	trace := filepath.Join(t.TempDir(), "calls")
 	t.Setenv("GITFORGE_IDENTITY_TRACE", trace)
@@ -89,8 +93,9 @@ fi`)
 
 func TestReceiptPathsRequireCompleteIdentity(t *testing.T) {
 	t.Parallel()
-	const root = "/work tree"
-	const common = "/primary/.git"
+	base := t.TempDir()
+	root := filepath.Join(base, "work tree")
+	common := filepath.Join(base, "primary", ".git")
 	gotRoot, gotCommon, err := parseReceiptPaths(root + "\n" + common + "\n")
 	if err != nil || gotRoot != root || gotCommon != common {
 		t.Fatalf("repository paths: %q %q %v", gotRoot, gotCommon, err)
