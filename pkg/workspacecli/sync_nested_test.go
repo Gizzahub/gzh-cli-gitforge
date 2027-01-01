@@ -104,15 +104,20 @@ func TestRecursiveSyncReportsConfigWorkspaceOfChild(t *testing.T) {
 }
 
 // The path may come from a cloned config: pasting the command must not run any
-// part of it, and a name that a terminal would not show gets no command.
+// part of it in any shell, so an unusual name is reported without a command.
 func TestUnsyncedConfigCommandIsSafeToPaste(t *testing.T) {
-	err := errUnsyncedConfigs([]string{"/w/a$(touch x)'b"})
-	if want := `-c '/w/a$(touch x)'\''b/` + DefaultConfigFile + `'`; err == nil || !strings.HasSuffix(err.Error(), want) {
-		t.Errorf("error = %v, want it to end with %s", err, want)
+	for _, name := range []string{"sub", "my repos", "한글-1_a.b"} {
+		dir := filepath.Join(t.TempDir(), name)
+		want := `run: gz-git workspace sync -c "` + filepath.Join(dir, DefaultConfigFile) + `"`
+		if err := errUnsyncedConfigs([]string{dir}); err == nil || !strings.HasSuffix(err.Error(), want) {
+			t.Errorf("error = %v, want it to end with %s", err, want)
+		}
 	}
-	err = errUnsyncedConfigs([]string{"/w/a\n\x1b[2Jb"})
-	if err == nil || strings.ContainsAny(err.Error(), "\n\x1b") || strings.Contains(err.Error(), "run:") {
-		t.Errorf("error = %q, want the name escaped and no command", err)
+	for _, name := range []string{"$(x)", "`x`", "a'b", `a"b`, "a&b", "a;b", "a|b", "%x%", "a!b", "a\nb", "a\x1b[2Jb", "a\u202eb", "a\xffb"} {
+		err := errUnsyncedConfigs([]string{filepath.Join("w", name)})
+		if err == nil || strings.Contains(err.Error(), "run:") || strings.ContainsAny(err.Error(), "\n\x1b") {
+			t.Errorf("%q: error = %q, want the name escaped and no command", name, err)
+		}
 	}
 	if err := errUnsyncedConfigs(nil); err != nil {
 		t.Errorf("no directories: %v", err)

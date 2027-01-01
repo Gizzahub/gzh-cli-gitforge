@@ -76,16 +76,25 @@ func dropTargets(dirs []string, actions []reposync.Action, baseDir string) []str
 
 // errUnsyncedConfigs fails a sync that left out the configs in dirs: without
 // it, the run looks complete while their repositories were never considered. The
-// names may come from a cloned config, so the command to run is quoted for the
-// shell and left out when the name cannot be shown as it is.
+// command to run is left out for a path that is not safe to paste.
 func errUnsyncedConfigs(dirs []string) error {
 	errs := make([]error, 0, len(dirs))
 	for _, dir := range dirs {
 		err := fmt.Errorf("nested config workspace %q was not synced", dir)
-		if !strings.ContainsFunc(dir, func(r rune) bool { return !unicode.IsPrint(r) }) {
-			err = fmt.Errorf("%w; run: gz-git workspace sync -c %s", err, reposync.QuoteShellArg(filepath.Join(dir, DefaultConfigFile)))
+		if path := filepath.Join(dir, DefaultConfigFile); safeToPaste(path) {
+			err = fmt.Errorf("%w; run: gz-git workspace sync -c \"%s\"", err, path)
 		}
 		errs = append(errs, err)
 	}
 	return errors.Join(errs...)
+}
+
+// safeToPaste reports whether path, in double quotes, is one literal argument in
+// every shell: the user's is unknown, and the path may come from a cloned
+// config. No quoting holds in all of them (cmd.exe ignores single quotes), so
+// only characters that none of them interprets pass.
+func safeToPaste(path string) bool {
+	return !strings.ContainsFunc(path, func(r rune) bool {
+		return !unicode.In(r, unicode.L, unicode.M, unicode.Nd) && !strings.ContainsRune(`/\:._- `, r)
+	})
 }
