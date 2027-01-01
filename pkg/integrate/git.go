@@ -6,6 +6,7 @@ package integrate
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -55,13 +56,41 @@ func (g gitRepo) output(ctx context.Context, args ...string) (string, error) {
 	return strings.TrimSpace(out), nil
 }
 
-func (g gitRepo) isRepo(ctx context.Context) bool {
-	res, err := g.run(ctx, "rev-parse", "--git-dir")
-	return err == nil && res != nil && res.ExitCode == 0
-}
-
 func (g gitRepo) toplevel(ctx context.Context) (string, error) {
 	return g.output(ctx, "rev-parse", "--show-toplevel")
+}
+
+// openReceiptRepo binds a receipt query or cleanup to the worktree and
+// common directory reported by the same Git invocation. Each later mutation
+// still obtains its own evidence at the point of use.
+func openReceiptRepo(ctx context.Context, exec *gitcmd.Executor, repoPath string) (gitRepo, string, error) {
+	dir := strings.TrimSpace(repoPath)
+	if dir == "" {
+		dir = "."
+	}
+	g := newGitRepo(exec, dir)
+	result, err := g.run(ctx, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir")
+	if err != nil {
+		return gitRepo{}, "", err
+	}
+	if result.ExitCode != 0 {
+		return gitRepo{}, "", fmt.Errorf("resolve repository paths: %s", strings.TrimSpace(result.Stderr))
+	}
+	root, common, err := parseReceiptPaths(result.Stdout)
+	if err != nil {
+		return gitRepo{}, "", err
+	}
+	g.dir = root
+	return g, common, nil
+}
+
+func parseReceiptPaths(raw string) (root, common string, err error) {
+	root, rest, ok := strings.Cut(raw, "\n")
+	common, end, terminated := strings.Cut(rest, "\n")
+	if !ok || !terminated || end != "" || !filepath.IsAbs(root) || !filepath.IsAbs(common) {
+		return "", "", fmt.Errorf("expected two absolute repository paths from git rev-parse")
+	}
+	return root, common, nil
 }
 
 func (g gitRepo) remotes(ctx context.Context) ([]string, error) {

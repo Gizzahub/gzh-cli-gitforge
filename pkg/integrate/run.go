@@ -145,9 +145,6 @@ func run(ctx context.Context, exec *gitcmd.Executor, opts RunOptions) (*RunRepor
 			dir = "."
 		}
 		g := newGitRepo(exec, dir)
-		if !g.isRepo(ctx) {
-			return nil, fmt.Errorf("not a git repository: %s", dir)
-		}
 		common, err := g.output(ctx, "rev-parse", "--path-format=absolute", "--git-common-dir")
 		if err != nil || common == "" {
 			if err == nil {

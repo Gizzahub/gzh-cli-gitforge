@@ -73,19 +73,10 @@ func CollectQueue(ctx context.Context, exec *gitcmd.Executor, opts QueueOptions)
 	if exec == nil {
 		return nil, fmt.Errorf("git executor is nil")
 	}
-	dir := strings.TrimSpace(opts.RepoPath)
-	if dir == "" {
-		dir = "."
-	}
-	g := newGitRepo(exec, dir)
-	if !g.isRepo(ctx) {
-		return nil, fmt.Errorf("not a git repository: %s", dir)
-	}
-	root, err := g.toplevel(ctx)
+	g, root, err := openCheckRepo(ctx, exec, opts.RepoPath)
 	if err != nil {
 		return nil, err
 	}
-	g.dir = root
 
 	controller, err := resolveQueueController(ctx, g, root, &opts)
 	if err != nil {

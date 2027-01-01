@@ -4,6 +4,7 @@
 package integrate
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -65,5 +66,38 @@ func TestCrossMergeOnlyDivergentRefs(t *testing.T) {
 	items := checkOtherBranches(t.Context(), newGitRepo(f.exec, dir), TargetPlan{Remote: "origin", Target: "origin/develop", DefaultRef: "origin/main", BranchSHA: f.taskSHA})
 	if len(items) != 1 || items[0].Name != "cross-merge origin/other" || items[0].Status != checkPass {
 		t.Fatalf("cross merge: %+v", items)
+	}
+}
+
+func TestReceiptRepositoryIdentity(t *testing.T) {
+	f := newCleanupRetryFX(t, "@true")
+	trace := filepath.Join(t.TempDir(), "calls")
+	t.Setenv("GITFORGE_IDENTITY_TRACE", trace)
+	f.interceptGit(t, `
+if [[ "$1" == rev-parse ]]; then
+  printf '%s\n' "$*" >> "$GITFORGE_IDENTITY_TRACE"
+fi`)
+	_, err := QueryReceipt(t.Context(), f.exec, ReceiptOptions{RepoPath: f.fx.Worktree, ExecutionID: f.execution.ExecutionID})
+	if !errors.Is(err, ErrCleanupReceiptMissing) {
+		t.Fatalf("receipt query: %v", err)
+	}
+	raw, err := os.ReadFile(trace)
+	if err != nil || string(raw) != "rev-parse --path-format=absolute --show-toplevel --git-common-dir\n" {
+		t.Fatalf("repository probes: %q %v", raw, err)
+	}
+}
+
+func TestReceiptPathsRequireCompleteIdentity(t *testing.T) {
+	t.Parallel()
+	const root = "/work tree"
+	const common = "/primary/.git"
+	gotRoot, gotCommon, err := parseReceiptPaths(root + "\n" + common + "\n")
+	if err != nil || gotRoot != root || gotCommon != common {
+		t.Fatalf("repository paths: %q %q %v", gotRoot, gotCommon, err)
+	}
+	for _, raw := range []string{"", root + "\n", root + "\n" + common, root + "\n.git\n", root + "\n" + common + "\nextra\n"} {
+		if _, _, err := parseReceiptPaths(raw); err == nil {
+			t.Fatalf("accepted incomplete or ambiguous identity: %q", raw)
+		}
 	}
 }

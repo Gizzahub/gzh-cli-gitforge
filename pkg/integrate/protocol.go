@@ -6,7 +6,6 @@ package integrate
 import (
 	"context"
 	"fmt"
-	"strings"
 
 	"github.com/gizzahub/gzh-cli-gitforge/internal/gitcmd"
 )
@@ -198,25 +197,9 @@ func QueryReceipt(ctx context.Context, exec *gitcmd.Executor, opts ReceiptOption
 	if err := validateOpaqueToken(opts.ExecutionID, "execution-id"); err != nil {
 		return nil, err
 	}
-	dir := strings.TrimSpace(opts.RepoPath)
-	if dir == "" {
-		dir = "."
-	}
-	g := newGitRepo(exec, dir)
-	if !g.isRepo(ctx) {
-		return nil, fmt.Errorf("not a git repository: %s", dir)
-	}
-	root, err := g.toplevel(ctx)
+	_, common, err := openReceiptRepo(ctx, exec, opts.RepoPath)
 	if err != nil {
 		return nil, err
-	}
-	g.dir = root
-	common, err := g.output(ctx, "rev-parse", "--path-format=absolute", "--git-common-dir")
-	if err != nil || common == "" {
-		if err == nil {
-			err = fmt.Errorf("git common directory is empty")
-		}
-		return nil, fmt.Errorf("resolve common directory: %w", err)
 	}
 	receipt, ok, err := readReceipt(common, opts.ExecutionID)
 	if err != nil {

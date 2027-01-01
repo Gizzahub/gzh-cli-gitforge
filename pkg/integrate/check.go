@@ -213,12 +213,12 @@ func openCheckRepo(ctx context.Context, exec *gitcmd.Executor, repoPath string) 
 		dir = "."
 	}
 	g := newGitRepo(exec, dir)
-	if !g.isRepo(ctx) {
-		return gitRepo{}, "", fmt.Errorf("not a git repository: %s", dir)
-	}
 	root, err := g.toplevel(ctx)
 	if err != nil {
 		return gitRepo{}, "", err
+	}
+	if root == "" {
+		return gitRepo{}, "", fmt.Errorf("git worktree root is empty")
 	}
 	g.dir = root
 	return g, root, nil
