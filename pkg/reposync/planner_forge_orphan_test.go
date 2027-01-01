@@ -198,17 +198,17 @@ func TestForgePlanner_OrphanCleanupSymlinkedWorkingDirectory(t *testing.T) {
 		"home/repos/real/inner/repo",
 	})
 	for _, home := range []string{"data", "home"} {
-		mkSymlink(t, "real/inner", filepath.Join(base, home, "repos/sub"))
+		mkSymlink(t, "real/inner", filepath.Join(base, home, "repos", "sub"))
 	}
-	mkSymlink(t, "../data/ws", filepath.Join(base, "home/link"))
-	t.Chdir(filepath.Join(base, "home/link"))
+	mkSymlink(t, "../data/ws", filepath.Join(base, "home", "link"))
+	t.Chdir(filepath.Join(base, "home", "link"))
 
 	got := planDeletes(t, ForgePlannerConfig{
 		TargetPath:       "../repos",
 		IncludeSubgroups: true,
 		SubgroupMode:     "nested",
 	}, []string{"org/sub/repo"}, "../repos")
-	if want := []string{filepath.Join("../repos", "gone")}; !slices.Equal(got, want) {
+	if want := []string{filepath.Join("..", "repos", "gone")}; !slices.Equal(got, want) {
 		t.Errorf("deletes = %v, want %v", got, want)
 	}
 }
@@ -218,7 +218,7 @@ func TestForgePlanner_OrphanCleanupSymlinkedWorkingDirectory(t *testing.T) {
 func TestForgePlanner_OrphanCleanupTargetWithLinkParent(t *testing.T) {
 	base := t.TempDir()
 	mkLocalRepos(t, base, []string{"repos/real/inner/repo", "repos/gone", "other/ws", "other/repos"})
-	mkSymlink(t, "real/inner", filepath.Join(base, "repos/sub"))
+	mkSymlink(t, "real/inner", filepath.Join(base, "repos", "sub"))
 	mkSymlink(t, "other/ws", filepath.Join(base, "link"))
 
 	got := planDeletes(t, ForgePlannerConfig{
@@ -226,7 +226,7 @@ func TestForgePlanner_OrphanCleanupTargetWithLinkParent(t *testing.T) {
 		IncludeSubgroups: true,
 		SubgroupMode:     "nested",
 	}, []string{"org/sub/repo"}, filepath.Join(base, "repos"))
-	if want := []string{filepath.Join(base, "repos/gone")}; !slices.Equal(got, want) {
+	if want := []string{filepath.Join(base, "repos", "gone")}; !slices.Equal(got, want) {
 		t.Errorf("deletes = %v, want %v", got, want)
 	}
 }

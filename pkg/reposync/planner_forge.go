@@ -518,7 +518,8 @@ func collectDirs(dirs map[string]os.FileInfo, name string) error {
 		if info.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0 {
 			link, err := os.Readlink(next)
 			if err == nil {
-				if hops++; hops > maxLinkHops {
+				hops++
+				if hops > maxLinkHops {
 					return fmt.Errorf("too many symbolic links: %s", name)
 				}
 				link = filepath.FromSlash(link)
