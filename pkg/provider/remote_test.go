@@ -3,7 +3,31 @@
 
 package provider
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
+
+func TestParseForgeRemote_ErrorsHideCredentials(t *testing.T) {
+	for _, raw := range []string{
+		"https://u:SECRET@host/",
+		"https://u:SECRET@host/onlyone",
+		"https://u:SECRET@host",
+		"https://u:SECRET/o/r.git",         // the password is parsed as a port
+		"https://u:SECRET%zz@host/o/r.git", // invalid escape
+		"SECRET@host/o/r.git",
+		"https://host/onlyone?access_token=SECRET",
+	} {
+		_, err := ParseForgeRemote(raw)
+		if err == nil {
+			t.Errorf("ParseForgeRemote(%q) = nil, want error", raw)
+			continue
+		}
+		if strings.Contains(err.Error(), "SECRET") {
+			t.Errorf("credentials in %q", err)
+		}
+	}
+}
 
 func TestParseForgeRemote(t *testing.T) {
 	tests := []struct {

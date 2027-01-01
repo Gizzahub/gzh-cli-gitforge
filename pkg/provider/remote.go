@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+
+	"github.com/gizzahub/gzh-cli-gitforge/internal/gitcmd"
 )
 
 // ForgeRemote is a parsed git remote pointing at a forge.
@@ -33,16 +35,16 @@ func ParseForgeRemote(raw string) (ForgeRemote, error) {
 	path = strings.TrimSuffix(path, ".git")
 	path = strings.Trim(path, "/")
 	if path == "" {
-		return ForgeRemote{}, fmt.Errorf("remote URL %q has no repository path", raw)
+		return ForgeRemote{}, fmt.Errorf("remote URL %q has no repository path", gitcmd.RedactURL(raw))
 	}
 	parts := strings.Split(path, "/")
 	if len(parts) < 2 {
-		return ForgeRemote{}, fmt.Errorf("remote URL %q is not owner/repo", raw)
+		return ForgeRemote{}, fmt.Errorf("remote URL %q is not owner/repo", gitcmd.RedactURL(raw))
 	}
 	repo := parts[len(parts)-1]
 	owner := strings.Join(parts[:len(parts)-1], "/")
 	if repo == "" || owner == "" {
-		return ForgeRemote{}, fmt.Errorf("remote URL %q is not owner/repo", raw)
+		return ForgeRemote{}, fmt.Errorf("remote URL %q is not owner/repo", gitcmd.RedactURL(raw))
 	}
 
 	host = strings.ToLower(strings.TrimSuffix(host, "."))
@@ -87,10 +89,12 @@ func splitRemote(raw string) (host, path string, err error) {
 	if strings.Contains(raw, "://") {
 		u, perr := url.Parse(raw)
 		if perr != nil {
-			return "", "", fmt.Errorf("parse remote URL: %w", perr)
+			// The parse error can quote only the password, as an invalid port,
+			// which no longer looks like a URL. Report the redacted input instead.
+			return "", "", fmt.Errorf("parse remote URL: invalid URL %q", gitcmd.RedactURL(raw))
 		}
 		if u.Host == "" || u.Path == "" {
-			return "", "", fmt.Errorf("remote URL %q missing host or path", raw)
+			return "", "", fmt.Errorf("remote URL %q missing host or path", gitcmd.RedactURL(raw))
 		}
 		return u.Hostname(), u.Path, nil
 	}
@@ -99,7 +103,7 @@ func splitRemote(raw string) (host, path string, err error) {
 		at := strings.Index(raw, "@")
 		colon := strings.LastIndex(raw, ":")
 		if colon < 0 || colon < at {
-			return "", "", fmt.Errorf("unsupported remote URL %q", raw)
+			return "", "", fmt.Errorf("unsupported remote URL %q", gitcmd.RedactURL(raw))
 		}
 		host = raw[at+1 : colon]
 		if at < 0 {
@@ -107,5 +111,5 @@ func splitRemote(raw string) (host, path string, err error) {
 		}
 		return host, raw[colon+1:], nil
 	}
-	return "", "", fmt.Errorf("unsupported remote URL %q", raw)
+	return "", "", fmt.Errorf("unsupported remote URL %q", gitcmd.RedactURL(raw))
 }

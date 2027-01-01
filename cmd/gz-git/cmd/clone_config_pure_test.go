@@ -6,6 +6,7 @@ package cmd
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/gizzahub/gzh-cli-gitforge/pkg/config"
@@ -65,6 +66,10 @@ func TestValidateStrategyAndFlatRepos(t *testing.T) {
 	}
 	if err := validateFlatRepositories([]CloneRepoSpec{{URL: ""}}, "g"); err == nil {
 		t.Error("expected empty url error")
+	}
+	err := validateFlatRepositories([]CloneRepoSpec{{URL: "https://u:SECRET@host.invalid/"}}, "")
+	if err == nil || !strings.Contains(err.Error(), `"https://u:***@host.invalid/"`) || strings.Contains(err.Error(), "SECRET") {
+		t.Errorf("error = %v, want the redacted URL", err)
 	}
 }
 

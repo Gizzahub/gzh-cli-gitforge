@@ -881,7 +881,7 @@ func remoteBranchExists(ctx context.Context, argsPrefix []string, remote, branch
 	if errors.As(err, &exitErr) && exitErr.ExitCode() == 2 {
 		return false, nil
 	}
-	return false, &branchResolutionError{err: fmt.Errorf("query origin branch %q failed: %w (output: %s)", branch, err, strings.TrimSpace(string(output))), retryable: true}
+	return false, &branchResolutionError{err: fmt.Errorf("query origin branch %q failed: %w (output: %s)", branch, err, gitcmd.RedactText(strings.TrimSpace(string(output)))), retryable: true}
 }
 
 // checkoutBranch attempts to checkout the specified branch in the given repository path.
@@ -976,18 +976,18 @@ func addAdditionalRemotes(ctx context.Context, repoPath string, remotes map[stri
 			if currentURL != remoteURL+"\n" {
 				updateCmd := exec.CommandContext(ctx, "git", "-C", repoPath, "remote", "set-url", remoteName, remoteURL) // #nosec G204 -- validated remote name and URL are passed as separate argv values.
 				if output, err := updateCmd.CombinedOutput(); err != nil {
-					return "", fmt.Errorf("git remote set-url %s failed: %w (output: %s)", remoteName, err, string(output))
+					return "", fmt.Errorf("git remote set-url %s failed: %w (output: %s)", remoteName, err, gitcmd.RedactText(string(output)))
 				}
-				logger.Debug("updated remote: %s -> %s (in %s)", remoteName, remoteURL, repoPath)
+				logger.Debug("updated remote: %s -> %s (in %s)", remoteName, gitcmd.RedactURL(remoteURL), repoPath)
 				addedRemotes = append(addedRemotes, remoteName)
 			}
 		} else {
 			// Remote doesn't exist - add it
 			addCmd := exec.CommandContext(ctx, "git", "-C", repoPath, "remote", "add", remoteName, remoteURL) // #nosec G204 -- validated remote name and URL are passed as separate argv values.
 			if output, err := addCmd.CombinedOutput(); err != nil {
-				return "", fmt.Errorf("git remote add %s failed: %w (output: %s)", remoteName, err, string(output))
+				return "", fmt.Errorf("git remote add %s failed: %w (output: %s)", remoteName, err, gitcmd.RedactText(string(output)))
 			}
-			logger.Debug("added remote: %s -> %s (in %s)", remoteName, remoteURL, repoPath)
+			logger.Debug("added remote: %s -> %s (in %s)", remoteName, gitcmd.RedactURL(remoteURL), repoPath)
 			addedRemotes = append(addedRemotes, remoteName)
 		}
 	}

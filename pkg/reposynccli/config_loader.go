@@ -14,6 +14,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/gizzahub/gzh-cli-gitforge/internal/gitcmd"
 	"github.com/gizzahub/gzh-cli-gitforge/pkg/config"
 	"github.com/gizzahub/gzh-cli-gitforge/pkg/repository"
 	"github.com/gizzahub/gzh-cli-gitforge/pkg/reposync"
@@ -190,7 +191,7 @@ func (l FileSpecLoader) loadData(ctx context.Context, raw []byte, configPath str
 		if repoName == "" {
 			extracted, err := repository.ExtractRepoNameFromURL(repo.URL)
 			if err != nil {
-				return ConfigData{}, fmt.Errorf("repository[%d]: cannot extract name from URL %q: %w", i, repo.URL, err)
+				return ConfigData{}, fmt.Errorf("repository[%d]: cannot extract name from URL %q: %w", i, gitcmd.RedactURL(repo.URL), err)
 			}
 			repoName = extracted
 		}

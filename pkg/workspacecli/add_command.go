@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/spf13/cobra"
 	"gopkg.in/yaml.v3"
@@ -117,7 +118,7 @@ func (f CommandFactory) runAdd(cmd *cobra.Command, opts *AddOptions) error {
 		return err
 	}
 
-	fmt.Fprintf(cmd.OutOrStdout(), "✓ Added %s to %s\n", name, configPath)
+	fmt.Fprintf(cmd.OutOrStdout(), "✓ Added %s to %s\n", hideURLName(name, opts.URL), configPath)
 	return nil
 }
 
@@ -164,7 +165,7 @@ func (f CommandFactory) addFromCurrent(cmd *cobra.Command, configPath string) er
 		return err
 	}
 
-	fmt.Fprintf(cmd.OutOrStdout(), "✓ Added %s (%s) to %s\n", name, info.RemoteURL, configPath)
+	fmt.Fprintf(cmd.OutOrStdout(), "✓ Added %s (%s) to %s\n", name, gitcmd.RedactURL(info.RemoteURL), configPath)
 	return nil
 }
 
@@ -176,7 +177,7 @@ func (f CommandFactory) addFromCurrent(cmd *cobra.Command, configPath string) er
 // config loader reads (the old code wrote "targetPath", which loaders ignore).
 func appendRepoEntry(config map[string]any, name, url, path string) error {
 	if err := gitcmd.SanitizeURL(url); err != nil {
-		return fmt.Errorf("invalid repository URL %q: %w", url, err)
+		return fmt.Errorf("invalid repository URL %q: %w", gitcmd.RedactURL(url), err)
 	}
 
 	repos, ok := config["repositories"].([]any)
@@ -190,10 +191,10 @@ func appendRepoEntry(config map[string]any, name, url, path string) error {
 			continue
 		}
 		if rm["url"] == url {
-			return fmt.Errorf("repository with URL %q already exists", url)
+			return fmt.Errorf("repository with URL %q already exists", gitcmd.RedactURL(url))
 		}
 		if rm["path"] == path || rm["targetPath"] == path {
-			return fmt.Errorf("repository with path %q already exists", path)
+			return fmt.Errorf("repository with path %q already exists", hideURLName(path, url))
 		}
 	}
 
@@ -203,6 +204,13 @@ func appendRepoEntry(config map[string]any, name, url, path string) error {
 		"path": path,
 	})
 	return nil
+}
+
+// hideURLName redacts a name or path that was derived from url. The name of a
+// URL without a path, such as https://user:secret@host, is its authority and
+// carries the credentials.
+func hideURLName(text, url string) string {
+	return strings.ReplaceAll(text, extractRepoName(url), extractRepoName(gitcmd.RedactURL(url)))
 }
 
 func loadOrCreateConfig(path string) (map[string]any, error) {

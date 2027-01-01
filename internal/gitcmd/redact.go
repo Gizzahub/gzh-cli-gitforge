@@ -5,6 +5,7 @@ package gitcmd
 
 import (
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -17,6 +18,13 @@ const oauthBasicFiller = "x-oauth-basic"
 // urlInText matches a URL up to the next whitespace.
 var urlInText = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.-]*://\S*`)
 
+// schemeAtEnd matches the scheme name of a URL that directly follows a host.
+var schemeAtEnd = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.-]*:$`)
+
+// sensitiveParam matches the query parameters in which GitHub, GitLab and Gitea
+// take credentials. Other parameter names are not recognized.
+var sensitiveParam = regexp.MustCompile(`(?i)([?&#](?:access_|private_|oauth_|job_)?token=)[^&#'"]+`)
+
 // RedactURL hides the credentials in a remote URL, for logs, messages and
 // errors. Usernames stay readable unless they carry the secret themselves, as
 // in https://TOKEN@host. Remotes without credentials, including git@host:path,
@@ -24,10 +32,13 @@ var urlInText = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.-]*://\S*`)
 //
 // It works on text instead of url.Parse, because a URL that fails to parse is
 // the one most likely to end up in an error.
+//
+// One form stays readable: in https://user:123/abc@host the password starts
+// with digits and an unescaped "/", which is also how the valid URL
+// https://host:123/abc@v1 is written.
 func RedactURL(value string) string {
 	if strings.Contains(value, "://") {
-		head, tail := redactAuthority(value)
-		return head + tail
+		return redactURLs(value)
 	}
 
 	// Without a scheme: user:secret@host/path and secret@host/path. A colon
@@ -48,11 +59,20 @@ func RedactURL(value string) string {
 // RedactText hides the credentials of every URL inside free text, such as the
 // error output of git or a command line.
 func RedactText(text string) string {
-	return urlInText.ReplaceAllStringFunc(text, func(match string) string {
-		head, tail := redactAuthority(match)
-		// Another URL can follow without whitespace, as in "url1,url2".
-		return head + RedactText(tail)
-	})
+	return urlInText.ReplaceAllStringFunc(text, redactURLs)
+}
+
+// redactURLs hides the credentials of every URL in value. Another URL can
+// follow the first without whitespace, as in "url1,url2".
+func redactURLs(value string) string {
+	var done strings.Builder
+	for strings.Contains(value, "://") {
+		head, tail := redactAuthority(value)
+		done.WriteString(head)
+		value = tail
+	}
+	done.WriteString(value)
+	return sensitiveParam.ReplaceAllString(done.String(), "${1}"+redacted)
 }
 
 // redactAuthority hides the credentials of the first URL in value, which must
@@ -73,10 +93,21 @@ func redactAuthority(value string) (head, tail string) {
 	// No userinfo, so a colon must introduce a port. Anything else is an
 	// unescaped password containing "/", "?" or "#", or a missing host.
 	colon := strings.IndexByte(authority, ':')
-	if strings.HasPrefix(authority, "[") || colon < 0 || isPort(authority[colon+1:]) {
-		return value[:end], value[end:]
+	at := strings.LastIndexByte(value, '@')
+	ipv6 := strings.HasPrefix(authority, "[")
+	if ipv6 || colon < 0 || isPort(authority[colon+1:]) {
+		// In "h1,https://h2" the colon belongs to the scheme of the next URL.
+		if next := schemeAtEnd.FindStringIndex(authority); next != nil && strings.HasPrefix(value[end:], "//") {
+			return value[:start+next[0]], value[start+next[0]:]
+		}
+		// An empty port before a path with "@" is valid but hardly ever
+		// written. Read it as a password that starts with "/", "?" or "#".
+		emptyPort := !ipv6 && colon >= 0 && colon == len(authority)-1
+		if !emptyPort || at < end {
+			return value[:end], value[end:]
+		}
 	}
-	if at := strings.LastIndexByte(value, '@'); at > end {
+	if at > end {
 		end = at
 	}
 	return value[:start+colon+1] + redacted, value[end:]
@@ -103,5 +134,9 @@ func redactUserInfo(scheme, userInfo string) string {
 // a URL in a sentence.
 func isPort(text string) bool {
 	text = strings.TrimRight(text, `'").,:;>]`)
-	return strings.Trim(text, "0123456789") == ""
+	if text == "" {
+		return true
+	}
+	_, err := strconv.ParseUint(text, 10, 16)
+	return err == nil
 }

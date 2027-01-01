@@ -83,6 +83,15 @@ func TestRunClone_MissingDirAndNoURLs(t *testing.T) {
 	if err := runClone(cloneCmd, []string{"/no/such/dir-xyz"}); err == nil {
 		t.Fatal("expected missing dir")
 	}
+	for arg, want := range map[string]string{
+		"https://u:SECRET@host.invalid/o/r.git": "https://u:***@host.invalid/o/r.git",
+		"repos@v1":                              "repos@v1", // a local path is shown as given
+	} {
+		err := runClone(cloneCmd, []string{arg})
+		if err == nil || err.Error() != "directory does not exist: "+want {
+			t.Errorf("runClone(%q) = %v, want %q in the error", arg, err, want)
+		}
+	}
 	// no urls should error
 	if err := runClone(cloneCmd, []string{t.TempDir()}); err == nil {
 		t.Log("no-url may error or noop depending on impl")

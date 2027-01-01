@@ -90,6 +90,15 @@ repositories:
 			wantErrMatch: "missing URL",
 		},
 		{
+			name: "no name in URL - error without credentials",
+			yaml: `
+repositories:
+  - url: https://u:SECRET@host.invalid/
+`,
+			wantErr:      true,
+			wantErrMatch: `cannot extract name from URL "https://u:***@host.invalid/"`,
+		},
+		{
 			name: "SSH URL with port",
 			yaml: `
 repositories:

@@ -22,13 +22,69 @@ import (
 // returned error.
 func runAddCmd(t *testing.T, workDir string, args ...string) error {
 	t.Helper()
+	_, err := runAddCmdOutput(t, workDir, args...)
+	return err
+}
+
+func runAddCmdOutput(t *testing.T, workDir string, args ...string) (string, error) {
+	t.Helper()
 	t.Chdir(workDir)
 	cmd := CommandFactory{}.newAddCmd()
 	buf := new(bytes.Buffer)
 	cmd.SetOut(buf)
 	cmd.SetErr(buf)
 	cmd.SetArgs(args)
-	return cmd.Execute()
+	err := cmd.Execute()
+	return buf.String(), err
+}
+
+func TestWorkspaceAdd_HidesCredentials(t *testing.T) {
+	// A URL without a path makes the credentials part of the derived name.
+	const url = "https://u:SECRET@host.invalid"
+	dir := t.TempDir()
+	cfg := filepath.Join(dir, DefaultConfigFile)
+
+	out, err := runAddCmdOutput(t, dir, "-c", cfg, url)
+	if err != nil {
+		t.Fatalf("add failed: %v", err)
+	}
+	if !strings.Contains(out, "Added u:***@host.invalid to") || strings.Contains(out, "SECRET") {
+		t.Errorf("output = %q, want the redacted name", out)
+	}
+	data, err := os.ReadFile(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), url) {
+		t.Errorf("config must keep the original URL:\n%s", data)
+	}
+
+	for want, arg := range map[string]string{
+		"repository with URL":    url,
+		"repository with path":   "ssh://u:SECRET@host.invalid",
+		"invalid repository URL": "ftp://u:SECRET@host.invalid/r",
+	} {
+		out, err := runAddCmdOutput(t, dir, "-c", cfg, arg)
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("add %q: error = %v, want %q", arg, err, want)
+			continue
+		}
+		if strings.Contains(out+err.Error(), "SECRET") {
+			t.Errorf("credentials in %q / %q", out, err)
+		}
+	}
+
+	repo := testutil.TempGitRepoWithCommit(t)
+	if out, err := exec.CommandContext(t.Context(), "git", "-C", repo, "remote", "add", "origin", url+"/o/r.git").CombinedOutput(); err != nil {
+		t.Fatalf("git remote add: %v (%s)", err, out)
+	}
+	out, err = runAddCmdOutput(t, repo, "-c", cfg, "--from-current")
+	if err != nil {
+		t.Fatalf("from-current add failed: %v", err)
+	}
+	if !strings.Contains(out, "(https://u:***@host.invalid/o/r.git)") || strings.Contains(out, "SECRET") {
+		t.Errorf("output = %q, want the redacted URL", out)
+	}
 }
 
 // TestWorkspaceAdd_RejectsEmptyAndInvalidURL is the AC3 core: `workspace add`

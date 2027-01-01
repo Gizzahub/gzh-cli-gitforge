@@ -18,6 +18,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/gizzahub/gzh-cli-gitforge/internal/gitcmd"
 	configpkg "github.com/gizzahub/gzh-cli-gitforge/pkg/config"
 	"github.com/gizzahub/gzh-cli-gitforge/pkg/repository"
 )
@@ -350,7 +351,7 @@ func validateFlatRepositories(repos []CloneRepoSpec, groupName string) error {
 		if name == "" {
 			extracted, err := repository.ExtractRepoNameFromURL(repo.URL)
 			if err != nil {
-				return fmt.Errorf("%srepository[%d]: cannot extract name from URL %q: %w", prefix, i, repo.URL, err)
+				return fmt.Errorf("%srepository[%d]: cannot extract name from URL %q: %w", prefix, i, gitcmd.RedactURL(repo.URL), err)
 			}
 			name = extracted
 		}

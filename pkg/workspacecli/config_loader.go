@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/gizzahub/gzh-cli-gitforge/internal/gitcmd"
 	"github.com/gizzahub/gzh-cli-gitforge/pkg/config"
 	"github.com/gizzahub/gzh-cli-gitforge/pkg/repository"
 	"github.com/gizzahub/gzh-cli-gitforge/pkg/reposync"
@@ -94,7 +95,7 @@ func (l FileSpecLoader) Load(ctx context.Context, path string) (*ConfigData, err
 		if repoName == "" {
 			extracted, err := repository.ExtractRepoNameFromURL(r.URL)
 			if err != nil {
-				return nil, fmt.Errorf("repository[%d]: cannot extract name from URL %q: %w", i, r.URL, err)
+				return nil, fmt.Errorf("repository[%d]: cannot extract name from URL %q: %w", i, gitcmd.RedactURL(r.URL), err)
 			}
 			repoName = extracted
 		}

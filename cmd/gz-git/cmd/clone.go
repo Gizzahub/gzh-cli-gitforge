@@ -17,6 +17,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/gizzahub/gzh-cli-gitforge/internal/gitcmd"
 	"github.com/gizzahub/gzh-cli-gitforge/pkg/cliutil"
 	"github.com/gizzahub/gzh-cli-gitforge/pkg/repository"
 )
@@ -122,6 +123,11 @@ func runClone(cmd *cobra.Command, args []string) error {
 		directory = args[0]
 		if directory != "." {
 			if _, err := os.Stat(directory); os.IsNotExist(err) {
+				// A URL given without --url lands here. Only a URL is redacted,
+				// because "@" is also valid in a local path.
+				if strings.Contains(directory, "://") {
+					directory = gitcmd.RedactURL(directory)
+				}
 				return fmt.Errorf("directory does not exist: %s", directory)
 			}
 		}
