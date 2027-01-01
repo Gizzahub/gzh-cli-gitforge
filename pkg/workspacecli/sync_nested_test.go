@@ -113,7 +113,7 @@ func TestUnsyncedConfigCommandIsSafeToPaste(t *testing.T) {
 			t.Errorf("error = %v, want it to end with %s", err, want)
 		}
 	}
-	for _, name := range []string{"$(x)", "`x`", "a'b", `a"b`, "a&b", "a;b", "a|b", "%x%", "a!b", "a\nb", "a\x1b[2Jb", "a\u202eb", "a\xffb"} {
+	for _, name := range []string{"$(x)", "$HOME", `a\\b`, "`x`", "a'b", `a"b`, "a&b", "a;b", "a|b", "%x%", "a!b", "a\nb", "a\x1b[2Jb", "a\u202eb", "a\xffb"} {
 		err := errUnsyncedConfigs([]string{filepath.Join("w", name)})
 		if err == nil || strings.Contains(err.Error(), "run:") || strings.ContainsAny(err.Error(), "\n\x1b") {
 			t.Errorf("%q: error = %q, want the name escaped and no command", name, err)

@@ -92,9 +92,10 @@ func errUnsyncedConfigs(dirs []string) error {
 // safeToPaste reports whether path, in double quotes, is one literal argument in
 // every shell: the user's is unknown, and the path may come from a cloned
 // config. No quoting holds in all of them (cmd.exe ignores single quotes), so
-// only characters that none of them interprets pass.
+// only characters that none of them interprets pass. POSIX shells read a double
+// backslash as one.
 func safeToPaste(path string) bool {
-	return !strings.ContainsFunc(path, func(r rune) bool {
+	return !strings.Contains(path, `\\`) && !strings.ContainsFunc(path, func(r rune) bool {
 		return !unicode.In(r, unicode.L, unicode.M, unicode.Nd) && !strings.ContainsRune(`/\:._- `, r)
 	})
 }

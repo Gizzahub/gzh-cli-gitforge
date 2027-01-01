@@ -316,7 +316,7 @@ forge workspace의 `cleanupOrphans`는 그 workspace 디렉터리 바로 아래�
 
 `type: config` workspace의 config가 다시 선언한 `type: config` workspace는 동기화하지 않습니다.
 나머지를 모두 동기화한 뒤 그 디렉터리와 따로 실행할 명령을 표시하고 실패 종료 코드로 끝납니다.
-경로에 셸이 해석할 수 있는 문자가 있으면 명령은 표시하지 않습니다.
+명령은 경로가 글자, 숫자, 공백과 `/ \ : . _ -`로만 되어 있을 때 표시합니다.
 `--dry-run`과 JSON 출력에서도 같으며, `--recurse-workspaces`로 찾은 config가 선언한 `type: config`
 workspace에도 적용됩니다. `--recurse-workspaces`가 그 디렉터리를 저장소로 동기화하면서 config까지
 읽었으면 실패로 보지 않습니다. `--recurse-workspaces --dry-run`은 저장소 안에서 찾은 config를 읽지
