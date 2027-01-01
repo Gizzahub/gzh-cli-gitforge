@@ -68,6 +68,7 @@ ______________________________________________________________________
 - Repository summary (clone/update/skip counts)
 - File-level changes (added/modified/deleted)
 - Conflict warnings (dirty worktree, diverged branches)
+- Local commits that reset or reclone would discard (`sync_unpushed.go`)
 - Interactive confirmation (`--interactive`)
 
 ______________________________________________________________________

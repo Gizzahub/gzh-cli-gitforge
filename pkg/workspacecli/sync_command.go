@@ -83,6 +83,7 @@ Preview Behavior:
     - Repository-level summary (clone/update/skip counts)
     - File-level changes per repo (added/modified/deleted)
     - Conflict warnings: uncommitted local changes, diverged branches
+    - Local commits that the reset or reclone strategy would discard
 
   Example preview output:
     ═══ Sync Preview (Detailed) ═══
@@ -92,6 +93,7 @@ Preview Behavior:
 
     ⚠️  Warnings:
       • api-server: Local uncommitted changes may be overwritten
+      • api-server: 2 local commits not on origin/main will be discarded by reset
 
     Repository Details:
       + my-project (clone)
@@ -2278,6 +2280,9 @@ func analyzeRepoChanges(ctx context.Context, action reposync.Action) (*RepoChang
 			})
 			changes.Warnings = append(changes.Warnings, "Local uncommitted changes may be overwritten")
 		}
+		if warning := discardedCommitsWarning(ctx, action); warning != "" {
+			changes.Warnings = append(changes.Warnings, warning)
+		}
 
 		// Get file diff against remote
 		baseBranch := action.Repo.Branch
@@ -2508,6 +2513,9 @@ func displayCompactSyncPreview(ctx context.Context, out io.Writer, s syncSummary
 				fmt.Fprintf(out, "  ⚠  %-28s  could not be checked for local changes: %v\n", action.Repo.Name, err)
 			case isDirty && updateTouchesWorktree(action):
 				fmt.Fprintf(out, "  ⚠  %-28s  has local changes (may be overwritten)\n", action.Repo.Name)
+			}
+			if warning := discardedCommitsWarning(ctx, action); warning != "" {
+				fmt.Fprintf(out, "  ⚠  %-28s  %s\n", action.Repo.Name, warning)
 			}
 		}
 	}

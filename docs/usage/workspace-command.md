@@ -202,6 +202,25 @@ Total: 12 repositories
 Proceed with sync? (y/N)
 ```
 
+#### 사라질 로컬 커밋 경고
+
+strategy가 `reset`이나 `reclone`인 저장소에 원격에 없는 로컬 커밋이 있으면, `--dry-run` 미리보기와
+실제 실행 직전 화면에 커밋 수를 표시합니다.
+
+```
+  ⚠  api-server                    2 local commits not on origin/main will be discarded by reset
+```
+
+- `reset`은 되돌릴 브랜치를 기준으로 셉니다. 설정한 브랜치 후보 중 원격에 있는 첫 브랜치이며, 설정이
+  없으면 현재 브랜치를 `origin/HEAD`와 비교합니다. 다른 원격 브랜치에 push한 커밋도 이 기준 브랜치에
+  없으면 셉니다.
+- `reclone`은 저장소를 통째로 지우므로 모든 로컬 브랜치에서 `origin`의 어느 브랜치에도 없는 커밋을 셉니다.
+- 미리보기는 fetch하지 않으므로 마지막으로 fetch한 상태와 비교합니다. 비교할 원격 브랜치가 없으면
+  `could not be checked`로 표시합니다.
+- 경고만 표시하며 실행 여부와 종료 코드는 바꾸지 않습니다. 실행 전에 확인하려면 `--interactive`를 쓰세요.
+
+`pull`, `fetch`, `rebase`, `skip`은 로컬 커밋을 지우지 않으므로 이 경고가 없습니다.
+
 ### Flag 동작 매트릭스
 
 | Flags                     | Preview | Prompt | Execute    |
