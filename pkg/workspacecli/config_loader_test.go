@@ -348,7 +348,16 @@ repositories:
   - url: "https://host.invalid/r.git?private_token=SECRET&x=a b"
 `,
 			wantErr:      true,
-			wantErrMatch: `x=a b": invalid repository name extracted: r.git?private_token=***&x=a b`,
+			wantErrMatch: `x=a b": invalid repository name extracted from URL: https://host.invalid/r.git?private_token=***&x=a b`,
+		},
+		{
+			name: "no host and a space in the password - error without credentials",
+			yaml: `
+repositories:
+  - url: "https://u:SEC RET"
+`,
+			wantErr:      true,
+			wantErrMatch: `"https://u:***": invalid repository name extracted from URL: https://u:***`,
 		},
 		{
 			name: "SSH URL with port",

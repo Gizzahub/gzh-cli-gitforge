@@ -588,7 +588,8 @@ func ExtractRepoNameFromURL(repoURL string) (string, error) {
 
 	// Validate repository name (basic validation)
 	if strings.Contains(repoPath, " ") || strings.Contains(repoPath, "\t") {
-		return "", fmt.Errorf("invalid repository name extracted: %s", gitcmd.RedactURL(repoPath))
+		// The name alone has lost the context that marks a part as a secret.
+		return "", fmt.Errorf("invalid repository name extracted from URL: %s", gitcmd.RedactURL(repoURL))
 	}
 
 	return repoPath, nil

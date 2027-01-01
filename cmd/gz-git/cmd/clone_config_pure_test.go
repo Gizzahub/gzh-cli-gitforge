@@ -75,6 +75,10 @@ func TestValidateStrategyAndFlatRepos(t *testing.T) {
 	if err == nil || strings.Contains(err.Error(), "SECRET") {
 		t.Errorf("error = %v, want the redacted name", err)
 	}
+	err = validateFlatRepositories([]CloneRepoSpec{{URL: "https://u:SEC RET"}}, "")
+	if err == nil || strings.Contains(err.Error(), "SEC") || strings.Contains(err.Error(), "RET") {
+		t.Errorf("error = %v, want no credentials", err)
+	}
 }
 
 func TestValidateCloneConfig(t *testing.T) {
