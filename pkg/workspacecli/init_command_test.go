@@ -350,7 +350,7 @@ func TestIsValidStrategy(t *testing.T) {
 		{"reset", true},
 		{"pull", true},
 		{"fetch", true},
-		{"skip", true},
+		{"skip", false},
 		{"", false},
 		{"invalid", false},
 		{"rebase", true},

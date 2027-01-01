@@ -248,15 +248,21 @@ Config File Structure (Reference):
 					}
 					allActions = append(allActions, cfgWsActions...)
 				}
-
-				// Deduplicate actions by target path (forge + config planners may overlap)
-				allActions = deduplicateActions(allActions, configDir)
 			}
+
+			// One action per repository (the planners may overlap), limited by
+			// what any config declares about it. The warnings say why a planned
+			// action changed, so they show in machine formats too.
+			accessConfigs := workspaceAccessConfigs(absConfigPath, recursiveCfg)
+			allActions, accessWarnings := settleActions(allActions, configDir, accessConfigs)
 
 			// Stop planning spinner
 			if planSpinnerProgram != nil {
 				planSpinnerProgram.Send(planDoneMsg{})
 				planSpinnerProgram.Wait()
+			}
+			for _, warning := range accessWarnings {
+				fmt.Fprintf(cmd.ErrOrStderr(), "⚠️  %s\n", warning)
 			}
 
 			// Execute self-sync first (sync config directory itself)
@@ -417,10 +423,9 @@ Config File Structure (Reference):
 			var participationErr error
 			if !dryRun {
 				integrationTxn, err := prepareWorkspaceIntegrationBranches(ctx, execResult, recursiveCfg, writeLocalIntegrationBranch)
-				if err != nil {
-					return err
-				}
-				if err := recordReadOnlyWorkspaceAccess(ctx, execResult, configDir); err != nil {
+				// push relies on the access record, so an integration error must
+				// not leave it unwritten.
+				if err := errors.Join(err, recordReadOnlyWorkspaceAccess(ctx, execResult, configDir)); err != nil {
 					return err
 				}
 				participationErr = reconcileIntegrationParticipationExcept(ctx, execResult, configDir, controllerIntegrationWorkspaces(recursiveCfg))
@@ -472,6 +477,8 @@ Config File Structure (Reference):
 					Strategy:  strategy,
 					Parallel:  runOpts.Parallel,
 					DryRun:    false,
+
+					AccessConfigs: &accessConfigs,
 				}
 				syncChildWorkspaces(ctx, execResult, rOpts)
 			}

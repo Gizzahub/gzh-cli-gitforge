@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -30,9 +31,65 @@ func WorkspacePushAccessContext(ctx context.Context, repoPath string) (Workspace
 		return access, filepath.Join(repoPath, ".git", "config"), err
 	}
 
+	var resolvedAccess WorkspaceAccess
+	var resolvedSource string
+	err := visitWorkspaceAccess(repoPath, func(access WorkspaceAccess, found bool, source string, loadErr error) (bool, error) {
+		if loadErr != nil {
+			resolvedAccess, resolvedSource = "", source
+			return true, loadErr
+		}
+		if found {
+			// A read-only declaration is a hard boundary. Continue past a
+			// read-write match so an outer owner can still forbid writes.
+			resolvedAccess, resolvedSource = access, source
+		}
+		return found && access.IsReadOnly(), nil
+	})
+	return resolvedAccess, resolvedSource, err
+}
+
+// WorkspaceDeclaredReadOnly reports whether a config declares repoPath
+// read-only: one above the repository, by the rule WorkspacePushAccess uses,
+// or one of configPaths, which need not be above it. The record a sync left in
+// the repository is not read, so removing the declaration lifts the contract.
+// A config that cannot be read is an error unless another one answers.
+func WorkspaceDeclaredReadOnly(repoPath string, configPaths ...string) (bool, error) {
 	repoAbs, err := canonicalWorkspacePath(repoPath)
 	if err != nil {
-		return "", "", err
+		return false, err
+	}
+	var errs []error
+	readOnly := false
+	visit := func(access WorkspaceAccess, found bool, _ string, loadErr error) (bool, error) {
+		if loadErr != nil {
+			errs = append(errs, loadErr)
+			return false, nil
+		}
+		readOnly = readOnly || (found && access.IsReadOnly())
+		return readOnly, nil
+	}
+	if err := visitWorkspaceAccess(repoPath, visit); err != nil {
+		errs = append(errs, err)
+	}
+	for _, configPath := range configPaths {
+		if readOnly {
+			break
+		}
+		access, found, loadErr := workspaceAccessInFile(configPath, repoAbs)
+		_, _ = visit(access, found, configPath, loadErr)
+	}
+	if readOnly {
+		return true, nil
+	}
+	return false, errors.Join(errs...)
+}
+
+// visitWorkspaceAccess calls visit with the answer of every config above
+// repoPath, the nearest first, until visit stops the walk or fails.
+func visitWorkspaceAccess(repoPath string, visit func(access WorkspaceAccess, found bool, source string, err error) (stop bool, _ error)) error {
+	repoAbs, err := canonicalWorkspacePath(repoPath)
+	if err != nil {
+		return err
 	}
 
 	// Preserve the lexical path for config discovery. A workspace may expose an
@@ -40,39 +97,25 @@ func WorkspacePushAccessContext(ctx context.Context, repoPath string) (Workspace
 	// of the resolved physical path.
 	start, err := filepath.Abs(repoPath)
 	if err != nil {
-		return "", "", fmt.Errorf("resolve workspace path %s: %w", repoPath, err)
+		return fmt.Errorf("resolve workspace path %s: %w", repoPath, err)
 	}
-	var resolvedAccess WorkspaceAccess
-	var resolvedSource string
 	for {
-		configDir, configPath, findErr := findConfigUpward(start, projectConfigNames())
-		if findErr != nil {
-			return "", "", findErr
+		configDir, configPath, err := findConfigUpward(start, projectConfigNames())
+		if err != nil || configPath == "" {
+			return err
 		}
-		if configPath == "" {
-			return resolvedAccess, resolvedSource, nil
+		source, err := canonicalWorkspacePath(configPath)
+		if err != nil {
+			return err
 		}
-		sourcePath, sourceErr := canonicalWorkspacePath(configPath)
-		if sourceErr != nil {
-			return "", "", sourceErr
-		}
-
 		access, found, loadErr := workspaceAccessInFile(configPath, repoAbs)
-		if loadErr != nil {
-			return "", sourcePath, loadErr
-		}
-		if found {
-			// A read-only declaration is a hard boundary. Continue past a
-			// read-write match so an outer owner can still forbid writes.
-			if access.IsReadOnly() {
-				return access, sourcePath, nil
-			}
-			resolvedAccess, resolvedSource = access, sourcePath
+		if stop, err := visit(access, found, source, loadErr); stop || err != nil {
+			return err
 		}
 
 		parent := filepath.Dir(configDir)
 		if parent == configDir {
-			return "", "", nil
+			return nil
 		}
 		start = parent
 	}
@@ -91,10 +134,9 @@ func workspaceAccessInFileVisited(configPath, repoAbs string, visited map[string
 		return "", false, fmt.Errorf("workspace access config parent cycle at %s", canonicalConfig)
 	}
 	visited[canonicalConfig] = true
+	defer delete(visited, canonicalConfig)
 
-	// configPath comes only from bounded upward discovery of fixed project
-	// config names, never directly from configuration content.
-	// #nosec G304 -- configPath is a discovered fixed-name local project config.
+	// #nosec G304 -- a discovered project config, one the caller syncs from, or a parent either names.
 	data, err := ReadConfigFile(canonicalConfig)
 	if err != nil {
 		return "", false, fmt.Errorf("read workspace access config %s: %w", configPath, err)
@@ -105,18 +147,81 @@ func workspaceAccessInFileVisited(configPath, repoAbs string, visited map[string
 		return "", false, fmt.Errorf("parse workspace access config %s: %w", configPath, err)
 	}
 
-	access, found, err := findWorkspaceAccess(filepath.Dir(canonicalConfig), cfg.Workspaces, repoAbs)
-	if err != nil || (found && access.IsReadOnly()) {
-		return access, found, err
+	bases, err := workspaceAccessBases(configPath, canonicalConfig)
+	if err != nil {
+		return "", false, err
 	}
-	if cfg.Parent != "" {
-		parentPath := resolveWorkspaceAccessPath(filepath.Dir(canonicalConfig), cfg.Parent)
-		parentAccess, parentFound, parentErr := workspaceAccessInFileVisited(parentPath, repoAbs, visited)
-		if parentErr != nil || parentFound {
-			return parentAccess, parentFound, parentErr
+	var resolved WorkspaceAccess
+	var resolvedFound bool
+	for _, base := range bases {
+		access, found, err := findWorkspaceAccess(base, cfg.Workspaces, repoAbs)
+		if err != nil || (found && access.IsReadOnly()) {
+			return access, found, err
+		}
+		if found {
+			resolved, resolvedFound = access, true
 		}
 	}
-	return access, found, nil
+	if cfg.Parent != "" {
+		parents, err := workspaceAccessParents(bases, cfg.Parent)
+		if err != nil {
+			return "", false, err
+		}
+		for _, parent := range parents {
+			access, found, err := workspaceAccessInFileVisited(parent, repoAbs, visited)
+			if err != nil || (found && access.IsReadOnly()) {
+				return access, found, err
+			}
+			if found {
+				resolved, resolvedFound = access, true
+			}
+		}
+	}
+	return resolved, resolvedFound, nil
+}
+
+// workspaceAccessBases returns the directories a config's relative paths may
+// start from. A linked config is read from its target, but `workspace sync`
+// resolves the same paths next to the link, so both readings count.
+func workspaceAccessBases(configPath, canonicalConfig string) ([]string, error) {
+	abs, err := filepath.Abs(configPath)
+	if err != nil {
+		return nil, fmt.Errorf("resolve workspace access config %s: %w", configPath, err)
+	}
+	linkDir, err := canonicalWorkspacePath(filepath.Dir(abs))
+	if err != nil {
+		return nil, err
+	}
+	targetDir := filepath.Dir(canonicalConfig)
+	if linkDir == targetDir {
+		return []string{targetDir}, nil
+	}
+	return []string{targetDir, linkDir}, nil
+}
+
+// workspaceAccessParents resolves `parent:` from every base. With two bases
+// only one may hold the file; when none does the first is returned, so that
+// reading it reports the missing parent.
+func workspaceAccessParents(bases []string, parent string) ([]string, error) {
+	var all, existing []string
+	for _, base := range bases {
+		dir, file, err := ResolveParentConfigFile(base, parent)
+		if err != nil {
+			return nil, err
+		}
+		path := filepath.Join(dir, file)
+		if slices.Contains(all, path) {
+			continue
+		}
+		all = append(all, path)
+		if _, err := os.Stat(path); err == nil {
+			existing = append(existing, path)
+		}
+	}
+	if len(existing) == 0 {
+		return all[:1], nil
+	}
+	return existing, nil
 }
 
 func findWorkspaceAccess(base string, workspaces map[string]*Workspace, repoAbs string) (WorkspaceAccess, bool, error) {
@@ -229,13 +334,21 @@ func resolveWorkspaceAccessPath(base, path string) string {
 	return filepath.Join(base, path)
 }
 
+// canonicalWorkspacePath resolves links up to the deepest existing directory,
+// so a workspace that is not cloned yet compares equal to its cloned path.
 func canonicalWorkspacePath(path string) (string, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return "", fmt.Errorf("resolve workspace path %s: %w", path, err)
 	}
-	if resolved, evalErr := filepath.EvalSymlinks(abs); evalErr == nil {
-		return filepath.Clean(resolved), nil
+	rest := ""
+	for dir := abs; ; dir = filepath.Dir(dir) {
+		if resolved, evalErr := filepath.EvalSymlinks(dir); evalErr == nil {
+			return filepath.Join(resolved, rest), nil
+		}
+		if dir == filepath.Dir(dir) {
+			return abs, nil
+		}
+		rest = filepath.Join(filepath.Base(dir), rest)
 	}
-	return filepath.Clean(abs), nil
 }

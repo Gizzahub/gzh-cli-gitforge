@@ -241,3 +241,88 @@ workspaces:
 		t.Fatalf("access = %q, want ancestor read-only to win", access)
 	}
 }
+
+func writeAccessConfig(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+const vendorReadOnly = "workspaces:\n  vendor:\n    path: vendor\n    access: read-only\n"
+
+func TestWorkspacePushAccessFollowsParentDirectory(t *testing.T) {
+	root := t.TempDir()
+	repoPath := filepath.Join(root, "vendor", "lib")
+	writeAccessConfig(t, filepath.Join(root, "owner", ".gz-git.yaml"), "workspaces:\n  vendor:\n    path: ../vendor\n    access: read-only\n")
+	writeAccessConfig(t, filepath.Join(root, "vendor", ".gz-git.yaml"), "parent: ../owner/\n")
+
+	access, _, err := WorkspacePushAccess(repoPath)
+	if err != nil || !access.IsReadOnly() {
+		t.Fatalf("access = %q, %v, want read-only through a parent directory", access, err)
+	}
+}
+
+// `workspace sync` resolves a linked config's paths next to the link.
+func TestWorkspacePushAccessUsesConfigLinkBase(t *testing.T) {
+	shared, root := t.TempDir(), t.TempDir()
+	writeAccessConfig(t, filepath.Join(shared, "shared.yaml"), vendorReadOnly)
+	if err := os.Symlink(filepath.Join(shared, "shared.yaml"), filepath.Join(root, ".gz-git.yaml")); err != nil {
+		t.Fatal(err)
+	}
+
+	access, _, err := WorkspacePushAccess(filepath.Join(root, "vendor", "lib"))
+	if err != nil || !access.IsReadOnly() {
+		t.Fatalf("access = %q, %v, want read-only next to the link", access, err)
+	}
+}
+
+func TestWorkspaceDeclaredReadOnly(t *testing.T) {
+	root := t.TempDir()
+	other := t.TempDir()
+	lib := filepath.Join(root, "vendor", "lib")
+	app := filepath.Join(root, "app")
+	outside := filepath.Join(other, "vendor", "lib")
+	writeAccessConfig(t, filepath.Join(root, ".gz-git.yaml"), vendorReadOnly)
+	writeAccessConfig(t, filepath.Join(other, "custom.yaml"), vendorReadOnly)
+	broken := filepath.Join(other, "broken.yaml")
+	writeAccessConfig(t, broken, "workspaces: [")
+
+	for _, tc := range []struct {
+		name, repo string
+		configs    []string
+		want       bool
+		wantErr    bool
+	}{
+		{name: "config above", repo: lib, want: true},
+		{name: "sibling", repo: app},
+		{name: "outside without its config", repo: outside},
+		{name: "outside with its config", repo: outside, configs: []string{filepath.Join(other, "custom.yaml")}, want: true},
+		{name: "broken config", repo: app, configs: []string{broken}, wantErr: true},
+		{name: "answer despite a broken config", repo: outside, configs: []string{broken, filepath.Join(other, "custom.yaml")}, want: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := WorkspaceDeclaredReadOnly(tc.repo, tc.configs...)
+			if got != tc.want || (err != nil) != tc.wantErr {
+				t.Fatalf("WorkspaceDeclaredReadOnly = %v, %v, want %v, error %v", got, err, tc.want, tc.wantErr)
+			}
+		})
+	}
+}
+
+// A record left by an earlier sync must not outlive the declaration.
+func TestWorkspaceDeclaredReadOnlyIgnoresMarker(t *testing.T) {
+	repoPath := t.TempDir()
+	if output, err := exec.CommandContext(context.Background(), "git", "-C", repoPath, "init").CombinedOutput(); err != nil {
+		t.Fatalf("git init: %s: %v", output, err)
+	}
+	if err := RecordWorkspaceReadOnly(context.Background(), repoPath); err != nil {
+		t.Fatal(err)
+	}
+	if readOnly, err := WorkspaceDeclaredReadOnly(repoPath); err != nil || readOnly {
+		t.Fatalf("WorkspaceDeclaredReadOnly = %v, %v, want false", readOnly, err)
+	}
+}

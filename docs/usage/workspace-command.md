@@ -28,7 +28,7 @@ gz-git workspace init ~/mydevbox -d 3
 # Config kind 선택 (workspace 또는 repositories)
 gz-git workspace init . --kind repositories
 
-# Sync strategy 선택 (reset, pull, fetch, skip)
+# Sync strategy 선택 (reset, pull, rebase, fetch)
 gz-git workspace init . --strategy pull
 
 # 제외 패턴
@@ -60,7 +60,7 @@ gz-git workspace init . --output-file myworkspace.yaml
 | `reset`  | git fetch + reset --hard (기본값) |
 | `pull`   | git pull                          |
 | `fetch`  | git fetch만                       |
-| `skip`   | 기존 repo 건너뛰기                |
+| `rebase` | git fetch + rebase                |
 
 ### 생성되는 config
 
@@ -269,7 +269,16 @@ git -C /path/to/repo config --local workflow.integrationBranch master
 바깥 항목의 `sync.strategy`, 그 config의 `parent:`, 바깥 config의 값 순서로 찾습니다.
 
 한 config에서 같은 저장소가 여러 항목에 나오면 한 번만 동기화하고, 그중 하나라도
-`access: read-only` 아래이면 읽기 전용으로 다룹니다.
+`access: read-only` 아래이면 읽기 전용으로 다룹니다. 경로가 `access: read-only`
+항목의 경로 아래인 저장소도 마찬가지입니다. `url`이 없거나 `sync.recursive`가 없어서
+그 항목 자체는 아무것도 동기화하지 않을 때도 적용됩니다.
+
+config를 읽을 수 없어 읽기 전용인지 판정하지 못하면 `reset` 대신 `pull`을 쓰고
+경고를 표시합니다.
+
+forge workspace의 `cleanupOrphans`는 다른 항목이 나열한 저장소와 그 저장소가 들어 있는
+디렉터리를 지우지 않습니다. 다른 config나 항목이 `access: read-only`로 선언한 경로이거나
+읽기 전용인지 판정하지 못한 경로도 지우지 않으며, 남긴 이유를 경고로 표시합니다.
 
 `--recurse-workspaces`가 저장소 안에서 찾은 config에는 상위 config의 값(5번, 7번)이
 적용되지 않습니다. 이렇게 찾은 config들은 차례로 실행되므로, 나중에 찾은 config의
@@ -435,7 +444,7 @@ Errors:
 
 Suggestions:
   → Add 'kind: workspace' for hierarchical config or 'kind: repositories' for flat list
-  → Add 'strategy: reset' (or pull, fetch, skip) to specify sync behavior
+  → Add 'strategy: pull' (or reset, rebase, fetch) to specify sync behavior
 
 Found: 1 error(s)
 Error: validation failed with 1 error(s)
@@ -471,12 +480,12 @@ No issues found.
 
 ### Strategy 값
 
-| 값      | 설명                     |
-| ------- | ------------------------ |
-| `reset` | git fetch + reset --hard |
-| `pull`  | git pull                 |
-| `fetch` | git fetch만              |
-| `skip`  | 기존 repo 건너뛰기       |
+| 값       | 설명                     |
+| -------- | ------------------------ |
+| `reset`  | git fetch + reset --hard |
+| `pull`   | git pull                 |
+| `rebase` | git fetch + rebase       |
+| `fetch`  | git fetch만              |
 
 ## generate-config
 

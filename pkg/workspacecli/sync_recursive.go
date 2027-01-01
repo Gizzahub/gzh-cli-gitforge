@@ -35,6 +35,9 @@ type recursiveSyncOpts struct {
 	// ReadOnlyPaths is shared by the whole run: a repository one config made
 	// read-only stays so when another config lists it as writable.
 	ReadOnlyPaths readOnlyPaths
+	// AccessConfigs is shared by the whole run: the configs read so far, whose
+	// access declarations bind the repositories of every later one.
+	AccessConfigs *[]string
 }
 
 // syncChildWorkspaces scans succeeded execution results for child workspaces
@@ -42,6 +45,9 @@ type recursiveSyncOpts struct {
 func syncChildWorkspaces(ctx context.Context, result reposync.ExecutionResult, opts recursiveSyncOpts) {
 	if opts.ReadOnlyPaths == nil {
 		opts.ReadOnlyPaths = make(readOnlyPaths)
+	}
+	if opts.AccessConfigs == nil {
+		opts.AccessConfigs = &[]string{}
 	}
 	opts.ReadOnlyPaths.add(result, "")
 
@@ -152,12 +158,21 @@ func runChildSync(ctx context.Context, childDir string, opts recursiveSyncOpts) 
 		}
 	}
 
+	// A config that plans nothing can still declare what later ones may write.
+	if opts.AccessConfigs == nil {
+		opts.AccessConfigs = &[]string{}
+	}
+	*opts.AccessConfigs = append(*opts.AccessConfigs, workspaceAccessConfigs(configPath, recursiveCfg)...)
+
 	if len(allActions) == 0 {
 		fmt.Fprintf(opts.Out, "  No repositories found in child workspace.\n")
 		return
 	}
 
-	allActions = deduplicateActions(allActions, childDir)
+	allActions, accessWarnings := settleActions(allActions, childDir, *opts.AccessConfigs)
+	for _, warning := range accessWarnings {
+		fmt.Fprintf(opts.Out, "  ⚠️  %s\n", warning)
+	}
 	for i := range allActions {
 		if opts.ReadOnly || opts.ReadOnlyPaths.has(allActions[i].Repo.TargetPath, childDir) {
 			markActionsReadOnly(allActions[i : i+1])
