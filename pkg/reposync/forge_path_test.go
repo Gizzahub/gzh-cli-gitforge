@@ -7,6 +7,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -84,7 +85,7 @@ func TestForgePlanner_RejectsNamesOutsideTarget(t *testing.T) {
 				if err == nil {
 					t.Fatalf("Plan() accepted target %q", plan.Actions[0].Repo.TargetPath)
 				}
-				if !strings.Contains(err.Error(), tt.fullName) {
+				if !strings.Contains(err.Error(), strconv.Quote(tt.fullName)) {
 					t.Errorf("error %q does not name repository %q", err, tt.fullName)
 				}
 				return
