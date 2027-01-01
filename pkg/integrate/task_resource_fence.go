@@ -30,10 +30,11 @@ func acquireTaskResourceFence(ctx context.Context, exec *gitcmd.Executor, repoPa
 		repoPath = "."
 	}
 	g := newGitRepo(exec, repoPath)
+	var common string
 	branch = strings.TrimSpace(branch)
 	if branch == "" {
 		var err error
-		branch, err = g.currentBranch(ctx)
+		common, branch, err = g.branchPair(ctx, true)
 		if err != nil {
 			return nil, fmt.Errorf("resolve task resource fence branch: %w", err)
 		}
@@ -42,12 +43,15 @@ func acquireTaskResourceFence(ctx context.Context, exec *gitcmd.Executor, repoPa
 	if err := gitcmd.SanitizeBranchName(branch); err != nil {
 		return nil, fmt.Errorf("task resource fence branch: %w", err)
 	}
-	common, err := g.output(ctx, "rev-parse", "--path-format=absolute", "--git-common-dir")
-	if err != nil || common == "" {
-		if err == nil {
-			err = fmt.Errorf("git common directory is empty")
+	if common == "" {
+		var err error
+		common, err = g.output(ctx, "rev-parse", "--path-format=absolute", "--git-common-dir")
+		if err != nil || common == "" {
+			if err == nil {
+				err = fmt.Errorf("git common directory is empty")
+			}
+			return nil, fmt.Errorf("resolve task resource fence directory: %w", err)
 		}
-		return nil, fmt.Errorf("resolve task resource fence directory: %w", err)
 	}
 	// The common directory is canonicalized exactly as the receipt paths and
 	// the run lock canonicalize it, so the fence derives from the same

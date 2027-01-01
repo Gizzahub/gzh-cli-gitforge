@@ -133,12 +133,13 @@ func resolveTarget(ctx context.Context, g gitRepo, exec *gitcmd.Executor, opts C
 
 	implicitSource := strings.TrimSpace(opts.Branch) == ""
 	branch := strings.TrimSpace(opts.Branch)
-	if branch == "" {
-		cur, err := g.currentBranch(ctx)
+	var head string
+	var err error
+	if implicitSource {
+		head, branch, err = g.branchPair(ctx, false)
 		if err != nil {
 			return plan, err
 		}
-		branch = cur
 	}
 	if branch == "" || branch == "HEAD" {
 		return plan, fmt.Errorf("detached HEAD — pass a branch")
@@ -148,9 +149,11 @@ func resolveTarget(ctx context.Context, g gitRepo, exec *gitcmd.Executor, opts C
 	}
 	plan.Branch = branch
 
-	head, err := g.headSHA(ctx)
-	if err != nil {
-		return plan, err
+	if !implicitSource {
+		head, err = g.headSHA(ctx)
+		if err != nil {
+			return plan, err
+		}
 	}
 	plan.HeadSHA = head
 
@@ -175,16 +178,19 @@ func resolveTarget(ctx context.Context, g gitRepo, exec *gitcmd.Executor, opts C
 		}
 	}
 
-	integ, err := ResolveIntegrationBranch(ctx, exec, g.dir, opts.IntegrationConfig)
-	if err != nil {
-		return plan, err
-	}
-	plan.Integration = integ
-
 	target := strings.TrimSpace(opts.Target)
+	// An explicit target needs no working-tree default. Resolve that policy
+	// only if the committed gate is absent or unusable.
+	deferredDefault := target != "" && opts.gateOnDefaultBranchDeclaration
+	if !deferredDefault {
+		plan.Integration, err = ResolveIntegrationBranch(ctx, exec, g.dir, opts.IntegrationConfig)
+		if err != nil {
+			return plan, err
+		}
+	}
 	if target == "" {
 		var err error
-		target, err = resolveDefaultTarget(ctx, g, opts, integ, remote)
+		target, err = resolveDefaultTarget(ctx, g, opts, plan.Integration, remote)
 		if err != nil {
 			return plan, err
 		}
@@ -198,6 +204,12 @@ func resolveTarget(ctx context.Context, g gitRepo, exec *gitcmd.Executor, opts C
 	if opts.gateOnDefaultBranchDeclaration {
 		if err := applyDefaultBranchDeclaration(ctx, g, exec, &plan); err != nil {
 			return plan, asHotfixRefusal(ctx, opts.Hotfix, err)
+		}
+	}
+	if deferredDefault && len(plan.gateIntegration) == 0 {
+		plan.Integration, err = ResolveIntegrationBranch(ctx, exec, g.dir, opts.IntegrationConfig)
+		if err != nil {
+			return plan, err
 		}
 	}
 	if err := validateTarget(plan, target, opts); err != nil {

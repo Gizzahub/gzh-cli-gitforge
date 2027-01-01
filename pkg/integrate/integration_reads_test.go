@@ -106,3 +106,36 @@ func TestReceiptPathsRequireCompleteIdentity(t *testing.T) {
 		}
 	}
 }
+
+func TestBranchPairIdentity(t *testing.T) {
+	f := newCleanupRetryFX(t, "@true")
+	g := newGitRepo(f.exec, f.fx.Worktree)
+	for _, common := range []bool{false, true} {
+		want := f.taskSHA
+		if common {
+			want = f.common
+		}
+		first, branch, err := g.branchPair(t.Context(), common)
+		if err != nil || first != want || branch != f.taskBranch {
+			t.Fatalf("pair: %q %q %v", first, branch, err)
+		}
+	}
+	for _, raw := range []string{"", "short\nbranch\n", f.taskSHA + "\nbranch", f.taskSHA + "\nbranch\nextra\n", f.taskSHA + "\n\n"} {
+		if _, _, err := parseBranchPair(raw, false); err == nil {
+			t.Fatalf("accepted %q", raw)
+		}
+	}
+	if _, _, err := parseBranchPair("relative\nbranch\n", true); err == nil {
+		t.Fatal("relative common directory")
+	}
+}
+
+func TestExplicitGateSelectsCommittedIntegration(t *testing.T) {
+	f := newCleanupRetryFX(t, "@true")
+	g := newGitRepo(f.exec, f.fx.Worktree)
+	runGit(t, f.fx.Worktree, "symbolic-ref", "refs/remotes/"+f.fx.Remote+"/HEAD", "refs/remotes/"+f.fx.Remote+"/main")
+	plan, err := resolveTarget(t.Context(), g, f.exec, CheckOptions{Target: f.target, NoFetch: true, IntegrationConfig: []string{"wrong"}, gateOnDefaultBranchDeclaration: true})
+	if err != nil || plan.Integration.Name != "develop" || len(plan.gateIntegration) == 0 {
+		t.Fatalf("committed gate: %+v %v", plan, err)
+	}
+}

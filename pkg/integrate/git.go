@@ -202,6 +202,39 @@ func (g gitRepo) currentBranch(ctx context.Context) (string, error) {
 	return g.output(ctx, "rev-parse", "--abbrev-ref", "HEAD")
 }
 
+// branchPair binds the abbreviated HEAD to the other value from the
+// same Git invocation. Do not split paths on whitespace or accept extra rows.
+func (g gitRepo) branchPair(ctx context.Context, common bool) (string, string, error) {
+	args := []string{"rev-parse", "HEAD", "--abbrev-ref", "HEAD"}
+	if common {
+		args = []string{"rev-parse", "--path-format=absolute", "--git-common-dir", "--abbrev-ref", "HEAD"}
+	}
+	r, err := g.run(ctx, args...)
+	if err != nil {
+		return "", "", err
+	}
+	if r.ExitCode != 0 {
+		return "", "", fmt.Errorf("resolve HEAD identity: %s", strings.TrimSpace(r.Stderr))
+	}
+	return parseBranchPair(r.Stdout, common)
+}
+
+func parseBranchPair(raw string, common bool) (string, string, error) {
+	first, rest, ok := strings.Cut(raw, "\n")
+	branch, end, terminated := strings.Cut(rest, "\n")
+	if !ok || !terminated || end != "" || branch == "" {
+		return "", "", fmt.Errorf("expected exactly two HEAD identity fields")
+	}
+	if common {
+		if !filepath.IsAbs(first) {
+			return "", "", fmt.Errorf("expected absolute git common directory")
+		}
+	} else if oid, err := NormalizeExpectSource(first); err != nil || oid != first {
+		return "", "", fmt.Errorf("expected a full HEAD object ID")
+	}
+	return first, branch, nil
+}
+
 func (g gitRepo) headSHA(ctx context.Context) (string, error) {
 	return g.output(ctx, "rev-parse", "HEAD")
 }
