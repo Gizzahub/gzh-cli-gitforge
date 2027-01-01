@@ -6,7 +6,6 @@ package workspacecli
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -34,9 +33,9 @@ func listRepo(name, path, url, extra string) string {
 }
 
 // planTree plans the configs of files, keyed by directory, below a new root.
-func planTree(t *testing.T, files map[string]string, rootActions func(root string) []reposync.Action, override string, dryRun bool) (string, configTreePlan, string) {
+func planTree(t *testing.T, files map[string]string, rootActions func(root string) []reposync.Action, override string, dryRun bool) (root string, plan configTreePlan, output string) {
 	t.Helper()
-	root := t.TempDir()
+	root = t.TempDir()
 	for dir, body := range files {
 		writeStrategyConfig(t, filepath.Join(root, filepath.FromSlash(dir), DefaultConfigFile), body)
 	}
@@ -56,7 +55,7 @@ func planTree(t *testing.T, files map[string]string, rootActions func(root strin
 		actions = rootActions(root)
 	}
 	var out bytes.Buffer
-	plan, err := planConfigTree(context.Background(), nodes, actions, &out, override, dryRun, new([]reposync.KeptDirectory))
+	plan, err = configTreePlanner{out: &out, strategyStr: override, dryRun: dryRun, kept: new([]reposync.KeptDirectory)}.plan(context.Background(), nodes, actions)
 	if err != nil {
 		t.Fatalf("plan: %v\n%s", err, out.String())
 	}
@@ -167,11 +166,12 @@ func TestPlanConfigTreeKeepsSiblingsOfUnplannedConfig(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root, plan, out := planTree(t, files(tc.bad), orphan, "", true)
-			if plan.err == nil || !strings.Contains(plan.err.Error(), "'kids/bad'") {
-				t.Errorf("plan error = %v, want one that names kids/bad", plan.err)
-			}
-			if tc.bad == "" && !errors.Is(plan.err, config.ErrNoChildConfig) {
-				t.Errorf("plan error = %v, want ErrNoChildConfig", plan.err)
+			if tc.bad == "" {
+				if want := []string{filepath.Join(root, "kids", "bad")}; plan.err != nil || !slices.Equal(plan.missing, want) {
+					t.Errorf("missing = %q, error = %v, want %q and no error", plan.missing, plan.err, want)
+				}
+			} else if plan.err == nil || !strings.Contains(plan.err.Error(), "'kids/bad'") || len(plan.missing) != 0 {
+				t.Errorf("missing = %q, error = %v, want none and an error that names kids/bad", plan.missing, plan.err)
 			}
 			if got, want := describeActions(plan.actions), []string{"kids/good:app pull"}; !slices.Equal(got, want) {
 				t.Errorf("actions = %q, want %q\n%s", got, want, out)
@@ -312,7 +312,7 @@ func TestPlanConfigTreeKeepsOffEnclosingConfigs(t *testing.T) {
 }
 
 func TestPlanConfigTreeRejectsUnknownStrategy(t *testing.T) {
-	_, err := planConfigTree(context.Background(), nil, nil, new(bytes.Buffer), "sideways", true, new([]reposync.KeptDirectory))
+	_, err := configTreePlanner{out: new(bytes.Buffer), strategyStr: "sideways"}.plan(context.Background(), nil, nil)
 	if err == nil {
 		t.Fatal("plan accepted an unknown strategy")
 	}

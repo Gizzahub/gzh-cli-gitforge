@@ -32,7 +32,7 @@ type deferredSync struct {
 	read        repoPaths                // directories whose config the run read
 	unread      []string                 // why the run does not know every repository
 	childErrs   []error                  // what failed below the root config
-	unsynced    []string                 // directories of config workspaces below it, which are not planned
+	missing     []string                 // directories of config workspaces that hold no config
 }
 
 func newDeferredSync() *deferredSync {
@@ -84,36 +84,32 @@ func (d *deferredSync) hold(settled, raw []reposync.Action, baseDir string, dryR
 	return run
 }
 
-// addRoot registers the configs that the root planned at once: its own, whose
-// loading ended with loadErr, and those of its config workspaces. It returns
-// accessConfigs with the configs that those in turn name, which were not read.
-func (d *deferredSync) addRoot(configDir string, accessConfigs []string, loadErr error) []string {
-	d.read[accessPathKey(configDir, "")] = true
+// addRoot registers the configs that the root planned at once: its own and those
+// of its config workspaces at any depth. loadErr tells what of them did not load.
+func (d *deferredSync) addRoot(configDir string, plannedConfigs []string, loadErr error) {
+	d.addPlanned(configDir, plannedConfigs)
 	if loadErr != nil {
 		d.miss("'%s': %v", configDir, loadErr)
 	}
-	all := slices.Clone(accessConfigs)
-	for _, configPath := range accessConfigs[1:] {
-		dir := filepath.Dir(configPath)
-		d.read[accessPathKey(dir, "")] = true
+}
 
-		// The plan only warns about a part that does not load, and it leaves
-		// out the config workspaces of a config workspace.
-		cfg, err := config.LoadConfigRecursive(dir, filepath.Base(configPath))
-		if err == nil {
-			err = config.LoadWorkspaces(dir, cfg, config.HybridMode)
-		}
-		if err != nil {
-			d.miss("'%s': %v", dir, err)
-			continue
-		}
-		for _, nested := range workspaceAccessConfigs(configPath, cfg)[1:] {
-			if !slices.Contains(all, nested) {
-				all = append(all, nested)
-			}
-		}
+// addPlanned registers the directories of configs that were planned together
+// with the config in dir, so that the run does not sync them again.
+func (d *deferredSync) addPlanned(dir string, plannedConfigs []string) {
+	d.read[accessPathKey(dir, "")] = true
+	for _, path := range plannedConfigs {
+		d.read[accessPathKey(filepath.Dir(path), "")] = true
 	}
-	return all
+}
+
+// missingConfigs lists the config workspaces that still have no config at the
+// end of the run. The run cannot know their repositories.
+func (d *deferredSync) missingConfigs() []string {
+	dirs := dropDirs(d.missing, d.read)
+	for _, dir := range dirs {
+		d.miss("'%s' has no config", dir)
+	}
+	return dirs
 }
 
 // holdRoot is hold for the root config, whose deletions finish reports back.

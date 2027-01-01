@@ -43,7 +43,8 @@ func (n *ConfigNode) Enclosing() []string {
 // so the nearest declaration of a repository is always the first.
 //
 // A child config that is missing or does not load is listed with its Err and
-// does not hide its siblings. Only an IsConfigTreeError refuses the whole walk.
+// does not hide its siblings. Only a cycle or too deep a nesting refuses the
+// whole walk.
 // The walk writes nothing, so a caller can refuse a tree before any change.
 func WalkConfigs(rootDir string, root *Config) ([]*ConfigNode, error) {
 	absRoot, err := filepath.Abs(rootDir)
@@ -102,7 +103,7 @@ func childConfigNodes(parent *ConfigNode) ([]*ConfigNode, error) {
 			node.Label = parent.Label + "/" + name
 		}
 		node.load()
-		if IsConfigTreeError(node.Err) {
+		if errors.Is(node.Err, ErrConfigCycle) || errors.Is(node.Err, ErrConfigDepth) {
 			return nil, node.Err
 		}
 		nodes = append(nodes, node)

@@ -195,24 +195,21 @@ Config File Structure (Reference):
 			// Load Recursive Config (File 4 style)
 			// We check if there are nested workspaces or forge sources defined
 
-			recursiveCfg, recursiveErr := config.LoadConfigRecursive(configDir, configFile)
-			if recursiveErr != nil {
-				// A source with a non-forge type, a config workspace cycle
-				// and over-deep nesting are config errors, not warnings:
-				// status refuses them too (ISSUE-104).
-				if config.IsConfigTreeError(recursiveErr) {
-					endPlanning()
-					return recursiveErr
-				}
-				fmt.Fprintf(planOut, "⚠️  Config warning: %v\n", recursiveErr)
-				recursiveCfg = nil
+			recursiveCfg, recursiveErr := loadSyncConfig(configDir, configFile)
+			// A source with a non-forge type, a config workspace cycle
+			// and over-deep nesting are config errors, not warnings:
+			// status refuses them too (ISSUE-104).
+			if config.IsConfigTreeError(recursiveErr) {
+				endPlanning()
+				return recursiveErr
 			}
 
-			var loadWorkspacesErr error
 			// What the plan leaves out or failed below this config, returned
 			// after the sync. This config's own repositories list is planned
 			// even when its workspaces do not load.
 			childErr := recursiveErr
+			var plannedConfigs []string // every config of the tree, once it is planned
+			var missing []string        // directories of config workspaces without a config
 			if recursiveCfg != nil {
 				// Auto-create child configs if missing
 				// This handles bootstrapping where child directories don't exist yet.
@@ -224,10 +221,9 @@ Config File Structure (Reference):
 				}
 
 				// Discover workspaces (Hybrid mode)
-				loadWorkspacesErr = config.LoadWorkspaces(configDir, recursiveCfg, config.HybridMode)
-				if loadWorkspacesErr != nil {
-					fmt.Fprintf(planOut, "⚠️  Config warning: %v\n", loadWorkspacesErr)
-					childErr = loadWorkspacesErr
+				if err := config.LoadWorkspaces(configDir, recursiveCfg, config.HybridMode); err != nil {
+					fmt.Fprintf(planOut, "⚠️  Config warning: %v\n", err)
+					childErr = errors.Join(recursiveErr, err)
 				} else {
 					// Get forge actions
 					forgeActions, err := planForgeWorkspaces(ctx, recursiveCfg, nil, planOut, strategy, fullOutput, dryRun, &keptDirs)
@@ -248,24 +244,37 @@ Config File Structure (Reference):
 					allActions = append(allActions, gitActions...)
 
 					// Get config workspace actions (type=config with sync.recursive=true)
-					cfgWsActions, err := planConfigWorkspacesWithDryRun(ctx, recursiveCfg, configDir, planOut, strategy, dryRun, &keptDirs)
-					if refused := (*refusedConfigsError)(nil); errors.As(err, &refused) {
-						childErr = err // the other workspaces are still synced
-					} else if err != nil {
+					// at every depth. What fails there does not stop the others.
+					nodes, err := config.WalkConfigs(configDir, recursiveCfg)
+					if err != nil {
 						endPlanning()
 						return err
 					}
-					allActions = append(allActions, cfgWsActions...)
+					plan, err := configTreePlanner{
+						out: planOut, strategyStr: strategy, dryRun: dryRun, kept: &keptDirs, loadErr: recursiveErr,
+					}.plan(ctx, nodes, allActions)
+					if err != nil {
+						endPlanning()
+						return err
+					}
+					allActions, missing, childErr = plan.actions, plan.missing, plan.err
+					plannedConfigs = append([]string{absConfigPath}, plan.configs[1:]...)
 				}
 			}
+			// The planner names a config that does not load, unless the sync
+			// leaves it out.
+			if recursiveErr != nil && errors.Is(childErr, recursiveErr) {
+				fmt.Fprintf(planOut, "⚠️  Config warning: %v\n", recursiveErr)
+			}
+			planErr := childErr
 
 			// One action per repository (the planners may overlap), limited by
 			// what any config declares about it. The warnings say why a planned
 			// action changed, so they show in machine formats too.
-			accessConfigs := workspaceAccessConfigs(absConfigPath, recursiveCfg)
-			var unsynced []string // directories of configs the plan leaves out
-			if recursiveCfg != nil && loadWorkspacesErr == nil {
-				unsynced = nestedConfigDirs(accessConfigs)
+			accessConfigs := slices.Clone(plannedConfigs)
+			if len(plannedConfigs) == 0 {
+				plannedConfigs = []string{absConfigPath}
+				accessConfigs = workspaceAccessConfigs(absConfigPath, recursiveCfg)
 			}
 			plannedActions := allActions
 			allActions, unknownAccess, accessWarnings := settleActions(allActions, configDir, accessConfigs)
@@ -287,9 +296,9 @@ Config File Structure (Reference):
 			// knows it only at its end.
 			if !recursive || dryRun || len(allActions) == 0 {
 				if recursive && recursiveDepth > 0 {
-					unsynced = dropTargets(unsynced, allActions, configDir)
+					missing = dropTargets(missing, allActions, configDir)
 				}
-				childErr = errors.Join(childErr, errUnsyncedConfigs(unsynced))
+				childErr = errors.Join(childErr, errMissingConfigs(dropDirs(missing, nil)))
 			}
 
 			if len(allActions) == 0 {
@@ -358,6 +367,7 @@ Config File Structure (Reference):
 							Strategy: strategy,
 							DryRun:   true,
 						}
+						rOpts.markPlanned(plannedConfigs)
 						scanForChildConfigs(out, allActions, rOpts)
 					}
 					fmt.Fprintln(out, "\n[dry-run] No changes made.")
@@ -393,7 +403,8 @@ Config File Structure (Reference):
 			var deferred *deferredSync
 			if recursive && !isMachine {
 				deferred = newDeferredSync()
-				accessConfigs = deferred.addRoot(configDir, accessConfigs, errors.Join(recursiveErr, loadWorkspacesErr))
+				deferred.addRoot(configDir, plannedConfigs, planErr)
+				deferred.missing = missing
 				allActions = deferred.holdRoot(allActions, plannedActions, configDir, runOpts.DryRun)
 			}
 
@@ -519,12 +530,13 @@ Config File Structure (Reference):
 					AccessConfigs: &accessConfigs,
 					Deferred:      deferred,
 				}
+				rOpts.markPlanned(plannedConfigs)
 				syncChildWorkspaces(ctx, execResult, rOpts)
 
+				missing = deferred.missingConfigs()
 				var deleted reposync.ExecutionResult
 				deleted, deferredErr = deferred.finish(ctx, out, accessConfigs, runOpts)
-				unsynced = dropDirs(append(unsynced, deferred.unsynced...), deferred.read)
-				childErr = errors.Join(childErr, errors.Join(deferred.childErrs...), errUnsyncedConfigs(unsynced))
+				childErr = errors.Join(childErr, errors.Join(deferred.childErrs...), errMissingConfigs(missing))
 				execResult.Succeeded = append(execResult.Succeeded, deleted.Succeeded...)
 				execResult.Failed = append(execResult.Failed, deleted.Failed...)
 				execResult.Skipped = append(execResult.Skipped, deleted.Skipped...)
@@ -1506,135 +1518,6 @@ func workspaceSyncStrategy(ws *config.Workspace, cfg *config.Config, override re
 		return strategy, nil
 	}
 	return reposync.DefaultStrategy, nil
-}
-
-// planConfigWorkspaces loads child configs from type=config workspaces with sync.recursive=true
-// and returns their repository actions for inclusion in the parent's execution plan.
-func planConfigWorkspaces(ctx context.Context, cfg *config.Config, configDir string, out io.Writer, strategyOverrideStr string) ([]reposync.Action, error) {
-	var kept []reposync.KeptDirectory
-	actions, err := planConfigWorkspacesWithDryRun(ctx, cfg, configDir, out, strategyOverrideStr, false, &kept)
-	printKeptDirectories(out, kept)
-	return actions, err
-}
-
-// refusedConfigsError reports child configs whose workspaces could not be
-// planned, next to the actions planned for everything else.
-type refusedConfigsError struct{ err error }
-
-func (e *refusedConfigsError) Error() string { return e.err.Error() }
-func (e *refusedConfigsError) Unwrap() error { return e.err }
-
-// planConfigWorkspacesWithDryRun is the dry-run-aware core of
-// planConfigWorkspaces: with dryRun set, the nested forge/git planners stay
-// read-only instead of writing child configs. A child whose workspaces do not
-// load does not stop the others: its error, a refusedConfigsError, comes with
-// the actions planned for them. Any other error comes without actions.
-func planConfigWorkspacesWithDryRun(ctx context.Context, cfg *config.Config, configDir string, out io.Writer, strategyOverrideStr string, dryRun bool, kept *[]reposync.KeptDirectory) ([]reposync.Action, error) { //nolint:gocognit // config workspace planning requires loading and recursing into child configs
-	workspaces := config.GetConfigWorkspaces(cfg)
-	if len(workspaces) == 0 {
-		return nil, nil
-	}
-
-	strategyOverride, err := parseStrategyOverride(strategyOverrideStr)
-	if err != nil {
-		return nil, err
-	}
-
-	fmt.Fprintf(out, "Found %d recursive config workspaces\n", len(workspaces))
-
-	var allActions []reposync.Action
-	var refused []error
-
-	for name, ws := range workspaces {
-		// Default path to workspace name when omitted
-		effectivePath := ws.Path
-		if effectivePath == "" {
-			effectivePath = name
-		}
-
-		// Resolve workspace path
-		wsPath := resolveWorkspacePath(effectivePath, configDir)
-
-		// Skip workspaces that point to the config directory itself
-		if pointsAtConfigDir(wsPath, configDir) || effectivePath == "." {
-			fmt.Fprintf(out, "⚠️  Skipping workspace '%s': path '%s' points to config directory\n", name, effectivePath)
-			continue
-		}
-
-		childConfigPath := filepath.Join(wsPath, DefaultConfigFile)
-		enclosing := []string{configDir}
-
-		// Check if child config exists (should have been created by ensureChildConfigs/configLink)
-		if _, err := os.Stat(childConfigPath); os.IsNotExist(err) {
-			fmt.Fprintf(out, "⚠️  Skipping workspace '%s': no config at %s\n", name, childConfigPath)
-			continue
-		}
-
-		fmt.Fprintf(out, "Planning config workspace '%s' (%s)...\n", name, childConfigPath)
-
-		// Load flat config from child
-		loader := FileSpecLoader{}
-		cfgData, err := loader.Load(ctx, childConfigPath)
-		if err != nil {
-			return nil, fmt.Errorf("failed to load config for workspace '%s': %w", name, err)
-		}
-
-		// Build actions from child's repositories list
-		if len(cfgData.Plan.Input.Repos) > 0 {
-			if err := applyWorkspaceStrategy(cfgData, ws, cfg, strategyOverride); err != nil {
-				return nil, fmt.Errorf("workspace '%s': %w", name, err)
-			}
-
-			childActions := keepActionsOffEnclosingConfigDirs(createActionsFromFlatConfig(cfgData.Plan, wsPath), enclosing, name, out)
-			if ws.Access.IsReadOnly() {
-				markActionsReadOnly(childActions)
-			}
-			for i := range childActions {
-				childActions[i].Workspace = name
-			}
-			fmt.Fprintf(out, "  → Found %d repositories\n", len(childActions))
-			allActions = append(allActions, childActions...)
-		}
-
-		// Also load recursive/hierarchical config from child
-		childConfigFile := filepath.Base(childConfigPath)
-		childRecursiveCfg, recursiveErr := config.LoadConfigRecursive(wsPath, childConfigFile)
-		if recursiveErr != nil {
-			fmt.Fprintf(out, "  ⚠️  Config warning: %v\n", recursiveErr)
-			refused = append(refused, fmt.Errorf("child workspace '%s': %w", name, recursiveErr))
-		}
-
-		if childRecursiveCfg != nil {
-			inheritWorkspaceStrategy(childRecursiveCfg, ws, cfg)
-			if err := config.LoadWorkspaces(wsPath, childRecursiveCfg, config.HybridMode); err == nil {
-				forgeActions, fErr := planForgeWorkspaces(ctx, childRecursiveCfg, enclosing, out, strategyOverrideStr, false, dryRun, kept)
-				if fErr != nil {
-					return nil, fmt.Errorf("failed to plan forge workspaces in '%s': %w", name, fErr)
-				}
-				forgeActions = keepActionsOffEnclosingConfigDirs(forgeActions, enclosing, name, out)
-				if ws.Access.IsReadOnly() {
-					forgeActions = limitToReadOnly(forgeActions, func(format string, args ...any) {
-						fmt.Fprintf(out, "  ⚠️  "+format+"\n", args...)
-					})
-				}
-				allActions = append(allActions, forgeActions...)
-
-				gitActions, gErr := planGitWorkspaces(ctx, childRecursiveCfg, wsPath, enclosing, out, strategyOverrideStr, dryRun)
-				if gErr != nil {
-					return nil, fmt.Errorf("failed to plan git workspaces in '%s': %w", name, gErr)
-				}
-				if ws.Access.IsReadOnly() {
-					markActionsReadOnly(gitActions)
-				}
-				allActions = append(allActions, gitActions...)
-			}
-		}
-	}
-
-	if len(refused) > 0 {
-		return allActions, &refusedConfigsError{errors.Join(refused...)}
-	}
-	return allActions, nil
 }
 
 // applyWorkspaceStrategy settles the strategy of child, the repositories list

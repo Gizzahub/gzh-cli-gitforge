@@ -27,8 +27,11 @@ type configTreePlan struct {
 	// root's first. One that does not load is listed too, because what it
 	// declares is unknown.
 	configs []string
-	// err tells everything that could not be planned. The actions planned for
-	// the rest are still valid, but none of them deletes anything.
+	// missing lists the directories of config workspaces without a config. A
+	// recursive sync may still find one there, in a repository it clones first.
+	missing []string
+	// err tells everything else that could not be planned. The actions planned
+	// for the rest are still valid, but none of them deletes anything.
 	err error
 }
 
@@ -41,67 +44,82 @@ type nodeActions struct {
 // configTreePlanner plans the config workspaces of one sync.
 type configTreePlanner struct {
 	out         io.Writer
-	strategyStr string
-	strategy    reposync.Strategy // strategyStr parsed; empty without --strategy
+	strategyStr string // --strategy, or empty
 	dryRun      bool
 	kept        *[]reposync.KeptDirectory
+	// enclosing holds the config directories above the root of the tree, when
+	// that root is itself the config of a repository another config syncs.
+	enclosing []string
+	// loadErr is what loadSyncConfig found wrong below the root. The walk meets
+	// most of it again and names it better, so it counts only when it does not.
+	loadErr error
+
+	strategy reposync.Strategy // strategyStr parsed; plan sets it
 }
 
-// planConfigTree plans every config below the root in nodes, as listed by
+// plan plans every config below the root in nodes, as listed by
 // config.WalkConfigs, and joins the result with rootActions, the plan of the
 // root itself. A config that is missing, does not load or cannot be planned does
 // not stop the others. Since such a config may claim any directory, nothing is
 // deleted in that run. Only an invalid strategy override returns an error.
-func planConfigTree(ctx context.Context, nodes []*config.ConfigNode, rootActions []reposync.Action, out io.Writer, strategyStr string, dryRun bool, kept *[]reposync.KeptDirectory) (configTreePlan, error) {
-	strategy, err := parseStrategyOverride(strategyStr)
+func (p configTreePlanner) plan(ctx context.Context, nodes []*config.ConfigNode, rootActions []reposync.Action) (configTreePlan, error) {
+	strategy, err := parseStrategyOverride(p.strategyStr)
 	if err != nil {
 		return configTreePlan{}, err
 	}
-	planner := configTreePlanner{out: out, strategyStr: strategyStr, strategy: strategy, dryRun: dryRun, kept: kept}
+	p.strategy = strategy
 	if len(nodes) > 1 {
-		fmt.Fprintf(out, "Found %d recursive config workspaces\n", len(nodes)-1)
+		fmt.Fprintf(p.out, "Found %d recursive config workspaces\n", len(nodes)-1)
 	}
 
 	var plan configTreePlan
 	var failures []error
 	planned := make([]nodeActions, 0, len(nodes))
 	for _, node := range nodes {
-		planner.reportOwnDirectory(node)
+		p.reportOwnDirectory(node)
 		if node.Parent == nil {
 			plan.configs = append(plan.configs, node.Path)
 			planned = append(planned, nodeActions{node, rootActions})
 			continue
 		}
 		if errors.Is(node.Err, config.ErrNoChildConfig) {
-			fmt.Fprintf(out, "⚠️  Skipping workspace '%s': no config at %s\n", node.Label, node.Path)
-			if !planner.wouldBootstrap(node) {
-				failures = append(failures, fmt.Errorf("config workspace '%s': %w", node.Label, node.Err))
+			fmt.Fprintf(p.out, "⚠️  Skipping workspace '%s': no config at %s\n", node.Label, node.Path)
+			if !p.wouldBootstrap(node) {
+				plan.missing = append(plan.missing, node.Dir)
 			}
 			continue
 		}
 		plan.configs = append(plan.configs, node.Path)
-		actions, err := planner.planNode(ctx, node)
+		actions, err := p.planNode(ctx, node)
 		if err != nil {
-			fmt.Fprintf(out, "  ⚠️  Config warning: %v\n", err)
-			failures = append(failures, fmt.Errorf("config workspace '%s': %w", node.Label, err))
+			fmt.Fprintf(p.out, "  ⚠️  Config warning: %v\n", err)
+			failures = append(failures, fmt.Errorf("child workspace '%s': %w", node.Label, err))
 		}
 		planned = append(planned, nodeActions{node, actions})
+	}
+	if len(failures) == 0 && p.loadErr != nil {
+		failures = append(failures, p.loadErr)
 	}
 
 	actions, conflicts := reconcileConfigTree(planned)
 	failures = append(failures, conflicts...)
-	if len(failures) > 0 {
+	if len(failures) > 0 || len(plan.missing) > 0 {
 		actions = slices.DeleteFunc(actions, func(action reposync.Action) bool {
 			if action.Type != reposync.ActionDelete {
 				return false
 			}
-			fmt.Fprintf(out, "⚠️  Keeping '%s': nothing is deleted while a config workspace cannot be planned\n", action.Repo.TargetPath)
+			fmt.Fprintf(p.out, "⚠️  Keeping '%s': nothing is deleted while a config workspace cannot be planned\n", action.Repo.TargetPath)
 			return true
 		})
 	}
 	plan.actions = actions
 	plan.err = errors.Join(failures...)
 	return plan, nil
+}
+
+// enclosingOf lists the config directories above node, the outermost first.
+func (p configTreePlanner) enclosingOf(node *config.ConfigNode) []string {
+	return slices.Concat(p.enclosing, node.Enclosing())
 }
 
 // reportOwnDirectory names the entries of node that lead to its own directory,
@@ -165,18 +183,18 @@ func (p configTreePlanner) planNode(ctx context.Context, node *config.ConfigNode
 		return actions, errors.Join(failures...)
 	}
 
-	forge, err := planForgeWorkspaces(ctx, node.Config, node.Enclosing(), p.out, p.strategyStr, false, p.dryRun, p.kept)
+	forge, err := planForgeWorkspaces(ctx, node.Config, p.enclosingOf(node), p.out, p.strategyStr, false, p.dryRun, p.kept)
 	if err != nil {
 		failures = append(failures, fmt.Errorf("failed to plan forge workspaces: %w", err))
 	}
-	forge = keepActionsOffEnclosingConfigDirs(forge, node.Chain, node.Label, p.out)
+	forge = keepActionsOffEnclosingConfigDirs(forge, append(p.enclosingOf(node), node.Dir), node.Label, p.out)
 	if node.ReadOnly {
 		forge = limitToReadOnly(forge, func(format string, args ...any) {
 			fmt.Fprintf(p.out, "  ⚠️  "+format+"\n", args...)
 		})
 	}
 
-	git, err := planGitWorkspaces(ctx, node.Config, node.Dir, node.Enclosing(), p.out, p.strategyStr, p.dryRun)
+	git, err := planGitWorkspaces(ctx, node.Config, node.Dir, p.enclosingOf(node), p.out, p.strategyStr, p.dryRun)
 	if err != nil {
 		failures = append(failures, fmt.Errorf("failed to plan git workspaces: %w", err))
 	}
@@ -207,7 +225,7 @@ func (p configTreePlanner) planRepositories(ctx context.Context, node *config.Co
 	if err := applyWorkspaceStrategy(flat, entry, node.Parent.Config, p.strategy); err != nil {
 		return nil, err
 	}
-	actions := keepActionsOffEnclosingConfigDirs(createActionsFromFlatConfig(flat.Plan, node.Dir), node.Enclosing(), node.Label, p.out)
+	actions := keepActionsOffEnclosingConfigDirs(createActionsFromFlatConfig(flat.Plan, node.Dir), p.enclosingOf(node), node.Label, p.out)
 	if node.ReadOnly {
 		markActionsReadOnly(actions)
 	}
@@ -248,31 +266,7 @@ func (c *repoClaim) conflict() *config.ConfigNode {
 // differently is left alone and reported. Entries of one config do have an
 // order, and its first one counts.
 func reconcileConfigTree(planned []nodeActions) ([]reposync.Action, []error) {
-	claims := make(map[string]*repoClaim)
-	var order []string
-	for _, p := range planned {
-		own := make(repoPaths)
-		for _, action := range p.actions {
-			key, ok := claimKey(action, p.node)
-			if !ok {
-				continue
-			}
-			claim := claims[key]
-			if claim == nil {
-				claim = &repoClaim{node: p.node, action: action}
-				claims[key] = claim
-				order = append(order, key)
-			}
-			claim.readOnly = claim.readOnly || action.ReadOnly
-			if own[key] {
-				continue
-			}
-			own[key] = true
-			if claim.node != p.node && claim.node.Depth() == p.node.Depth() {
-				claim.rivals = append(claim.rivals, nodeActions{p.node, []reposync.Action{action}})
-			}
-		}
-	}
+	claims, order := claimRepositories(planned)
 
 	var conflicts []error
 	dropped := make(map[string]bool)
@@ -303,6 +297,36 @@ func reconcileConfigTree(planned []nodeActions) ([]reposync.Action, []error) {
 		}
 	}
 	return actions, conflicts
+}
+
+// claimRepositories collects what the configs, listed nearest first, plan for
+// each repository. It returns the keys in the order they were first planned too.
+func claimRepositories(planned []nodeActions) (claims map[string]*repoClaim, order []string) {
+	claims = make(map[string]*repoClaim)
+	for _, p := range planned {
+		own := make(repoPaths)
+		for _, action := range p.actions {
+			key, ok := claimKey(action, p.node)
+			if !ok {
+				continue
+			}
+			claim := claims[key]
+			if claim == nil {
+				claim = &repoClaim{node: p.node, action: action}
+				claims[key] = claim
+				order = append(order, key)
+			}
+			claim.readOnly = claim.readOnly || action.ReadOnly
+			if own[key] {
+				continue
+			}
+			own[key] = true
+			if claim.node != p.node && claim.node.Depth() == p.node.Depth() {
+				claim.rivals = append(claim.rivals, nodeActions{p.node, []reposync.Action{action}})
+			}
+		}
+	}
+	return claims, order
 }
 
 // claimKey identifies the repository that action syncs. A deletion claims

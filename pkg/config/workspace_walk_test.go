@@ -73,8 +73,10 @@ func TestWalkConfigsKeepsSiblingsOfBrokenConfig(t *testing.T) {
 	writeWorkspaceConfig(t, root, "workspaces:\n"+walkEntry("kids", "kids", ""))
 	kids := filepath.Join(root, "kids")
 	writeWorkspaceConfig(t, kids, "workspaces:\n"+walkEntry("absent", "absent", "")+walkEntry("broken", "broken", "")+
-		walkEntry("good", "good", "")+walkEntry("orphan", "orphan", ""))
+		walkEntry("conflict", "conflict", "")+walkEntry("good", "good", "")+walkEntry("orphan", "orphan", ""))
 	writeWorkspaceConfig(t, filepath.Join(kids, "broken"), "workspaces: [\n")
+	writeWorkspaceConfig(t, filepath.Join(kids, "conflict"),
+		"workspaces:\n  bad:\n    type: git\n    path: bad\n    source:\n      provider: github\n      org: example\n")
 	writeWorkspaceConfig(t, filepath.Join(kids, "good"), "strategy: fetch\n")
 	writeWorkspaceConfig(t, filepath.Join(kids, "orphan"), "parent: ./nowhere.yaml\n")
 
@@ -82,17 +84,20 @@ func TestWalkConfigsKeepsSiblingsOfBrokenConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"", "kids", "kids/absent", "kids/broken", "kids/good", "kids/orphan"}
+	want := []string{"", "kids", "kids/absent", "kids/broken", "kids/conflict", "kids/good", "kids/orphan"}
 	if got := walkLabels(nodes); !slices.Equal(got, want) {
 		t.Fatalf("walked %q, want %q", got, want)
 	}
 	for _, node := range nodes {
-		failed := node.Label == "kids/absent" || node.Label == "kids/broken" || node.Label == "kids/orphan"
+		failed := slices.Contains([]string{"kids/absent", "kids/broken", "kids/conflict", "kids/orphan"}, node.Label)
 		if (node.Err != nil) != failed {
 			t.Errorf("%q: err = %v, want failure %v", node.Label, node.Err, failed)
 		}
 		if absent := node.Label == "kids/absent"; errors.Is(node.Err, ErrNoChildConfig) != absent {
 			t.Errorf("%q: err = %v, want ErrNoChildConfig %v", node.Label, node.Err, absent)
+		}
+		if conflict := node.Label == "kids/conflict"; errors.Is(node.Err, ErrWorkspaceTypeConflict) != conflict {
+			t.Errorf("%q: err = %v, want ErrWorkspaceTypeConflict %v", node.Label, node.Err, conflict)
 		}
 	}
 }
@@ -158,12 +163,6 @@ func TestWalkConfigsRefusesTree(t *testing.T) {
 			if err := os.Symlink(root, filepath.Join(root, "a", "link")); err != nil {
 				t.Skipf("symlink: %v", err)
 			}
-		}},
-		{name: "nested type conflict", want: ErrWorkspaceTypeConflict, setup: func(t *testing.T, root string) {
-			t.Helper()
-			writeWorkspaceConfig(t, root, "workspaces:\n"+walkEntry("a", "a", ""))
-			writeWorkspaceConfig(t, filepath.Join(root, "a"),
-				"workspaces:\n  bad:\n    type: git\n    path: bad\n    source:\n      provider: github\n      org: example\n")
 		}},
 		{name: "deepest allowed", setup: nest(MaxConfigDepth)},
 		{name: "too deep", setup: nest(MaxConfigDepth + 1), want: ErrConfigDepth},

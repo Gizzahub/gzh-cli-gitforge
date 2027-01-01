@@ -7,9 +7,11 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/gizzahub/gzh-cli-gitforge/pkg/config"
 	"github.com/gizzahub/gzh-cli-gitforge/pkg/reposync"
@@ -50,6 +52,28 @@ func (opts recursiveSyncOpts) addAccessConfigs(paths []string) {
 			*opts.AccessConfigs = append(*opts.AccessConfigs, path)
 		}
 	}
+}
+
+// markPlanned notes that the directories of configs need no sync of their own,
+// because the config above them planned them too.
+func (opts recursiveSyncOpts) markPlanned(configs []string) {
+	for _, path := range configs {
+		if dir, err := filepath.Abs(filepath.Dir(path)); err == nil {
+			opts.Visited[dir] = true
+		}
+	}
+}
+
+// enclosingOf lists the config directories that a config in dir must not sync:
+// Enclosing and every directory above dir whose config this run has planned.
+func (opts recursiveSyncOpts) enclosingOf(dir string) []string {
+	enclosing := slices.Clone(opts.Enclosing)
+	for _, visited := range slices.Sorted(maps.Keys(opts.Visited)) {
+		if strings.HasPrefix(dir, visited+string(filepath.Separator)) && !slices.Contains(enclosing, visited) {
+			enclosing = append(enclosing, visited)
+		}
+	}
+	return enclosing
 }
 
 // syncChildWorkspaces scans succeeded execution results for child workspaces
@@ -109,7 +133,12 @@ func syncChildWorkspaces(ctx context.Context, result reposync.ExecutionResult, o
 	}
 
 	for _, dir := range childDirs {
+		// An earlier child may have planned this one as its config workspace.
+		if opts.Visited[dir] {
+			continue
+		}
 		childOpts := opts
+		childOpts.Enclosing = opts.enclosingOf(dir)
 		childOpts.ReadOnly = opts.ReadOnlyPaths.has(dir, "")
 		runChildSync(ctx, dir, childOpts)
 	}
@@ -173,18 +202,23 @@ func runChildSync(ctx context.Context, childDir string, opts recursiveSyncOpts) 
 	}
 
 	// Load recursive/hierarchical config
-	recursiveCfg, recursiveErr := config.LoadConfigRecursive(childDir, configFile)
-	if recursiveErr != nil {
-		fail("Config warning: %w", recursiveErr)
-	}
-
-	if recursiveCfg != nil {
-		allActions = append(allActions, planChildWorkspaces(ctx, recursiveCfg, childDir, opts, warnUnread, fail)...)
-		opts.Deferred.unsynced = append(opts.Deferred.unsynced, configWorkspaceDirs(configPath, recursiveCfg)...)
-	}
-
+	recursiveCfg, recursiveErr := loadSyncConfig(childDir, configFile)
 	// A config that plans nothing can still declare what later ones may write.
 	opts.addAccessConfigs(workspaceAccessConfigs(configPath, recursiveCfg))
+
+	planned := false
+	if recursiveCfg != nil {
+		if err := config.LoadWorkspaces(childDir, recursiveCfg, config.HybridMode); err != nil {
+			warnUnread("Failed to find workspaces: %v", err)
+		} else {
+			planned = true
+			allActions = append(allActions, planChildWorkspaces(ctx, recursiveCfg, childDir, opts, fail)...)
+			allActions = planChildConfigs(ctx, recursiveCfg, childDir, opts, allActions, recursiveErr, fail)
+		}
+	}
+	if recursiveErr != nil && !planned {
+		fail("Config warning: %w", recursiveErr)
+	}
 
 	if len(allActions) == 0 {
 		fmt.Fprintf(opts.Out, "  No repositories found in child workspace.\n")
@@ -257,14 +291,8 @@ func runChildSync(ctx context.Context, childDir string, opts recursiveSyncOpts) 
 }
 
 // planChildWorkspaces plans the forge and git workspaces that cfg, the config
-// in childDir, declares. What it cannot plan goes to fail, and an error while
-// looking for the workspaces to warnUnread.
-func planChildWorkspaces(ctx context.Context, cfg *config.Config, childDir string, opts recursiveSyncOpts, warnUnread, fail func(format string, args ...any)) []reposync.Action {
-	if err := config.LoadWorkspaces(childDir, cfg, config.HybridMode); err != nil {
-		warnUnread("Failed to find workspaces: %v", err)
-		return nil
-	}
-
+// in childDir, declares. What it cannot plan goes to fail.
+func planChildWorkspaces(ctx context.Context, cfg *config.Config, childDir string, opts recursiveSyncOpts, fail func(format string, args ...any)) []reposync.Action {
 	// This is the post-execution recursion: child syncs always run for real
 	// here, so the planners keep writing child configs.
 	var actions []reposync.Action
@@ -284,6 +312,40 @@ func planChildWorkspaces(ctx context.Context, cfg *config.Config, childDir strin
 		actions = append(actions, gitActions...)
 	}
 	return actions
+}
+
+// planChildConfigs adds to childActions, the plan of cfg itself, what the config
+// workspaces below cfg list at any depth, and returns both. Those that this run
+// has read already are left out. loadErr is the error that came with cfg.
+func planChildConfigs(ctx context.Context, cfg *config.Config, childDir string, opts recursiveSyncOpts, childActions []reposync.Action, loadErr error, fail func(format string, args ...any)) []reposync.Action {
+	nodes, err := config.WalkConfigs(childDir, cfg)
+	if err != nil {
+		fail("Failed to plan config workspaces: %w", err)
+		return childActions
+	}
+	known := make(map[*config.ConfigNode]bool)
+	nodes = slices.DeleteFunc(nodes, func(node *config.ConfigNode) bool {
+		known[node] = node.Parent != nil && (known[node.Parent] || opts.Deferred.read[accessPathKey(node.Dir, "")])
+		return known[node]
+	})
+
+	var kept []reposync.KeptDirectory
+	plan, err := configTreePlanner{
+		out: opts.Out, strategyStr: opts.Strategy, kept: &kept, enclosing: opts.Enclosing, loadErr: loadErr,
+	}.plan(ctx, nodes, childActions)
+	printKeptDirectories(opts.Out, kept)
+	if err != nil {
+		fail("%w", err)
+		return childActions
+	}
+	if plan.err != nil {
+		fail("Config warning: %w", plan.err)
+	}
+	opts.Deferred.missing = append(opts.Deferred.missing, plan.missing...)
+	opts.Deferred.addPlanned(childDir, plan.configs)
+	opts.addAccessConfigs(plan.configs)
+	opts.markPlanned(plan.configs)
+	return plan.actions
 }
 
 // printKeptDirectories names the directories that orphan cleanup left in place.

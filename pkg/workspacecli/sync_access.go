@@ -16,27 +16,34 @@ import (
 )
 
 // workspaceAccessConfigs lists the configs whose declarations bind a sync of
-// configPath: the file itself and the child config of every config workspace
-// that the sync descends into. Configs above a repository are found without
+// configPath: the file itself and the config of every config workspace that the
+// sync descends into, at any depth. Configs above a repository are found without
 // being listed, but these may also name repositories outside their own tree.
 //
-// A nil cfg means the tree did not load, often because one child is broken. The
-// children are then read from the file alone, so the broken one still counts as
-// a config whose access is unknown.
+// A nil cfg means the tree did not load, often because one child is broken. Every
+// config is read from its file alone, so the broken one still counts as a config
+// whose access is unknown.
 func workspaceAccessConfigs(configPath string, cfg *config.Config) []string {
 	if cfg == nil {
 		cfg = readConfigAlone(configPath)
 	}
 	paths := []string{configPath}
-	configDir := filepath.Dir(configPath)
-	for name, ws := range config.GetConfigWorkspaces(cfg) {
-		path := ws.Path
-		if path == "" {
-			path = name
+	seen := repoPaths{accessPathKey(filepath.Dir(configPath), ""): true}
+	for i := 0; i < len(paths); i++ {
+		if i > 0 {
+			cfg = readConfigAlone(paths[i])
 		}
-		child := filepath.Join(resolveWorkspacePath(path, configDir), DefaultConfigFile)
-		if _, err := os.Stat(child); !os.IsNotExist(err) {
-			paths = append(paths, child)
+		for name, ws := range config.GetConfigWorkspaces(cfg) {
+			dir := resolveWorkspacePath(config.WorkspacePathOrName(ws.Path, name), filepath.Dir(paths[i]))
+			key := accessPathKey(dir, "")
+			if seen[key] {
+				continue
+			}
+			child := config.ChildConfigPath(dir)
+			if _, err := os.Stat(child); !os.IsNotExist(err) {
+				seen[key] = true
+				paths = append(paths, child)
+			}
 		}
 	}
 	slices.Sort(paths[1:])
