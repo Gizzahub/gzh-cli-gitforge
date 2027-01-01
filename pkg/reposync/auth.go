@@ -212,7 +212,7 @@ func buildSSHCommand(keyPath string, sshPort int) string {
 	// IdentitiesOnly=yes prevents ssh from trying other keys
 	// GIT_SSH_COMMAND is evaluated by a command shell. Quote the key path as
 	// one argument so spaces and shell metacharacters cannot alter the command.
-	cmd := fmt.Sprintf("ssh -i %s -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new", quoteShellArg(keyPath))
+	cmd := fmt.Sprintf("ssh -i %s -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new", QuoteShellArg(keyPath))
 
 	// Add custom port if specified
 	if sshPort > 0 && sshPort != 22 {
@@ -222,11 +222,11 @@ func buildSSHCommand(keyPath string, sshPort int) string {
 	return cmd
 }
 
-// quoteShellArg quotes one argument in the POSIX shell command language used
+// QuoteShellArg quotes one argument in the POSIX shell command language used
 // to execute GIT_SSH_COMMAND. Git for Windows also evaluates this variable
 // through its bundled sh, so using one contract on every platform avoids
 // leaving Windows paths vulnerable to shell metacharacters.
-func quoteShellArg(arg string) string {
+func QuoteShellArg(arg string) string {
 	// A single-quoted POSIX argument treats every byte literally. The only
 	// character that needs escaping is a single quote itself.
 	return "'" + strings.ReplaceAll(arg, "'", "'\\''") + "'"

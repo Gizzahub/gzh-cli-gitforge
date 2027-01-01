@@ -19,7 +19,7 @@ func TestSyncReportsFailedPush(t *testing.T) {
 	gitIn := func(dir string, args ...string) string {
 		t.Helper()
 		args = append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.invalid"}, args...)
-		output, err := exec.Command("git", args...).CombinedOutput()
+		output, err := exec.CommandContext(t.Context(), "git", args...).CombinedOutput()
 		if err != nil {
 			t.Fatalf("git %v: %v\n%s", args, err, output)
 		}
@@ -84,7 +84,7 @@ func TestSyncReportsFailedPush(t *testing.T) {
 // that was cut short does not tell that a branch has no remote.
 func TestPushOneRepoLookups(t *testing.T) {
 	empty := t.TempDir()
-	if output, err := exec.Command("git", "init", "-q", empty).CombinedOutput(); err != nil {
+	if output, err := exec.CommandContext(t.Context(), "git", "init", "-q", empty).CombinedOutput(); err != nil {
 		t.Fatalf("git init: %v\n%s", err, output)
 	}
 	if got := pushOneRepo(t.Context(), pushTarget{Path: empty}); got.Error != nil || got.Pushed || !strings.Contains(got.Message, "no commits") {

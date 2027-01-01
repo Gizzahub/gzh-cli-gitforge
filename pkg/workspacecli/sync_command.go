@@ -286,7 +286,7 @@ Config File Structure (Reference):
 			// A recursive sync may still reach those through a repository, and
 			// knows it only at its end.
 			if !recursive || dryRun || len(allActions) == 0 {
-				if recursive {
+				if recursive && recursiveDepth > 0 {
 					unsynced = dropTargets(unsynced, allActions, configDir)
 				}
 				childErr = errors.Join(childErr, errUnsyncedConfigs(unsynced))

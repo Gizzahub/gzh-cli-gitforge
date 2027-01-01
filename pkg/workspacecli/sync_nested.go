@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strings"
+	"unicode"
 
 	"github.com/gizzahub/gzh-cli-gitforge/pkg/config"
 	"github.com/gizzahub/gzh-cli-gitforge/pkg/reposync"
@@ -38,8 +40,9 @@ func nestedConfigDirs(accessConfigs []string) []string {
 // configWorkspaceDirs lists the directories of the config workspaces that cfg,
 // the config at configPath, descends into.
 func configWorkspaceDirs(configPath string, cfg *config.Config) []string {
-	var dirs []string
-	for _, path := range workspaceAccessConfigs(configPath, cfg)[1:] {
+	children := workspaceAccessConfigs(configPath, cfg)[1:]
+	dirs := make([]string, 0, len(children))
+	for _, path := range children {
 		dirs = append(dirs, filepath.Dir(path))
 	}
 	return dirs
@@ -72,12 +75,17 @@ func dropTargets(dirs []string, actions []reposync.Action, baseDir string) []str
 }
 
 // errUnsyncedConfigs fails a sync that left out the configs in dirs: without
-// it, the run looks complete while their repositories were never considered.
+// it, the run looks complete while their repositories were never considered. The
+// names may come from a cloned config, so the command to run is quoted for the
+// shell and left out when the name cannot be shown as it is.
 func errUnsyncedConfigs(dirs []string) error {
-	var errs []error
+	errs := make([]error, 0, len(dirs))
 	for _, dir := range dirs {
-		errs = append(errs, fmt.Errorf("nested config workspace '%s' was not synced; run: gz-git workspace sync -c %q",
-			dir, filepath.Join(dir, DefaultConfigFile)))
+		err := fmt.Errorf("nested config workspace %q was not synced", dir)
+		if !strings.ContainsFunc(dir, func(r rune) bool { return !unicode.IsPrint(r) }) {
+			err = fmt.Errorf("%w; run: gz-git workspace sync -c %s", err, reposync.QuoteShellArg(filepath.Join(dir, DefaultConfigFile)))
+		}
+		errs = append(errs, err)
 	}
 	return errors.Join(errs...)
 }

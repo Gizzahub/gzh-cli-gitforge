@@ -318,11 +318,15 @@ forge workspace의 `cleanupOrphans`는 그 workspace 디렉터리 바로 아래�
 나머지를 모두 동기화한 뒤 그 디렉터리와 따로 실행할 명령을 표시하고 실패 종료 코드로 끝납니다.
 `--dry-run`과 JSON 출력에서도 같으며, `--recurse-workspaces`로 찾은 config가 선언한 `type: config`
 workspace에도 적용됩니다. `--recurse-workspaces`가 그 디렉터리를 저장소로 동기화하면서 config까지
-읽었으면 실패로 보지 않습니다.
+읽었으면 실패로 보지 않습니다. `--recurse-workspaces --dry-run`은 저장소 안에서 찾은 config를 읽지
+않으므로, 그 config가 선언한 `type: config` workspace는 실제 실행에서만 알 수 있습니다.
 
 `--push`가 저장소를 하나라도 push하지 못하면 나머지를 모두 push한 뒤 실패 종료 코드로 끝납니다.
-읽기 전용이거나 push할 커밋이 없어서, 또는 원격 추적 브랜치가 없거나 detached HEAD여서 건너뛴
-저장소는 실패로 보지 않습니다.
+다음 저장소는 건너뛰며 실패로 보지 않습니다.
+
+- 읽기 전용이거나, config를 읽을 수 없어 읽기 전용인지 판정하지 못한 저장소
+- 커밋이 없거나 push할 커밋이 없는 저장소
+- 원격 추적 브랜치가 없거나 detached HEAD인 저장소
 
 profile의 `sync.strategy`는 `workspace sync`에 적용되지 않습니다.
 
