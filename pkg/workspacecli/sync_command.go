@@ -202,14 +202,15 @@ Config File Structure (Reference):
 					endPlanning()
 					return recursiveErr
 				}
-				if !os.IsNotExist(recursiveErr) {
-					fmt.Fprintf(planOut, "⚠️  Config warning: %v\n", recursiveErr)
-				}
+				fmt.Fprintf(planOut, "⚠️  Config warning: %v\n", recursiveErr)
 				recursiveCfg = nil
 			}
 
 			var loadWorkspacesErr error
-			var childErr error // what failed below this config, returned after the sync
+			// What the plan leaves out or failed below this config, returned
+			// after the sync. This config's own repositories list is planned
+			// even when its workspaces do not load.
+			childErr := recursiveErr
 			if recursiveCfg != nil {
 				// Auto-create child configs if missing
 				// This handles bootstrapping where child directories don't exist yet.
@@ -222,7 +223,10 @@ Config File Structure (Reference):
 
 				// Discover workspaces (Hybrid mode)
 				loadWorkspacesErr = config.LoadWorkspaces(configDir, recursiveCfg, config.HybridMode)
-				if loadWorkspacesErr == nil {
+				if loadWorkspacesErr != nil {
+					fmt.Fprintf(planOut, "⚠️  Config warning: %v\n", loadWorkspacesErr)
+					childErr = loadWorkspacesErr
+				} else {
 					// Get forge actions
 					forgeActions, err := planForgeWorkspaces(ctx, recursiveCfg, nil, planOut, strategy, fullOutput, dryRun, &keptDirs)
 					if err != nil {
