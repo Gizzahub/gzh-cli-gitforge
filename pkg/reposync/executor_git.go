@@ -285,7 +285,13 @@ func (e GitExecutor) runCloneOrUpdate(ctx context.Context, client repo.Client, l
 		Env:                 authResult.Env,
 	}
 
-	result, err := cloneOrUpdateWithRetries(ctx, client, cloneOpts, attempts, sink, action)
+	run := client.CloneOrUpdate
+	if !replacesTarget(action) {
+		run = func(ctx context.Context, opts repo.CloneOrUpdateOptions) (*repo.CloneOrUpdateResult, error) {
+			return cloneIntoFreeTarget(ctx, client, opts)
+		}
+	}
+	result, err := cloneOrUpdateWithRetries(ctx, run, cloneOpts, attempts, sink, action)
 	err = cleanupAuth(err)
 	if err != nil {
 		res := ActionResult{
@@ -360,6 +366,12 @@ func prepareCloneOrUpdate(ctx context.Context, client repo.Client, logger repo.L
 		err = cleanup(err)
 		return clonePreparation{}, &ActionResult{Action: action, Message: fmt.Sprintf("target inspection failed: %v", err), Error: err}
 	}
+	if !replacesTarget(action) {
+		if err = requireFreeCloneTarget(action.Repo.TargetPath); err != nil {
+			err = cleanup(err)
+			return clonePreparation{}, &ActionResult{Action: action, Message: err.Error(), Error: err}
+		}
+	}
 	if targetExists && !existingTarget && strategy != repo.StrategyClone {
 		err = cleanup(fmt.Errorf("target directory %q exists but is not a git repository", action.Repo.TargetPath))
 		return clonePreparation{}, &ActionResult{Action: action, Message: err.Error(), Error: err}
@@ -406,15 +418,24 @@ func dirtyUpdateResult(ctx context.Context, client repo.Client, action Action, s
 	return result
 }
 
-func cloneOrUpdateWithRetries(ctx context.Context, client repo.Client, opts repo.CloneOrUpdateOptions, attempts int, sink ProgressSink, action Action) (*repo.CloneOrUpdateResult, error) {
+type cloneOrUpdateFunc func(context.Context, repo.CloneOrUpdateOptions) (*repo.CloneOrUpdateResult, error)
+
+func cloneOrUpdateWithRetries(ctx context.Context, run cloneOrUpdateFunc, opts repo.CloneOrUpdateOptions, attempts int, sink ProgressSink, action Action) (*repo.CloneOrUpdateResult, error) {
 	var err error
 	for i := range attempts {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		result, runErr := client.CloneOrUpdate(ctx, opts)
+		result, runErr := run(ctx, opts)
 		if runErr == nil {
 			return result, nil
+		}
+		// Retrying cannot free an occupied target. An earlier attempt may have
+		// left the files (for example, a clone whose checkout failed), so
+		// report its error too.
+		var occupied *cloneTargetOccupiedError
+		if errors.As(runErr, &occupied) {
+			return nil, errors.Join(err, runErr)
 		}
 		err = runErr
 		if i < attempts-1 {
@@ -513,8 +534,78 @@ func FormatCompactStatus(ps *PostSyncStatus) string {
 	return strings.Join(parts, "|")
 }
 
+// replacesTarget reports whether the action may go through CloneOrUpdate, which
+// deletes an existing target under StrategyClone. A planned clone only means no
+// repository was found at the target, so it may replace existing files only
+// when the clone strategy was declared for the repository.
+func replacesTarget(action Action) bool {
+	return action.Type != ActionClone || action.Strategy == StrategyClone
+}
+
+// cloneTargetOccupiedError reports a clone target that holds something a clone
+// would have to delete first.
+type cloneTargetOccupiedError struct {
+	path   string
+	reason string
+}
+
+func (e *cloneTargetOccupiedError) Error() string {
+	return fmt.Sprintf("refusing to clone into %q: %s; move it away or choose another path", e.path, e.reason)
+}
+
+// requireFreeCloneTarget accepts only targets git clone accepts: a missing path
+// or an empty directory. Anything it cannot inspect is an error, never empty.
+func requireFreeCloneTarget(targetPath string) error {
+	info, err := os.Stat(targetPath)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("inspect clone target %q: %w", targetPath, err)
+	}
+	if !info.IsDir() {
+		return &cloneTargetOccupiedError{path: targetPath, reason: "it exists and is not a directory"}
+	}
+	entries, err := os.ReadDir(targetPath)
+	if err != nil {
+		return fmt.Errorf("inspect clone target %q: %w", targetPath, err)
+	}
+	if len(entries) > 0 {
+		return &cloneTargetOccupiedError{path: targetPath, reason: "the directory already exists and is not empty"}
+	}
+	return nil
+}
+
+// cloneIntoFreeTarget clones without ever removing the target. If files appear
+// after the check, git clone itself refuses the non-empty directory.
+func cloneIntoFreeTarget(ctx context.Context, client repo.Client, opts repo.CloneOrUpdateOptions) (*repo.CloneOrUpdateResult, error) {
+	if err := requireFreeCloneTarget(opts.Destination); err != nil {
+		return nil, err
+	}
+	cloned, err := client.Clone(ctx, repo.CloneOptions{
+		URL:         opts.URL,
+		Destination: opts.Destination,
+		Branch:      opts.Branch,
+		Logger:      opts.Logger,
+		Progress:    opts.Progress,
+		Env:         opts.Env,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to clone repository: %w", err)
+	}
+	return &repo.CloneOrUpdateResult{
+		Repository:   cloned,
+		Action:       "cloned",
+		StrategyUsed: opts.Strategy,
+		Success:      true,
+		// opts.URL can carry an injected token, so the message leaves it out.
+		Message: fmt.Sprintf("Successfully cloned to %s", opts.Destination),
+	}, nil
+}
+
 func toUpdateStrategy(action Action) repo.UpdateStrategy {
-	// clone action always forces clone strategy
+	// A clone action always clones; replacesTarget decides whether it may
+	// delete an existing target first.
 	if action.Type == ActionClone {
 		return repo.StrategyClone
 	}
@@ -570,7 +661,7 @@ func (nopGitLogger) Error(string, ...any) {}
 // empty branch so repository.CloneOrUpdate retains its origin/HEAD behavior.
 //
 // Existing update targets probe origin; clone/reclone targets probe cloneURL
-// because CloneOrUpdate will replace the destination before using that URL.
+// because the destination has no usable origin until the clone finishes.
 func resolveConfiguredBranch(ctx context.Context, targetPath, cloneURL string, env []string, configured string, probeOrigin bool, logger repo.Logger) (string, error) {
 	if configured == "" {
 		return "", nil

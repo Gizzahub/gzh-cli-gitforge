@@ -154,7 +154,7 @@ func TestPlanForRepo(t *testing.T) {
 		if action.Type != ActionClone {
 			t.Fatalf("expected clone action, got %q", action.Type)
 		}
-		if action.Reason != "non-git directory, will replace with fresh clone" {
+		if action.Reason != "directory exists without a git repository" {
 			t.Fatalf("unexpected reason: %q", action.Reason)
 		}
 	})

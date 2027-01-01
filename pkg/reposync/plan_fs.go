@@ -99,12 +99,13 @@ func planForRepo(repo RepoSpec) Action {
 		}
 	}
 
-	// Non-git directory: plan a clone with clone strategy to replace.
+	// Non-git directory: plan a clone. The executor refuses a non-empty
+	// directory unless the clone strategy was declared for the repository.
 	return Action{
 		Repo:      repo,
 		Type:      ActionClone,
 		Strategy:  repo.Strategy,
-		Reason:    "non-git directory, will replace with fresh clone",
+		Reason:    "directory exists without a git repository",
 		PlannedBy: "fs",
 	}
 }
