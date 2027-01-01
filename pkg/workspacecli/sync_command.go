@@ -1541,22 +1541,8 @@ func planConfigWorkspacesWithDryRun(ctx context.Context, cfg *config.Config, con
 
 		// Build actions from child's repositories list
 		if len(cfgData.Plan.Input.Repos) > 0 {
-			// Read-only access and --strategy win over the child config. The
-			// workspace entry fills in for a child that declares no strategy
-			// itself, ahead of one inherited through parent:. This config
-			// comes last.
-			forced := ws.Access.IsReadOnly() || strategyOverride != ""
-			entryDeclares := ws.Sync != nil && ws.Sync.Strategy != ""
-			if forced || !cfgData.StrategyDeclared || (cfgData.StrategyInherited && entryDeclares) {
-				strategy, err := workspaceSyncStrategy(ws, cfg, strategyOverride)
-				if err != nil {
-					return nil, fmt.Errorf("workspace '%s': %w", name, err)
-				}
-				if forced {
-					cfgData.overrideStrategy(strategy)
-				} else {
-					cfgData.Plan.Options.DefaultStrategy = strategy
-				}
+			if err := applyWorkspaceStrategy(cfgData, ws, cfg, strategyOverride); err != nil {
+				return nil, fmt.Errorf("workspace '%s': %w", name, err)
 			}
 
 			childActions := keepActionsOffEnclosingConfigDirs(createActionsFromFlatConfig(cfgData.Plan, wsPath), enclosing, name, out)
@@ -1605,6 +1591,29 @@ func planConfigWorkspacesWithDryRun(ctx context.Context, cfg *config.Config, con
 	}
 
 	return allActions, nil
+}
+
+// applyWorkspaceStrategy settles the strategy of child, the repositories list
+// of workspace ws in cfg. Read-only access and --strategy win over the child
+// config. The workspace entry fills in for a child that declares no strategy
+// itself, ahead of one inherited through parent:. cfg comes last.
+func applyWorkspaceStrategy(child *ConfigData, ws *config.Workspace, cfg *config.Config, override reposync.Strategy) error {
+	forced := ws.Access.IsReadOnly() || override != ""
+	entryDeclares := ws.Sync != nil && ws.Sync.Strategy != ""
+	if !forced && child.StrategyDeclared && (!child.StrategyInherited || !entryDeclares) {
+		return nil
+	}
+
+	strategy, err := workspaceSyncStrategy(ws, cfg, override)
+	if err != nil {
+		return err
+	}
+	if forced {
+		child.overrideStrategy(strategy)
+	} else {
+		child.Plan.Options.DefaultStrategy = strategy
+	}
+	return nil
 }
 
 // inheritWorkspaceStrategy gives child, the config of workspace ws in cfg, the

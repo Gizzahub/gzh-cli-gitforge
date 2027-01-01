@@ -63,15 +63,6 @@ func (d *FlatRepositories) DeclaredStrategy() string {
 	return cmp.Or(d.Strategy, d.Sync.Strategy, d.Defaults.Sync.Strategy)
 }
 
-// DeclaredStrategy returns the entry's own sync strategy (strategy, then
-// sync.strategy), or "" when it declares none.
-func (r *FlatRepo) DeclaredStrategy() string {
-	if r.Strategy != "" {
-		return r.Strategy
-	}
-	return r.Sync.Strategy
-}
-
 // ResolveFlatStrategy returns the document-wide sync strategy of doc, read
 // from path: its own declaration, or else the nearest one up its parent
 // chain. It returns "" when nothing in the chain declares one. An unreadable
@@ -126,6 +117,15 @@ type FlatRepo struct {
 	Sync                 FlatSync          `yaml:"sync"`          // optional: nested spelling of strategy
 	Enabled              *bool             `yaml:"enabled"`       // optional: if false, exclude from sync (default: true)
 	AssumePresent        bool              `yaml:"assumePresent"` // if true, skip clone check (assume already exists)
+}
+
+// DeclaredStrategy returns the entry's own sync strategy (strategy, then
+// sync.strategy), or "" when it declares none.
+func (r *FlatRepo) DeclaredStrategy() string {
+	if r.Strategy != "" {
+		return r.Strategy
+	}
+	return r.Sync.Strategy
 }
 
 // ParseFlatRepositories decodes data as a flat repositories document and
