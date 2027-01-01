@@ -73,7 +73,7 @@ func TestSaveWizardConfig_RoundTrips(t *testing.T) {
 
 			// (a) The saved file must route to the workspace loader, never the
 			// gzh.yaml path that requires a repositories array.
-			if kind := detectConfigKind(raw, opts.ConfigPath); kind != config.KindWorkspace {
+			if kind := config.DetectConfigKind(raw); kind != config.KindWorkspace {
 				t.Errorf("detected kind = %q, want %q\n%s", kind, config.KindWorkspace, raw)
 			}
 

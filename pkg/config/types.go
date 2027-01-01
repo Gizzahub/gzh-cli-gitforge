@@ -18,6 +18,8 @@ import (
 	"fmt"
 	"strings"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/gizzahub/gzh-cli-gitforge/pkg/branch"
 	"github.com/gizzahub/gzh-cli-gitforge/pkg/identity"
 	"github.com/gizzahub/gzh-cli-gitforge/pkg/repository"
@@ -48,6 +50,44 @@ const (
 // IsValid returns true if this is a valid config kind.
 func (k ConfigKind) IsValid() bool {
 	return k == KindRepositories || k == KindWorkspace
+}
+
+// DetectConfigKind determines the type of a config file using priority:
+// 1. Explicit "kind" field in YAML
+// 2. Content detection (workspaces/profiles keys → workspace)
+// 3. Default to repositories.
+func DetectConfigKind(raw []byte) ConfigKind {
+	var meta struct {
+		Kind ConfigKind `yaml:"kind"`
+	}
+	if err := yaml.Unmarshal(raw, &meta); err == nil && meta.Kind.IsValid() {
+		return meta.Kind
+	}
+
+	// Content-based detection
+	if hasWorkspaceKeys(raw) {
+		return KindWorkspace
+	}
+
+	return KindRepositories
+}
+
+// hasWorkspaceKeys checks if the YAML content has workspace-specific keys.
+func hasWorkspaceKeys(raw []byte) bool {
+	var root map[string]any
+	if err := yaml.Unmarshal(raw, &root); err != nil {
+		return false
+	}
+
+	// Check for workspaces key (new hierarchical config)
+	if _, ok := root["workspaces"]; ok {
+		return true
+	}
+	// Check for profiles key (inline profiles)
+	if _, ok := root["profiles"]; ok {
+		return true
+	}
+	return false
 }
 
 // ConfigMeta holds common metadata for all config file types.

@@ -84,7 +84,7 @@ func (l FileSpecLoader) Load(ctx context.Context, path string) (ConfigData, erro
 
 func (l FileSpecLoader) loadData(ctx context.Context, raw []byte, configPath string) (ConfigData, error) { //nolint:gocognit,gocyclo // multi-format config loading with parent inheritance — complexity is inherent
 	// Determine config kind: explicit kind field > filename > content detection
-	kind := detectConfigKind(raw, configPath)
+	kind := config.DetectConfigKind(raw)
 
 	// Route to appropriate loader based on kind
 	if kind == config.KindWorkspace {
@@ -266,44 +266,6 @@ func (l FileSpecLoader) loadData(ctx context.Context, raw []byte, configPath str
 		Plan: plan,
 		Run:  run,
 	}, nil
-}
-
-// detectConfigKind determines the config type using priority:
-// 1. Explicit "kind" field in YAML
-// 2. Content detection (workspaces/profiles keys → workspace)
-// 3. Default to repositories.
-func detectConfigKind(raw []byte, _ string) config.ConfigKind {
-	var meta struct {
-		Kind config.ConfigKind `yaml:"kind"`
-	}
-	if err := yaml.Unmarshal(raw, &meta); err == nil && meta.Kind.IsValid() {
-		return meta.Kind
-	}
-
-	// Content-based detection
-	if hasWorkspaceKeys(raw) {
-		return config.KindWorkspace
-	}
-
-	return config.KindRepositories
-}
-
-// hasWorkspaceKeys checks if the YAML content has workspace-specific keys.
-func hasWorkspaceKeys(raw []byte) bool {
-	var root map[string]any
-	if err := yaml.Unmarshal(raw, &root); err != nil {
-		return false
-	}
-
-	// Check for workspaces key (new hierarchical config)
-	if _, ok := root["workspaces"]; ok {
-		return true
-	}
-	// Check for profiles key (inline profiles)
-	if _, ok := root["profiles"]; ok {
-		return true
-	}
-	return false
 }
 
 func isGzhYaml(raw []byte) bool {

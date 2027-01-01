@@ -323,6 +323,8 @@ Git 저장소를 지웁니다. 다음 경로는 지우지 않고, 남긴 이유�
 - config에 선언된 workspace나 `repositories:` 항목이거나 그것이 들어 있는 디렉터리. 그 항목이
   아무것도 동기화하지 않거나 `enabled: false`여도 적용되며, 자동 생성된 자식 config의 목록은 선언으로 보지 않습니다.
   config workspace의 config에 있는 선언도 깊이나 `sync.recursive`와 관계없이 포함합니다.
+  `parent:`에서 물려받은 `repositories:` 목록은 물려받은 config의 디렉터리와 부모 config의
+  디렉터리 양쪽을 기준으로 경로를 확인합니다.
 - 이 workspace가 아닌 다른 항목이 `access: read-only`로 선언한 경로
 - config를 읽을 수 없어 위 조건을 판정하지 못한 경로
 

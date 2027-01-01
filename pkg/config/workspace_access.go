@@ -212,7 +212,9 @@ func readAccessConfig(configPath, canonicalConfig string) (cfg Config, bases []s
 // it may be. Two kinds of declaration forbid it, in a config above dirPath or
 // one of configPaths: a read-only workspace that holds dirPath, and any
 // workspace or listed repository at or below dirPath, whether or not a sync
-// acts on it. A list that a sync generated does not count.
+// acts on it. A list that a sync generated does not count. A repository list
+// taken from `parent:` counts from the directory of the config that inherits it
+// and from that of the parent.
 //
 // The configs of config workspaces count too, at any depth, and also those
 // that sync.recursive does not turn on. A config inside a forge or git
@@ -277,7 +279,7 @@ func WorkspaceRemovalVeto(dirPath string, ownerReadOnly bool, configPaths ...str
 		trail = next
 		// Each config starts its own parent chain. A child whose `parent:`
 		// names the config that led here is no cycle.
-		errs = append(errs, visitDeclaredWorkspaces(queue[i].configPath, map[string]bool{}, visit))
+		errs = append(errs, visitDeclaredWorkspaces(queue[i].configPath, visit))
 		if reason != "" {
 			return reason, nil
 		}
@@ -356,12 +358,13 @@ func generatedListOf(configPath, owner string) bool {
 }
 
 // declaredRepositories returns the path of every entry in the "repositories"
-// list of a config, disabled ones included, as the sync of that list names it.
-func declaredRepositories(canonicalConfig string) ([]string, error) {
+// list of a config, disabled ones included, as the sync of that list names it,
+// and the kind of the config.
+func declaredRepositories(canonicalConfig string) ([]string, ConfigKind, error) {
 	// #nosec G304 -- the config readAccessConfig has just read.
 	data, err := ReadConfigFile(canonicalConfig)
 	if err != nil {
-		return nil, fmt.Errorf("read repository list %s: %w", canonicalConfig, err)
+		return nil, "", fmt.Errorf("read repository list %s: %w", canonicalConfig, err)
 	}
 	var list struct {
 		Repositories []struct {
@@ -371,42 +374,56 @@ func declaredRepositories(canonicalConfig string) ([]string, error) {
 		} `yaml:"repositories"`
 	}
 	if err := yaml.Unmarshal(data, &list); err != nil {
-		return nil, fmt.Errorf("parse repository list %s: %w", canonicalConfig, err)
+		return nil, "", fmt.Errorf("parse repository list %s: %w", canonicalConfig, err)
 	}
 	paths := make([]string, 0, len(list.Repositories))
 	for _, repo := range list.Repositories {
 		path := cmp.Or(repo.Path, repo.Name)
 		if path == "" {
 			if path, err = repository.ExtractRepoNameFromURL(repo.URL); err != nil {
-				return nil, fmt.Errorf("repository list %s: %w", canonicalConfig, err)
+				return nil, "", fmt.Errorf("repository list %s: %w", canonicalConfig, err)
 			}
 		}
 		paths = append(paths, path)
 	}
-	return paths, nil
+	return paths, DetectConfigKind(data), nil
 }
 
 // visitDeclaredWorkspaces calls visit for every workspace and every listed
 // repository a config declares, nested ones and those of its parents included.
 // For a listed repository ws is nil. The path is passed as written, with its
 // links unresolved: paths in the config of a linked directory start at the link.
-func visitDeclaredWorkspaces(configPath string, visited map[string]bool, visit func(configPath, written string, ws *Workspace) error) error {
-	canonicalConfig, err := enterAccessConfig(configPath, visited)
+func visitDeclaredWorkspaces(configPath string, visit func(configPath, written string, ws *Workspace) error) error {
+	chain := declarationChain{visited: map[string]bool{}, visit: visit}
+	return chain.follow(configPath, nil, true)
+}
+
+// declarationChain visits what a config and its parents declare.
+type declarationChain struct {
+	visited map[string]bool
+	visit   func(configPath, written string, ws *Workspace) error
+}
+
+// follow visits the declarations of one config, then those of its parents.
+// first marks the config the chain starts at. heirBases are the directories its
+// relative paths may start from, as long as it still inherits a repository list.
+func (c declarationChain) follow(configPath string, heirBases []string, first bool) error {
+	canonicalConfig, err := enterAccessConfig(configPath, c.visited)
 	if err != nil {
 		return err
 	}
-	defer delete(visited, canonicalConfig)
+	defer delete(c.visited, canonicalConfig)
 
 	cfg, bases, err := readAccessConfig(configPath, canonicalConfig)
 	if err != nil {
 		return err
 	}
-	repositories, err := declaredRepositories(canonicalConfig)
+	repositories, kind, err := declaredRepositories(canonicalConfig)
 	if err != nil {
 		return err
 	}
 	visitHere := func(written string, ws *Workspace) error {
-		return visit(configPath, written, ws)
+		return c.visit(configPath, written, ws)
 	}
 	for _, base := range bases {
 		if err := visitWorkspaceMap(base, cfg.Workspaces, visitHere); err != nil {
@@ -416,6 +433,23 @@ func visitDeclaredWorkspaces(configPath string, visited map[string]bool, visit f
 			return err
 		}
 	}
+	// A workspace config takes no repository list from its parent.
+	if first && kind == KindRepositories {
+		heirBases = bases
+	}
+	if len(repositories) > 0 {
+		// The nearest list replaces those of the parents. `workspace status`
+		// resolves its paths from the config that inherits it.
+		for _, base := range heirBases {
+			if slices.Contains(bases, base) {
+				continue
+			}
+			if err := visitRepositoryList(base, repositories, visitHere); err != nil {
+				return err
+			}
+		}
+		heirBases = nil
+	}
 	if cfg.Parent == "" {
 		return nil
 	}
@@ -424,7 +458,7 @@ func visitDeclaredWorkspaces(configPath string, visited map[string]bool, visit f
 		return err
 	}
 	for _, parent := range parents {
-		if err := visitDeclaredWorkspaces(parent, visited, visit); err != nil {
+		if err := c.follow(parent, heirBases, false); err != nil {
 			return err
 		}
 	}

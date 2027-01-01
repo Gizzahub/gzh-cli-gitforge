@@ -98,7 +98,7 @@ func tokenEnvVarForProvider(provider string) string {
 }
 
 // wizardConfigFile wraps the hierarchical config with the version/kind header so
-// the saved file is self-describing. detectConfigKind honors the explicit kind
+// the saved file is self-describing. DetectConfigKind honors the explicit kind
 // first, guaranteeing the file routes to the workspace loader rather than the
 // gzh.yaml path that requires a repositories array.
 type wizardConfigFile struct {

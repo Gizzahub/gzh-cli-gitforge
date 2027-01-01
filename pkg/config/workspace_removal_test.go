@@ -17,10 +17,12 @@ func TestWorkspaceRemovalVetoFollowsConfigWorkspaces(t *testing.T) {
 		tools    = "workspaces:\n  tools:\n    path: tools\n    type: config\n"
 		declares = "repositories:\n  - path: ../old\n    url: https://example.invalid/old.git\n"
 		declared = "a config declares a workspace there"
+		inherits = "parent: ../../far/away/base.yaml\n"
 	)
 	for _, tc := range []struct {
 		name    string
 		files   map[string]string
+		parents map[string]string // files that only parent: names, by path
 		links   map[string]string // config links: directory of the link to that of its target
 		dirs    map[string]string // linked directories: the link to its target
 		configs []string          // passed as configPaths
@@ -143,6 +145,55 @@ func TestWorkspaceRemovalVetoFollowsConfigWorkspaces(t *testing.T) {
 			dirs:    map[string]string{"org/a": "far/a", "org/b": "far/b", "far/a/b": "far/b", "far/b/a": "far/a"},
 			wantErr: true,
 		},
+		// From the directory of the parent its path does not lead to org/old.
+		{
+			name:    "list inherited from the parent",
+			files:   map[string]string{"org": tools, "org/tools": inherits},
+			parents: map[string]string{"far/away/base.yaml": declares},
+			want:    declared,
+		},
+		{
+			name:    "empty list inherits",
+			files:   map[string]string{"org": tools, "org/tools": inherits + "repositories: []\n"},
+			parents: map[string]string{"far/away/base.yaml": declares},
+			want:    declared,
+		},
+		{
+			name:    "list inherited from the grandparent",
+			files:   map[string]string{"org": tools, "org/tools": inherits},
+			parents: map[string]string{"far/away/base.yaml": "parent: up/top.yaml\n", "far/away/up/top.yaml": declares},
+			want:    declared,
+		},
+		{
+			name:    "list inherited in a linked directory",
+			files:   map[string]string{"org": tools, "real/deep/down/tools": "parent: ../../../far/away/base.yaml\n"},
+			parents: map[string]string{"far/away/base.yaml": declares},
+			dirs:    map[string]string{"org/tools": "real/deep/down/tools"},
+			want:    declared,
+		},
+		{
+			name:    "own list replaces that of the parent",
+			files:   map[string]string{"org": tools, "org/tools": inherits + "repositories:\n  - path: mine\n    url: https://example.invalid/mine.git\n"},
+			parents: map[string]string{"far/away/base.yaml": declares},
+		},
+		{
+			name:  "list of the parent replaces that of the grandparent",
+			files: map[string]string{"org": tools, "org/tools": inherits},
+			parents: map[string]string{
+				"far/away/base.yaml":   "parent: up/top.yaml\nrepositories:\n  - path: mine\n    url: https://example.invalid/mine.git\n",
+				"far/away/up/top.yaml": declares,
+			},
+		},
+		{
+			name:    "workspace config inherits no list",
+			files:   map[string]string{"org": tools, "org/tools": inherits + "kind: workspace\n"},
+			parents: map[string]string{"far/away/base.yaml": declares},
+		},
+		{
+			name:    "config with workspaces inherits no list",
+			files:   map[string]string{"org": tools, "org/tools": inherits + "workspaces:\n  mine:\n    path: mine\n"},
+			parents: map[string]string{"far/away/base.yaml": declares},
+		},
 		{name: "child names its parent", files: map[string]string{"org": tools, "org/tools": "parent: ..\nrepositories: []\n"}},
 		{
 			name: "configs that lead to each other",
@@ -185,6 +236,9 @@ func TestWorkspaceRemovalVetoFollowsConfigWorkspaces(t *testing.T) {
 			}
 			for dir, content := range tc.files {
 				writeAccessConfig(t, configIn(dir), content)
+			}
+			for file, content := range tc.parents {
+				writeAccessConfig(t, filepath.Join(root, filepath.FromSlash(file)), content)
 			}
 			for dir, target := range tc.links {
 				linkTo(t, configIn(target), configIn(dir))
