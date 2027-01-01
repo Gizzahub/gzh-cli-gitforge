@@ -271,16 +271,26 @@ gz-git workspace status --path ~/repos --scan-depth 2
 ### 출력 예시
 
 ```
-Workspace: mydevbox (7 repositories)
-Config: .gz-git.yaml
+Using config: /home/user/mydevbox/.gz-git.yaml
+✓ project1 (75ms)
+✗ project3 (80ms)
+⚠ project4 (73ms)
+✓ project2 (61ms)
 
-✓ project1 (master)     clean    up-to-date
-✓ project2 (develop)    clean    up-to-date
-⚠ project3 (main)       2M       3↓ behind
-✗ project4 (feature)    dirty    diverged
+Checking repository health...
 
-Summary: 2 clean, 1 behind, 1 dirty
+✓ project1                        healthy    up-to-date
+✗ project3                        error    3↓ behind + dirty
+  → Commit or stash 2 modified files, then pull 3 commits from upstream
+⚠ project4                        warning    2↑ 3↓ diverged
+  → Diverged: 2 ahead, 3 behind. Use 'git pull --rebase' or 'git merge' to reconcile
+✓ project2                        healthy    up-to-date
+
+Summary: 2 healthy, 1 warnings, 1 errors, 0 unreachable (4 total)
+Total time: 292ms
 ```
+
+저장소는 검사가 끝난 순서대로 표시됩니다.
 
 ## add
 
