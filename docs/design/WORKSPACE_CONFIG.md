@@ -198,6 +198,10 @@ ______________________________________________________________________
 
 ## 🔍 재귀적 로딩 알고리즘
 
+> 아래는 2026-01의 설계 초안입니다. 현재 `workspace sync`는 `pkg/config`의 `WalkConfigs`로
+> 모든 깊이의 config를 순회합니다. 전략·접근 권한·실패 처리 규칙은
+> [config-guide의 Nested config workspaces](../.claude-context/config-guide.md#nested-config-workspaces)에 있습니다.
+
 ### 단일 재귀 함수
 
 ```go

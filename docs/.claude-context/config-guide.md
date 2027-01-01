@@ -250,6 +250,36 @@ a cycle (`ErrConfigCycle`). Nesting beyond `MaxConfigDepth` (10) levels below
 the root is `ErrConfigDepth`. Both refuse the whole config in `workspace sync` and in `workspace status`, like a type conflict. Sibling workspaces
 get independent chains, so they may share one nested config.
 
+#### Nested config workspaces
+
+`workspace sync` follows `config` workspaces at every depth and syncs the
+repositories that `workspace status` lists. `config.WalkConfigs` lists the
+configs nearest first, in name order within one depth.
+
+- **Strategy**: a repository uses the value that its own config declares, then
+  that of the workspace entry leading there, then the `parent:` chain and the
+  outer configs, then `pull`. A `reset` declared two levels up therefore
+  applies, and drops local changes and unpushed commits there.
+- **Access**: `access: read-only` on any entry on the way makes everything below
+  it read-only: it is pulled, never pushed, and nothing in it is deleted.
+- **One repository in several configs**: the config nearest to the root decides.
+  Configs at the same depth that differ in strategy, URL or branch have no such
+  order, so the repository is left alone and the command exits with 1. SSH and
+  HTTPS addresses of one repository count as the same URL.
+- **Missing or unreadable config**: the others are still synced, no orphan is
+  deleted in that run, and the command exits with 1. Sync creates or links
+  missing configs for the workspaces of the root only, not for deeper ones.
+- **`cleanupOrphans`** applies only to the forge workspace that declares it.
+- **`--push`** includes the nested repositories that are not read-only.
+- **`--recurse-workspaces`** reads the configs inside synced repositories with
+  the same walk. They do not inherit the strategy of the config outside.
+  `--recursive-depth` limits only this option, not nested `config` workspaces.
+- **Names**: from the second level on, the workspace of a result carries the way
+  there, such as `kids/sub/app`.
+
+A config workspace that is itself a synced repository is planned from the config
+on disk before the sync starts. What an update brings in applies on the next run.
+
 ### Discovery Modes
 
 ```bash
