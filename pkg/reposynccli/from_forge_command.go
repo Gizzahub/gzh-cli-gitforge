@@ -144,7 +144,7 @@ Note: GitLab and Gitea do not provide language info via API; --language may not 
 	cmd.Flags().BoolVar(&opts.IncludeArchived, "include-archived", false, "Include archived repositories")
 	cmd.Flags().BoolVar(&opts.IncludeForks, "include-forks", false, "Include forked repositories")
 	cmd.Flags().BoolVar(&opts.IncludePrivate, "include-private", true, "Include private repositories")
-	cmd.Flags().BoolVar(&opts.CleanupOrphans, "cleanup-orphans", false, "Delete directories not in organization")
+	cmd.Flags().BoolVar(&opts.CleanupOrphans, "cleanup-orphans", false, "Delete directories directly under --path that the current subgroup mode does not expect")
 
 	// GitLab specific
 	cmd.Flags().BoolVar(&opts.IncludeSubgroups, "include-subgroups", false, "Include subgroups (GitLab only)")

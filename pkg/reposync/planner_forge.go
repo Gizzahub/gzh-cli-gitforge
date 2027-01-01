@@ -5,11 +5,14 @@ package reposync
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/gizzahub/gzh-cli-gitforge/pkg/provider"
@@ -356,17 +359,18 @@ func (p *ForgePlanner) stripOrgPrefix(fullName string) string {
 // planOrphanCleanup identifies directories that should be deleted. It fails
 // without planning any deletion when a repository has no valid target path,
 // because the set of expected directories would then be incomplete.
+//
+// Only the direct children of each root are candidates. A directory that
+// contains an expected repository, such as a subgroup in nested mode, is kept
+// whole: an orphan next to that repository is not reported.
 func (p *ForgePlanner) planOrphanCleanup(repos []*provider.Repository, roots []string) ([]Action, error) {
-	// Build a set of expected repository directory names from the full forge
-	// repository list. Name/full-name filters limit sync targets, but must not
-	// make valid forge repositories look like local orphans.
-	expectedDirs := make(map[string]struct{}, len(repos))
-	for _, repo := range repos {
-		targetPath, err := p.buildTargetPath(repo)
-		if err != nil {
-			return nil, err
-		}
-		expectedDirs[filepath.Base(targetPath)] = struct{}{}
+	keepNames, err := p.expectedTopLevelNames(repos)
+	if err != nil {
+		return nil, err
+	}
+	keepDirs, err := p.expectedDirs(repos)
+	if err != nil {
+		return nil, err
 	}
 
 	var deleteActions []Action
@@ -383,31 +387,139 @@ func (p *ForgePlanner) planOrphanCleanup(repos []*provider.Repository, roots []s
 				continue
 			}
 
-			// Check if this directory is an expected repository
-			if _, expected := expectedDirs[entry.Name()]; !expected {
-				dirPath := filepath.Join(root, entry.Name())
-
-				reason := "orphan: not in organization repository list"
-				gitDir := filepath.Join(dirPath, ".git")
-				if _, err := os.Stat(gitDir); err != nil {
-					// No .git — likely a leftover from a partial deletion
-					reason = "orphan: leftover directory (no .git)"
-				}
-
-				deleteActions = append(deleteActions, Action{
-					Repo: RepoSpec{
-						Name:       entry.Name(),
-						TargetPath: dirPath,
-					},
-					Type:      ActionDelete,
-					Reason:    reason,
-					PlannedBy: "forge:" + p.provider.Name(),
-				})
+			if _, ok := keepNames[entry.Name()]; ok {
+				continue
 			}
+			same, err := isAnyOf(entry, keepDirs)
+			if err != nil {
+				return nil, err
+			}
+			if same {
+				continue
+			}
+
+			dirPath := filepath.Join(root, entry.Name())
+			reason := "orphan: not in organization repository list"
+			gitDir := filepath.Join(dirPath, ".git")
+			if _, err := os.Stat(gitDir); err != nil {
+				// No .git — likely a leftover from a partial deletion
+				reason = "orphan: leftover directory (no .git)"
+			}
+
+			deleteActions = append(deleteActions, Action{
+				Repo: RepoSpec{
+					Name:       entry.Name(),
+					TargetPath: dirPath,
+				},
+				Type:      ActionDelete,
+				Reason:    reason,
+				PlannedBy: "forge:" + p.provider.Name(),
+			})
 		}
 	}
 
 	return deleteActions, nil
+}
+
+// expectedTopLevelNames returns the names directly below a root that orphan
+// cleanup must keep. It uses the full forge repository list: name filters limit
+// sync targets, but must not make valid forge repositories look like orphans.
+//
+// Each repository contributes the first element of its path, which is the
+// repository itself or the subgroup that contains it, and the last element. The
+// last element keeps a checkout made at the top level before the user switched
+// to nested mode, which may hold uncommitted work.
+func (p *ForgePlanner) expectedTopLevelNames(repos []*provider.Repository) (map[string]struct{}, error) {
+	names := make(map[string]struct{}, len(repos))
+	for _, repo := range repos {
+		// Validates the path; the relative form is used below.
+		if _, err := p.buildTargetPath(repo); err != nil {
+			return nil, err
+		}
+		relPath := filepath.ToSlash(filepath.Clean(p.relativeTargetPath(repo)))
+		first, _, _ := strings.Cut(relPath, "/")
+		names[first] = struct{}{}
+		names[path.Base(relPath)] = struct{}{}
+	}
+	return names, nil
+}
+
+// expectedDirs returns every existing directory that is, or physically
+// contains, an expected repository. Symbolic links are resolved at each level of
+// a repository path, so the directory a link points into is included.
+func (p *ForgePlanner) expectedDirs(repos []*provider.Repository) ([]os.FileInfo, error) {
+	var dirs []os.FileInfo
+	resolved := make(map[string]struct{}) // paths below the target directory
+	visited := make(map[string]struct{})  // physical paths already in dirs
+
+	for _, repo := range repos {
+		relPath := filepath.ToSlash(filepath.Clean(p.relativeTargetPath(repo)))
+		for _, expected := range []string{relPath, path.Base(relPath)} {
+			current := p.config.TargetPath
+			for _, element := range strings.Split(expected, "/") {
+				current = filepath.Join(current, element)
+				if _, ok := resolved[current]; ok {
+					continue
+				}
+				physical, err := filepath.EvalSymlinks(current)
+				if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+					break // Nothing below it exists either
+				}
+				if err != nil {
+					return nil, fmt.Errorf("resolve expected directory before orphan cleanup: %w", err)
+				}
+				resolved[current] = struct{}{}
+
+				if physical, err = filepath.Abs(physical); err != nil {
+					return nil, fmt.Errorf("resolve expected directory before orphan cleanup: %w", err)
+				}
+				if dirs, err = appendWithParents(dirs, visited, physical); err != nil {
+					return nil, err
+				}
+			}
+		}
+	}
+	return dirs, nil
+}
+
+// appendWithParents appends the file info of dir and all its parents. It stops
+// at the first visited path, because the parents of that path are present too.
+func appendWithParents(dirs []os.FileInfo, visited map[string]struct{}, dir string) ([]os.FileInfo, error) {
+	for {
+		if _, ok := visited[dir]; ok {
+			return dirs, nil
+		}
+		info, err := os.Stat(dir)
+		if err != nil {
+			return nil, fmt.Errorf("check expected directory before orphan cleanup: %w", err)
+		}
+		visited[dir] = struct{}{}
+		dirs = append(dirs, info)
+
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return dirs, nil
+		}
+		dir = parent
+	}
+}
+
+// isAnyOf reports whether entry is the same directory as one of dirs. The names
+// can differ on a case-insensitive file system or through a symbolic link.
+func isAnyOf(entry os.DirEntry, dirs []os.FileInfo) (bool, error) {
+	info, err := entry.Info()
+	if errors.Is(err, os.ErrNotExist) {
+		return true, nil // Already gone, nothing to delete
+	}
+	if err != nil {
+		return false, fmt.Errorf("check directory before orphan cleanup: %w", err)
+	}
+	for _, dir := range dirs {
+		if os.SameFile(info, dir) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // Describe returns a description of the planner configuration.

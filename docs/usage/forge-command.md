@@ -56,6 +56,7 @@ gz-git forge from \
 | `--subgroup-mode`     | flat, nested                        | flat             |
 | `--include`           | Repo name/full path regex 포함 필터 | -                |
 | `--exclude`           | Repo name/full path regex 제외 필터 | -                |
+| `--cleanup-orphans`   | 예상하지 않는 최상위 디렉토리 삭제  | false            |
 | `-j, --parallel`      | 병렬 처리 수                        | 10               |
 | `-n, --dry-run`       | 미리보기                            | false            |
 
@@ -141,6 +142,20 @@ gz-git forge from --include-subgroups --subgroup-mode flat
 # nested: 디렉토리 구조 (parent/child/repo)
 gz-git forge from --include-subgroups --subgroup-mode nested
 ```
+
+### Orphan Cleanup
+
+`--cleanup-orphans`는 `--path` 바로 아래의 디렉토리만 검사하고, 현재 `--subgroup-mode`에서 예상하지 않는
+디렉토리를 삭제합니다. 커밋하지 않은 변경과 직접 만든 디렉토리도 함께 삭제되므로 먼저 `--dry-run`으로 확인하세요.
+
+- 이름이 `.`으로 시작하는 디렉토리는 삭제하지 않습니다.
+- `--include` 같은 필터로 동기화에서 빠진 저장소도 forge 목록에 있으면 삭제하지 않습니다.
+- nested 모드에서는 forge 목록의 저장소가 들어 있는 하위 그룹 디렉토리를 통째로 보존합니다. 그 안에 남은 orphan은
+  삭제하지 않으므로 직접 정리해야 합니다.
+- nested 모드에서는 forge 저장소와 이름이 같은 최상위 디렉토리도 보존합니다. `--include-subgroups` 없이
+  받은 작업본일 수 있습니다. flat 모드로 받은 `sub-repo` 같은 디렉토리는 삭제합니다.
+- nested로 받은 디렉토리에 기본값인 flat 모드로 실행하면 하위 그룹 디렉토리가 예상 목록에 없어 안의 저장소까지 삭제됩니다.
+  모드를 바꿀 때는 커밋하지 않은 변경을 먼저 옮기세요.
 
 ## config generate
 
