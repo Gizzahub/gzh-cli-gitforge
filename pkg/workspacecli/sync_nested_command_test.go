@@ -367,3 +367,54 @@ func TestNestedSyncWritesNoMissingConfig(t *testing.T) {
 		})
 	}
 }
+
+// Planning a nested git workspace must not replace the config its directory
+// already holds, whatever the sync then does with the repository.
+func TestNestedSyncKeepsConfigInPlaceOfLink(t *testing.T) {
+	repo := testutil.TempWorktreeWithBareOrigin(t)
+	linked := "workspaces:\n" + gitWorkspace("app", repo.Origin) + "    configLink: ./shared.yaml\n"
+	two := "workspaces:\n" + nestedEntry("kids", entryRecursive) + nestedEntry("other", entryRecursive)
+	for _, tc := range []struct {
+		name    string
+		dir     string // of the config with the link
+		configs map[string]string
+		wantErr bool
+	}{
+		{name: "child", dir: "kids", configs: map[string]string{
+			".": "workspaces:\n" + nestedEntry("kids", entryRecursive), "kids": linked,
+		}},
+		{name: "grandchild", dir: "kids/sub", configs: map[string]string{
+			".": "workspaces:\n" + nestedEntry("kids", entryRecursive), "kids": "workspaces:\n" + nestedEntry("sub", entryRecursive), "kids/sub": linked,
+		}},
+		{name: "read-only above", dir: "kids/sub", configs: map[string]string{
+			".": "workspaces:\n" + nestedEntry("kids", entryReadOnly), "kids": "workspaces:\n" + nestedEntry("sub", entryRecursive), "kids/sub": linked,
+		}},
+		{name: "conflict", dir: "kids", wantErr: true, configs: map[string]string{
+			".": two, "kids": linked, "other": listRepo("app", "../kids/app", "https://example.com/else.git", ""),
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := writeNestedTree(t, tc.configs)
+			dir := filepath.Join(root, filepath.FromSlash(tc.dir))
+			writeStrategyConfig(t, filepath.Join(dir, "shared.yaml"), "repositories: []\n")
+			runGit(t, root, "clone", "-q", repo.Origin, filepath.Join(dir, "app"))
+			file := filepath.Join(dir, "app", DefaultConfigFile)
+			const own = "# mine\nrepositories: []\n"
+			writeStrategyConfig(t, file, own)
+
+			output, err := runSyncForExit(t, root)
+			if (err != nil) != tc.wantErr {
+				t.Errorf("sync error = %v, want one: %v\n%s", err, tc.wantErr, output)
+			}
+			if isLink, linkErr := config.IsConfigSymlink(file); linkErr != nil || isLink {
+				t.Errorf("config is a symlink: %v, error = %v\n%s", isLink, linkErr, output)
+			}
+			if got, readErr := os.ReadFile(file); readErr != nil || string(got) != own {
+				t.Errorf("config = %q, error = %v, want it unchanged", got, readErr)
+			}
+			if !strings.Contains(output, "Not linking") {
+				t.Errorf("output does not report the link:\n%s", output)
+			}
+		})
+	}
+}

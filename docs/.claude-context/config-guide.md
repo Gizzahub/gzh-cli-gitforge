@@ -267,12 +267,17 @@ configs nearest first, in name order within one depth.
   order, so the repository is left alone and the command exits with 1. SSH and
   HTTPS addresses of one repository count as the same URL.
 - **Missing or unreadable config**: the others are still synced, no orphan is
-  deleted in that run, and the command exits with 1. Sync creates or links
-  missing configs for the workspaces of the root only, not for deeper ones.
+  deleted in that run, and the command exits with 1. Sync creates missing
+  configs for the workspaces of the root only, not for deeper ones.
+- **`configLink`** applies to the workspaces of the root only. Further down sync
+  leaves the file that is there alone, and warns unless it is a link already.
+  The repository list that sync generates for a `forge` workspace is still
+  written at every depth, but never over a config that a user wrote.
 - **`cleanupOrphans`** applies only to the forge workspace that declares it.
 - **`--push`** includes the nested repositories that are not read-only.
 - **`--recurse-workspaces`** reads the configs inside synced repositories with
-  the same walk. They do not inherit the strategy of the config outside.
+  the same walk. They do not inherit the strategy of the config outside. The
+  config of such a repository counts as the root of the tree below it.
   `--recursive-depth` limits only this option, not nested `config` workspaces.
 - **Names**: from the second level on, the workspace of a result carries the way
   there, such as `kids/sub/app`.

@@ -201,19 +201,19 @@ func TestPlanConfigTreeKeepsSiblingsOfUnplannedConfig(t *testing.T) {
 // creates its config first. That is so for the root's own children only.
 func TestPlanConfigTreeMissingConfigInDryRun(t *testing.T) {
 	for _, tc := range []struct {
-		name, mode string
-		dryRun     bool
-		wantErr    bool
+		name, mode  string
+		dryRun      bool
+		wantMissing bool
 	}{
 		{name: "dry run", dryRun: true},
-		{name: "dry run without bootstrap", mode: "    childConfigMode: none\n", dryRun: true, wantErr: true},
-		{name: "real run", wantErr: true},
+		{name: "dry run without bootstrap", mode: "    childConfigMode: none\n", dryRun: true, wantMissing: true},
+		{name: "real run", wantMissing: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			files := map[string]string{"": "workspaces:\n" + nestedEntry("kids", tc.mode+entryRecursive)}
 			_, plan, out := planTree(t, files, nil, "", tc.dryRun)
-			if (plan.err != nil) != tc.wantErr {
-				t.Errorf("plan error = %v, want error %v\n%s", plan.err, tc.wantErr, out)
+			if plan.err != nil || (len(plan.missing) > 0) != tc.wantMissing {
+				t.Errorf("missing = %q, error = %v, want one missing: %v and no error\n%s", plan.missing, plan.err, tc.wantMissing, out)
 			}
 		})
 	}
