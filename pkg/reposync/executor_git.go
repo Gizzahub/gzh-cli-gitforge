@@ -576,9 +576,16 @@ func requireFreeCloneTarget(targetPath string) error {
 	return nil
 }
 
-// cloneIntoFreeTarget clones without ever removing the target. If files appear
-// after the check, git clone itself refuses the non-empty directory.
+// cloneIntoFreeTarget clones without removing the target first. If files appear
+// between the check and the clone, git clone itself refuses the directory.
 func cloneIntoFreeTarget(ctx context.Context, client repo.Client, opts repo.CloneOrUpdateOptions) (*repo.CloneOrUpdateResult, error) {
+	// Clone passes the destination to git as is, where "../x" is rejected as
+	// unsafe and "-x" is read as an option.
+	destination, err := filepath.Abs(opts.Destination)
+	if err != nil {
+		return nil, fmt.Errorf("resolve clone target %q: %w", opts.Destination, err)
+	}
+	opts.Destination = destination
 	if err := requireFreeCloneTarget(opts.Destination); err != nil {
 		return nil, err
 	}

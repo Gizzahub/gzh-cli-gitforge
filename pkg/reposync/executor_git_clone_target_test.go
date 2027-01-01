@@ -113,6 +113,29 @@ func TestGitExecutorClonesIntoMissingOrEmptyDirectory(t *testing.T) {
 	}
 }
 
+func TestGitExecutorClonesIntoRelativeTarget(t *testing.T) {
+	remote, _, developCommit, _ := branchResolutionFixture(t)
+
+	for _, target := range []string{filepath.Join("..", "repos", "fixture"), "-fixture"} {
+		t.Run(target, func(t *testing.T) {
+			work := filepath.Join(t.TempDir(), "work")
+			if err := os.Mkdir(work, 0o755); err != nil {
+				t.Fatalf("mkdir: %v", err)
+			}
+			t.Chdir(work)
+
+			_, err := (GitExecutor{}).runCloneOrUpdate(t.Context(), repo.NewClient(), nopGitLogger{},
+				cloneAction(remote, target, StrategyReset), RunOptions{}, NoopProgressSink{})
+			if err != nil {
+				t.Fatalf("runCloneOrUpdate() error = %v", err)
+			}
+			if got := strings.TrimSpace(gitFixture(t, filepath.Join(work, target), "rev-parse", "HEAD")); got != developCommit {
+				t.Errorf("HEAD = %s, want %s", got, developCommit)
+			}
+		})
+	}
+}
+
 func TestGitExecutorDeclaredCloneStrategyReplacesDirectory(t *testing.T) {
 	remote, _, developCommit, _ := branchResolutionFixture(t)
 	target := filepath.Join(t.TempDir(), "target")
