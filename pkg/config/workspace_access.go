@@ -361,16 +361,17 @@ func generatedListOf(configPath, owner string) bool {
 // included.
 type repositoryList struct {
 	// paths holds the path of each entry, or the name that stands in for it.
+	// `workspace sync` clones there, whatever the format of the list.
 	paths []string
-	// names holds the paths a gzh.yaml list is cloned to. They apply next to the
-	// config only: a config that takes the list from `parent:` uses paths.
+	// names holds where `workspace status` looks for the entries of a gzh.yaml
+	// list. They apply next to the config only: a config that takes the list from
+	// `parent:` uses paths.
 	names []string
 	kind  ConfigKind // of the config
 }
 
-// declaredRepositories reads the repository list of a config. A gzh.yaml list
-// has paths too, although its sync ignores them: what an entry names in either
-// way is kept.
+// declaredRepositories reads the repository list of a config. For a gzh.yaml
+// list both paths and names count, because the commands disagree on them.
 func declaredRepositories(canonicalConfig string) (repositoryList, error) {
 	// #nosec G304 -- the config readAccessConfig has just read.
 	data, err := ReadConfigFile(canonicalConfig)
@@ -398,7 +399,7 @@ func declaredRepositories(canonicalConfig string) (repositoryList, error) {
 		}
 		declared.paths = append(declared.paths, path)
 		if isGzh && repo.Name != "" {
-			// The sync joins the name as it is, a leading "/" or "~/" included.
+			// The status joins the name as it is, a leading "/" or "~/" included.
 			declared.names = append(declared.names, "./"+repo.Name)
 		}
 	}
