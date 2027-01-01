@@ -11,9 +11,12 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+
+	"github.com/gizzahub/gzh-cli-gitforge/internal/gitcmd"
 )
 
-// FileStateStore persists run state to a JSON file for resume/audit.
+// FileStateStore persists run state to a JSON file for resume/audit. It writes
+// no credentials, so a loaded RepoSpec cannot be used to clone.
 type FileStateStore struct {
 	path string
 	mu   sync.Mutex
@@ -42,7 +45,7 @@ func (s *FileStateStore) Save(ctx context.Context, state RunState) error {
 		return fmt.Errorf("create state dir: %w", err)
 	}
 
-	data, err := json.MarshalIndent(state, "", "  ")
+	data, err := json.MarshalIndent(withoutCredentials(state), "", "  ")
 	if err != nil {
 		return fmt.Errorf("marshal state: %w", err)
 	}
@@ -57,6 +60,49 @@ func (s *FileStateStore) Save(ctx context.Context, state RunState) error {
 	}
 
 	return nil
+}
+
+// withoutCredentials returns a copy of the state that is safe to write to disk.
+// It names the fields to keep, so that a field added later is not written until
+// someone has decided that it holds no secret. TargetPath stays exact because
+// resume matches repositories by it.
+func withoutCredentials(state RunState) RunState {
+	safe := RunState{Items: make([]RunStateItem, 0, len(state.Items))}
+	for _, item := range state.Items {
+		spec := item.Repo
+
+		var remotes map[string]string
+		if spec.AdditionalRemotes != nil {
+			remotes = make(map[string]string, len(spec.AdditionalRemotes))
+			for name, url := range spec.AdditionalRemotes {
+				remotes[name] = gitcmd.RedactURL(url)
+			}
+		}
+
+		safe.Items = append(safe.Items, RunStateItem{
+			Repo: RepoSpec{
+				Name:                 gitcmd.RedactText(spec.Name),
+				Description:          gitcmd.RedactText(spec.Description),
+				Provider:             spec.Provider,
+				CloneURL:             gitcmd.RedactURL(spec.CloneURL),
+				AdditionalRemotes:    remotes,
+				TargetPath:           spec.TargetPath,
+				Branch:               spec.Branch,
+				StrictBranchCheckout: spec.StrictBranchCheckout,
+				Strategy:             spec.Strategy,
+				Enabled:              spec.Enabled,
+				AssumePresent:        spec.AssumePresent,
+				Auth: AuthConfig{
+					Provider:   spec.Auth.Provider,
+					SSHKeyPath: spec.Auth.SSHKeyPath,
+					SSHPort:    spec.Auth.SSHPort,
+				},
+			},
+			Status:  item.Status,
+			Message: gitcmd.RedactText(item.Message),
+		})
+	}
+	return safe
 }
 
 // Load reads state from disk. Missing files return an empty state.
