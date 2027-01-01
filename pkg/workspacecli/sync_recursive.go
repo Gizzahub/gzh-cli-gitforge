@@ -258,7 +258,7 @@ func runChildSync(ctx context.Context, childDir string, opts recursiveSyncOpts) 
 
 // planChildWorkspaces plans the forge and git workspaces that cfg, the config
 // in childDir, declares. What it cannot plan goes to fail, and an error while
-// looking for the workspaces, which a root config only warns about, to warnUnread.
+// looking for the workspaces to warnUnread.
 func planChildWorkspaces(ctx context.Context, cfg *config.Config, childDir string, opts recursiveSyncOpts, warnUnread, fail func(format string, args ...any)) []reposync.Action {
 	if err := config.LoadWorkspaces(childDir, cfg, config.HybridMode); err != nil {
 		warnUnread("Failed to find workspaces: %v", err)

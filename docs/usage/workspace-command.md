@@ -335,6 +335,8 @@ Git 저장소를 지웁니다. 다음 경로는 지우지 않고, 남긴 이유�
 실행한 config의 `parent:`나 `type: config` workspace의 config를 읽지 못하면 `workspaces:` 전체를
 동기화하지 않습니다. 경고를 표시하고, 그 파일의 `repositories:` 목록은 동기화한 뒤 실패 종료 코드로
 끝납니다. `workspaces:`가 없어 디렉터리에서 workspace를 찾다가 그 디렉터리를 읽지 못했을 때도 같습니다.
+다만 그 목록의 전략을 읽지 못한 `parent:`에서 찾아야 하면 위에서 설명한 대로 아무것도 동기화하지 않고
+오류로 끝납니다.
 
 `type: config` workspace의 config가 다시 선언한 `type: config` workspace는 동기화하지 않습니다.
 나머지를 모두 동기화한 뒤 그 디렉터리와 따로 실행할 명령을 표시하고 실패 종료 코드로 끝납니다.
