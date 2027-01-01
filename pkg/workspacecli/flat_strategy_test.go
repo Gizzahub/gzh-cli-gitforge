@@ -116,20 +116,28 @@ func TestConfigWorkspaceStrategyForFlatChild(t *testing.T) {
 	rootFetch := &config.DefaultsConfig{Sync: &config.SyncDefaults{Strategy: "fetch"}}
 
 	for _, tc := range []struct {
-		name, child, override string
-		workspace             config.Workspace
-		defaults              *config.DefaultsConfig
-		wantPlain, wantDirect reposync.Strategy
+		name, parent, child, override string
+		workspace                     config.Workspace
+		defaults                      *config.DefaultsConfig
+		wantPlain, wantDirect         reposync.Strategy
 	}{
 		{name: "workspace fills in", workspace: config.Workspace{Sync: pull}, defaults: rootFetch, wantPlain: reposync.StrategyPull, wantDirect: reposync.StrategyRebase},
 		{name: "root defaults fill in", workspace: config.Workspace{Sync: plain}, defaults: rootFetch, wantPlain: reposync.StrategyFetch, wantDirect: reposync.StrategyRebase},
 		{name: "child declaration wins", child: "strategy: pull\n", workspace: config.Workspace{Sync: plain}, defaults: rootFetch, wantPlain: reposync.StrategyPull, wantDirect: reposync.StrategyRebase},
+		{name: "workspace wins over inherited", parent: "strategy: reset\n", workspace: config.Workspace{Sync: pull}, wantPlain: reposync.StrategyPull, wantDirect: reposync.StrategyRebase},
+		{name: "inherited wins over root defaults", parent: "strategy: pull\n", workspace: config.Workspace{Sync: plain}, defaults: rootFetch, wantPlain: reposync.StrategyPull, wantDirect: reposync.StrategyRebase},
+		{name: "child wins over workspace", parent: "strategy: reset\n", child: "strategy: fetch\n", workspace: config.Workspace{Sync: pull}, wantPlain: reposync.StrategyFetch, wantDirect: reposync.StrategyRebase},
 		{name: "override wins", child: "strategy: reset\n", override: "pull", workspace: config.Workspace{Sync: plain}, wantPlain: reposync.StrategyPull, wantDirect: reposync.StrategyPull},
 		{name: "read-only always pulls", child: "strategy: reset\n", override: "reset", workspace: config.Workspace{Sync: plain, Access: config.WorkspaceAccessReadOnly}, wantPlain: reposync.StrategyPull, wantDirect: reposync.StrategyPull},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
-			writeStrategyConfig(t, filepath.Join(root, "child", DefaultConfigFile), tc.child+flatStrategyRepos)
+			child := tc.child
+			if tc.parent != "" {
+				writeStrategyConfig(t, filepath.Join(root, DefaultConfigFile), tc.parent)
+				child = "parent: ../\n" + child
+			}
+			writeStrategyConfig(t, filepath.Join(root, "child", DefaultConfigFile), child+flatStrategyRepos)
 			ws := tc.workspace
 			ws.Path = "child"
 			cfg := &config.Config{
@@ -245,5 +253,34 @@ func TestRunChildSyncOverridesRepositoryStrategy(t *testing.T) {
 	})
 	if !work.kept(t) {
 		t.Fatalf("--strategy pull lost local work in a child config\n%s", out.String())
+	}
+}
+
+// A read-only workspace stays read-only for the configs found inside it, even
+// against --strategy reset.
+func TestSyncChildWorkspacesKeepsReadOnlyAccess(t *testing.T) {
+	for _, readOnly := range []bool{false, true} {
+		t.Run(fmt.Sprintf("readOnly=%v", readOnly), func(t *testing.T) {
+			work := localWorkFixture(t)
+			child := t.TempDir()
+			writeStrategyConfig(t, filepath.Join(child, DefaultConfigFile), "strategy: reset\n"+work.repositories("reset"))
+
+			var out bytes.Buffer
+			syncChildWorkspaces(context.Background(), reposync.ExecutionResult{
+				Succeeded: []reposync.ActionResult{{Action: reposync.Action{
+					Repo:     reposync.RepoSpec{Name: "child", TargetPath: child},
+					ReadOnly: readOnly,
+				}}},
+			}, recursiveSyncOpts{
+				MaxDepth: 1,
+				Visited:  map[string]bool{},
+				Out:      &out,
+				Strategy: "reset",
+				Parallel: 1,
+			})
+			if got := work.kept(t); got != readOnly {
+				t.Fatalf("local work kept = %v, want %v\n%s", got, readOnly, out.String())
+			}
+		})
 	}
 }

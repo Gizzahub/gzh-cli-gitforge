@@ -25,6 +25,10 @@ type ConfigData struct {
 	// StrategyDeclared reports that Plan.Options.DefaultStrategy comes from
 	// the config or its parent chain, not from the built-in reset default.
 	StrategyDeclared bool
+
+	// StrategyInherited reports that the declaration comes from the parent
+	// chain. A workspace entry naming this config is more specific than that.
+	StrategyInherited bool
 }
 
 // overrideStrategy makes strategy apply to every repository of the plan,
@@ -152,8 +156,9 @@ func (l FileSpecLoader) Load(ctx context.Context, path string) (*ConfigData, err
 				CleanupOrphans:  raw.CleanupOrphans != nil && *raw.CleanupOrphans,
 			},
 		},
-		Run:              run,
-		StrategyDeclared: declaredStrategy != "",
+		Run:               run,
+		StrategyDeclared:  declaredStrategy != "",
+		StrategyInherited: declaredStrategy != "" && raw.DeclaredStrategy() == "",
 	}
 
 	// Set defaults

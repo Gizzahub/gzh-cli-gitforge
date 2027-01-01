@@ -1422,10 +1422,12 @@ func planConfigWorkspacesWithDryRun(ctx context.Context, cfg *config.Config, con
 		// Build actions from child's repositories list
 		if len(cfgData.Plan.Input.Repos) > 0 {
 			// Read-only access and --strategy win over the child config. The
-			// workspace entry and this config only fill in for a child that
-			// declares no strategy.
+			// workspace entry fills in for a child that declares no strategy
+			// itself, ahead of one inherited through parent:. This config
+			// comes last.
 			forced := ws.Access.IsReadOnly() || strategyOverride != ""
-			if forced || !cfgData.StrategyDeclared {
+			entryDeclares := ws.Sync != nil && ws.Sync.Strategy != ""
+			if forced || !cfgData.StrategyDeclared || (cfgData.StrategyInherited && entryDeclares) {
 				strategy, err := workspaceSyncStrategy(ws, cfg, strategyOverride)
 				if err != nil {
 					return nil, fmt.Errorf("workspace '%s': %w", name, err)

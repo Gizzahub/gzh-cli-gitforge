@@ -255,13 +255,18 @@ git -C /path/to/repo config --local workflow.integrationBranch master
 1. `--strategy`
 1. 저장소 항목의 `strategy`, 그다음 `sync.strategy`
 1. 그 파일의 `strategy`, `sync.strategy`, `defaults.sync.strategy` 순서
+1. 상위 config의 `workspaces:` 항목으로 동기화되면 그 항목의 `sync.strategy`
 1. `parent:`로 이어진 상위 파일 중 값을 선언한 가장 가까운 파일
-1. 상위 config의 `workspaces:` 항목으로 동기화되면 그 항목의 `sync.strategy`, 그다음
-   상위 config의 `sync.strategy`, `defaults.sync.strategy`
+1. 상위 config의 `workspaces:` 항목으로 동기화되면 상위 config의 `sync.strategy`,
+   그다음 `defaults.sync.strategy`
 1. `reset`
 
-5번까지 찾는 동안 `parent:` 파일을 읽을 수 없거나 서로 순환하면 `reset`으로
-넘어가지 않고 오류로 끝납니다. profile의 `sync.strategy`는 `workspace sync`에 적용되지
+`--recurse-workspaces`가 저장소 안에서 찾은 config에는 상위 config의 값(5번, 7번)이
+적용되지 않습니다.
+
+그 파일에 값이 없어 찾아간 `parent:` 파일을 읽을 수 없거나 서로 순환하면, 또는
+선언된 값이 `skip`처럼 위 표에 없는 값이면 `reset`으로 넘어가지 않고 오류로
+끝납니다. `--strategy`를 주어도 마찬가지입니다. profile의 `sync.strategy`는 `workspace sync`에 적용되지
 않습니다.
 
 ## status

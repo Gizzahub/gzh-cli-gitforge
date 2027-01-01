@@ -29,6 +29,9 @@ type recursiveSyncOpts struct {
 	Strategy  string
 	Parallel  int
 	DryRun    bool
+	// ReadOnly reports that the child was synced under a read-only workspace,
+	// so everything its config lists is read-only too.
+	ReadOnly bool
 }
 
 // syncChildWorkspaces scans succeeded execution results for child workspaces
@@ -40,6 +43,7 @@ func syncChildWorkspaces(ctx context.Context, result reposync.ExecutionResult, o
 	}
 
 	var childDirs []string
+	readOnly := make(map[string]bool)
 	for _, r := range result.Succeeded {
 		targetPath := r.Action.Repo.TargetPath
 		if targetPath == "" {
@@ -58,6 +62,7 @@ func syncChildWorkspaces(ctx context.Context, result reposync.ExecutionResult, o
 		configPath := filepath.Join(absPath, DefaultConfigFile)
 		if _, err := os.Stat(configPath); err == nil {
 			childDirs = append(childDirs, absPath)
+			readOnly[absPath] = r.Action.ReadOnly
 		}
 	}
 
@@ -71,7 +76,9 @@ func syncChildWorkspaces(ctx context.Context, result reposync.ExecutionResult, o
 	}
 
 	for _, dir := range childDirs {
-		runChildSync(ctx, dir, opts)
+		childOpts := opts
+		childOpts.ReadOnly = readOnly[dir]
+		runChildSync(ctx, dir, childOpts)
 	}
 }
 
@@ -142,6 +149,10 @@ func runChildSync(ctx context.Context, childDir string, opts recursiveSyncOpts) 
 	if len(allActions) == 0 {
 		fmt.Fprintf(opts.Out, "  No repositories found in child workspace.\n")
 		return
+	}
+
+	if opts.ReadOnly {
+		markActionsReadOnly(allActions)
 	}
 
 	fmt.Fprintf(opts.Out, "  → %d repositories to sync\n", len(allActions))
