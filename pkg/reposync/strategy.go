@@ -8,6 +8,10 @@ import (
 	"strings"
 )
 
+// legacyReclone is the former name of StrategyReclone. Configs, flags and API
+// callers that still use it get the same behavior.
+const legacyReclone = "clone"
+
 // ParseStrategy converts a user-supplied string into a Strategy enum.
 func ParseStrategy(value string) (Strategy, error) {
 	if value == "" {
@@ -23,8 +27,8 @@ func ParseStrategy(value string) (Strategy, error) {
 		return StrategyFetch, nil
 	case "rebase":
 		return StrategyRebase, nil
-	case "clone":
-		return StrategyClone, nil
+	case "reclone", legacyReclone:
+		return StrategyReclone, nil
 	default:
 		return "", fmt.Errorf("unknown strategy %q", value)
 	}

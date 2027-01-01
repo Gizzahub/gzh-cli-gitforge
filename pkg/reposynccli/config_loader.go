@@ -15,6 +15,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/gizzahub/gzh-cli-gitforge/internal/gitcmd"
+	"github.com/gizzahub/gzh-cli-gitforge/pkg/cliutil"
 	"github.com/gizzahub/gzh-cli-gitforge/pkg/config"
 	"github.com/gizzahub/gzh-cli-gitforge/pkg/repository"
 	"github.com/gizzahub/gzh-cli-gitforge/pkg/reposync"
@@ -151,6 +152,7 @@ func (l FileSpecLoader) loadData(ctx context.Context, raw []byte, configPath str
 		defaultRetries = 1
 	}
 
+	cliutil.WarnRenamedStrategy(cfg.Strategy, configPath)
 	parsedStrategy, err := reposync.ParseStrategy(cfg.Strategy)
 	if err != nil {
 		return ConfigData{}, err
@@ -204,6 +206,7 @@ func (l FileSpecLoader) loadData(ctx context.Context, raw []byte, configPath str
 
 		repoStrategy := parsedStrategy
 		if repo.Strategy != "" {
+			cliutil.WarnRenamedStrategy(repo.Strategy, configPath)
 			repoStrategy, err = reposync.ParseStrategy(repo.Strategy)
 			if err != nil {
 				return ConfigData{}, fmt.Errorf("repository %s: %w", repoName, err)

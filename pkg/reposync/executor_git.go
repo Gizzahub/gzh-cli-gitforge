@@ -232,7 +232,12 @@ func describeDeleteError(targetPath string, removeErr error) string {
 }
 
 func (e GitExecutor) runCloneOrUpdate(ctx context.Context, client repo.Client, logger repo.Logger, action Action, runOpts RunOptions, sink ProgressSink) (ActionResult, error) {
-	updateStrategy := toUpdateStrategy(action)
+	updateStrategy, err := toUpdateStrategy(action)
+	if err != nil {
+		res := ActionResult{Action: action, Message: err.Error(), Error: err}
+		sink.OnComplete(res)
+		return res, err
+	}
 
 	progress := &progressAdapter{
 		sink:   sink,
@@ -286,7 +291,7 @@ func (e GitExecutor) runCloneOrUpdate(ctx context.Context, client repo.Client, l
 	}
 
 	run := client.CloneOrUpdate
-	if !replacesTarget(action) {
+	if preparation.freeTarget {
 		run = func(ctx context.Context, opts repo.CloneOrUpdateOptions) (*repo.CloneOrUpdateResult, error) {
 			return cloneIntoFreeTarget(ctx, client, opts)
 		}
@@ -355,6 +360,9 @@ func (e GitExecutor) runCloneOrUpdate(ctx context.Context, client repo.Client, l
 }
 
 type clonePreparation struct {
+	// freeTarget reports that the target holds no repository, so the clone
+	// must not delete anything that appears there.
+	freeTarget          bool
 	resolvedBranch      string
 	preUpdateCheckout   bool
 	exactBranchPrepared bool
@@ -366,7 +374,8 @@ func prepareCloneOrUpdate(ctx context.Context, client repo.Client, logger repo.L
 		err = cleanup(err)
 		return clonePreparation{}, &ActionResult{Action: action, Message: fmt.Sprintf("target inspection failed: %v", err), Error: err}
 	}
-	if !replacesTarget(action) {
+	freeTarget := strategy == repo.StrategyClone && !(existingTarget && isReclone(action.Strategy))
+	if freeTarget {
 		if err = requireFreeCloneTarget(action.Repo.TargetPath); err != nil {
 			err = cleanup(err)
 			return clonePreparation{}, &ActionResult{Action: action, Message: err.Error(), Error: err}
@@ -387,7 +396,7 @@ func prepareCloneOrUpdate(ctx context.Context, client repo.Client, logger repo.L
 		return clonePreparation{}, &ActionResult{Action: action, Message: fmt.Sprintf("configured branch resolution failed: %v", err), Error: err}
 	}
 	if !probeOrigin || branch == "" {
-		return clonePreparation{resolvedBranch: branch}, nil
+		return clonePreparation{freeTarget: freeTarget, resolvedBranch: branch}, nil
 	}
 	if err = checkoutResolvedBranchBeforeUpdate(ctx, action.Repo.TargetPath, branch, auth.Env, strategy == repo.StrategyReset); err != nil {
 		err = cleanup(fmt.Errorf("checkout configured branch %q before update: %w", branch, err))
@@ -534,12 +543,10 @@ func FormatCompactStatus(ps *PostSyncStatus) string {
 	return strings.Join(parts, "|")
 }
 
-// replacesTarget reports whether the action may go through CloneOrUpdate, which
-// deletes an existing target under StrategyClone. A planned clone only means no
-// repository was found at the target, so it may replace existing files only
-// when the clone strategy was declared for the repository.
-func replacesTarget(action Action) bool {
-	return action.Type != ActionClone || action.Strategy == StrategyClone
+// isReclone reports whether strategy may delete an existing repository and
+// clone it again. API callers can still pass the former name as a literal.
+func isReclone(strategy Strategy) bool {
+	return strategy == StrategyReclone || strategy == legacyReclone
 }
 
 // cloneTargetOccupiedError reports a clone target that holds something a clone
@@ -610,26 +617,25 @@ func cloneIntoFreeTarget(ctx context.Context, client repo.Client, opts repo.Clon
 	}, nil
 }
 
-func toUpdateStrategy(action Action) repo.UpdateStrategy {
-	// A clone action always clones; replacesTarget decides whether it may
-	// delete an existing target first.
-	if action.Type == ActionClone {
-		return repo.StrategyClone
+func toUpdateStrategy(action Action) (repo.UpdateStrategy, error) {
+	// A clone action always clones; prepareCloneOrUpdate decides whether it
+	// may delete an existing repository first.
+	if action.Type == ActionClone || isReclone(action.Strategy) {
+		return repo.StrategyClone, nil
 	}
 
 	switch action.Strategy {
 	case StrategyPull:
-		return repo.StrategyPull
+		return repo.StrategyPull, nil
 	case StrategyFetch:
-		return repo.StrategyFetch
+		return repo.StrategyFetch, nil
 	case StrategyRebase:
-		return repo.StrategyRebase
-	case StrategyClone:
-		return repo.StrategyClone
+		return repo.StrategyRebase, nil
 	case StrategyReset, "":
-		return repo.StrategyReset
+		return repo.StrategyReset, nil
 	default:
-		return repo.StrategyReset
+		// Guessing here could discard local work.
+		return "", fmt.Errorf("unknown strategy %q", action.Strategy)
 	}
 }
 

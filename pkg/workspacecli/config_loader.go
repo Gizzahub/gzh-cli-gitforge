@@ -8,6 +8,7 @@ import (
 	"fmt"
 
 	"github.com/gizzahub/gzh-cli-gitforge/internal/gitcmd"
+	"github.com/gizzahub/gzh-cli-gitforge/pkg/cliutil"
 	"github.com/gizzahub/gzh-cli-gitforge/pkg/config"
 	"github.com/gizzahub/gzh-cli-gitforge/pkg/repository"
 	"github.com/gizzahub/gzh-cli-gitforge/pkg/reposync"
@@ -46,6 +47,7 @@ func parseStrategyOverride(value string) (reposync.Strategy, error) {
 	if value == "" {
 		return "", nil
 	}
+	cliutil.WarnRenamedStrategy(value, "--strategy")
 	strategy, err := reposync.ParseStrategy(value)
 	if err != nil {
 		return "", fmt.Errorf("invalid --strategy: %w", err)
@@ -80,6 +82,7 @@ func (l FileSpecLoader) Load(ctx context.Context, path string) (*ConfigData, err
 	}
 	defaultStrategy := reposync.StrategyReset
 	if declaredStrategy != "" {
+		cliutil.WarnRenamedStrategy(declaredStrategy, path)
 		parsed, err := reposync.ParseStrategy(declaredStrategy)
 		if err != nil {
 			return nil, err
@@ -88,6 +91,7 @@ func (l FileSpecLoader) Load(ctx context.Context, path string) (*ConfigData, err
 	}
 
 	// Build repo specs
+	configPath := path
 	repos := make([]reposync.RepoSpec, 0, len(raw.Repositories))
 	for i, r := range raw.Repositories {
 		// Extract name from URL if not specified (URL presence is guaranteed by the parser)
@@ -125,6 +129,7 @@ func (l FileSpecLoader) Load(ctx context.Context, path string) (*ConfigData, err
 
 		// Per-repo strategy override
 		if declared := r.DeclaredStrategy(); declared != "" {
+			cliutil.WarnRenamedStrategy(declared, configPath)
 			parsed, err := reposync.ParseStrategy(declared)
 			if err != nil {
 				return nil, fmt.Errorf("repo %s: %w", repoName, err)

@@ -209,7 +209,7 @@ func mayBeOutdated(ctx context.Context, r reposync.ActionResult) bool {
 		return status.IsDirty
 	case reposync.StrategyRebase, reposync.StrategyFetch:
 		return status.IsDirty || !containsRemoteTarget(ctx, r.Action.Repo, status.Branch)
-	case reposync.StrategyReset, reposync.StrategyClone:
+	case reposync.StrategyReset, reposync.StrategyReclone:
 		// Both replace the working tree with the remote state.
 	}
 	return false

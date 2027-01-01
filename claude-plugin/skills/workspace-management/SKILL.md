@@ -45,7 +45,7 @@ metadata:
   description: My development workspace
 
 # Sync settings (optional)
-strategy: reset      # reset | pull | skip
+strategy: reset      # reset | pull | rebase | fetch | reclone
 parallel: 10         # concurrent workers
 maxRetries: 3        # retry failed ops
 cleanupOrphans: false

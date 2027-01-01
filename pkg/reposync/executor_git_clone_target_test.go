@@ -136,22 +136,66 @@ func TestGitExecutorClonesIntoRelativeTarget(t *testing.T) {
 	}
 }
 
-func TestGitExecutorDeclaredCloneStrategyReplacesDirectory(t *testing.T) {
-	remote, _, developCommit, _ := branchResolutionFixture(t)
-	target := filepath.Join(t.TempDir(), "target")
-	replaced := writeLocalWork(t, target, "notes.txt")
+func TestGitExecutorReclonePreservesNonGitDirectory(t *testing.T) {
+	remote, _, _, _ := branchResolutionFixture(t)
+	for _, actionType := range []ActionType{ActionClone, ActionUpdate} {
+		for _, strategy := range []Strategy{StrategyReclone, "clone"} {
+			t.Run(string(actionType)+"/"+string(strategy), func(t *testing.T) {
+				target := filepath.Join(t.TempDir(), "target")
+				kept := writeLocalWork(t, target, "notes.txt")
+				action := cloneAction(remote, target, strategy)
+				action.Type = actionType
+
+				_, err := (GitExecutor{}).runCloneOrUpdate(t.Context(), repo.NewClient(), nopGitLogger{},
+					action, RunOptions{}, NoopProgressSink{})
+				assertRefusesTarget(t, err, target)
+				assertLocalWorkKept(t, kept)
+			})
+		}
+	}
+}
+
+func TestGitExecutorRecloneReplacesRepository(t *testing.T) {
+	for _, actionType := range []ActionType{ActionClone, ActionUpdate} {
+		for _, strategy := range []Strategy{StrategyReclone, "clone"} {
+			t.Run(string(actionType)+"/"+string(strategy), func(t *testing.T) {
+				remote, target, developCommit, _ := branchResolutionFixture(t)
+				replaced := writeLocalWork(t, target, "notes.txt")
+				action := cloneAction(remote, target, strategy)
+				action.Type = actionType
+
+				_, err := (GitExecutor{}).runCloneOrUpdate(t.Context(), repo.NewClient(), nopGitLogger{},
+					action, RunOptions{}, NoopProgressSink{})
+				if err != nil {
+					t.Fatalf("runCloneOrUpdate() error = %v", err)
+				}
+				if got := strings.TrimSpace(gitFixture(t, target, "rev-parse", "HEAD")); got != developCommit {
+					t.Errorf("HEAD = %s, want %s", got, developCommit)
+				}
+				if _, err := os.Stat(replaced); !os.IsNotExist(err) {
+					t.Errorf("stat replaced file error = %v, want not exist", err)
+				}
+			})
+		}
+	}
+}
+
+func TestGitExecutorRejectsUnknownStrategy(t *testing.T) {
+	remote, target, _, _ := branchResolutionFixture(t)
+	kept := writeLocalWork(t, target, "notes.txt")
+	before := gitFixture(t, target, "rev-parse", "HEAD")
+	action := cloneAction(remote, target, "merge")
+	action.Type = ActionUpdate
 
 	_, err := (GitExecutor{}).runCloneOrUpdate(t.Context(), repo.NewClient(), nopGitLogger{},
-		cloneAction(remote, target, StrategyClone), RunOptions{}, NoopProgressSink{})
-	if err != nil {
-		t.Fatalf("runCloneOrUpdate() error = %v", err)
+		action, RunOptions{}, NoopProgressSink{})
+	if err == nil || !strings.Contains(err.Error(), `unknown strategy "merge"`) {
+		t.Errorf("error = %v, want unknown strategy", err)
 	}
-	if got := strings.TrimSpace(gitFixture(t, target, "rev-parse", "HEAD")); got != developCommit {
-		t.Errorf("HEAD = %s, want %s", got, developCommit)
+	if got := gitFixture(t, target, "rev-parse", "HEAD"); got != before {
+		t.Errorf("HEAD = %s, want unchanged %s", got, before)
 	}
-	if _, err := os.Stat(replaced); !os.IsNotExist(err) {
-		t.Errorf("stat replaced file error = %v, want not exist", err)
-	}
+	assertLocalWorkKept(t, kept)
 }
 
 // cloneHookClient runs before in place of the moment between the target check

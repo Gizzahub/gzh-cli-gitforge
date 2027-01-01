@@ -101,7 +101,7 @@ Preview Behavior:
         Files: ~3 modified, -1 deleted
 
 Config File Structure (Reference):
-  strategy: reset # reset|pull|rebase|fetch
+  strategy: reset # reset|pull|rebase|fetch|reclone
   parallel: 4
   repositories:
     - name: my-project
@@ -559,7 +559,7 @@ Config File Structure (Reference):
 	}
 
 	cmd.Flags().StringVarP(&configPath, "config", "c", "", "Path to config file (auto-detects "+DefaultConfigFile+")")
-	cmd.Flags().StringVar(&strategy, "strategy", "", "Strategy override (reset|pull|rebase|fetch)")
+	cmd.Flags().StringVar(&strategy, "strategy", "", "Strategy override (reset|pull|rebase|fetch|reclone)")
 	cmd.Flags().IntVar(&parallel, "parallel", 0, "Parallel workers (overrides config)")
 	cmd.Flags().IntVar(&maxRetries, "max-retries", 0, "Retry attempts per repo (overrides config)")
 	cmd.Flags().BoolVar(&resume, "resume", false, "Resume from previous state")
@@ -1485,6 +1485,9 @@ func workspaceSyncStrategy(ws *config.Workspace, cfg *config.Config, override re
 		return override, nil
 	}
 	if ws.Sync != nil && ws.Sync.Strategy != "" {
+		if cfg != nil {
+			cliutil.WarnRenamedStrategy(ws.Sync.Strategy, cfg.ConfigPath)
+		}
 		strategy, err := reposync.ParseStrategy(ws.Sync.Strategy)
 		if err != nil {
 			return "", err
@@ -1492,6 +1495,7 @@ func workspaceSyncStrategy(ws *config.Workspace, cfg *config.Config, override re
 		return strategy, nil
 	}
 	if cfg != nil && cfg.GetSyncStrategy() != "" {
+		cliutil.WarnRenamedStrategy(cfg.GetSyncStrategy(), cfg.ConfigPath)
 		strategy, err := reposync.ParseStrategy(cfg.GetSyncStrategy())
 		if err != nil {
 			return "", err
@@ -1774,7 +1778,11 @@ func writeRepositoriesFormatConfig(out io.Writer, parentCfg *config.Config, ws *
 	// Determine strategy string
 	strategyStr := "pull"
 	if ws.Sync != nil && ws.Sync.Strategy != "" {
-		strategyStr = ws.Sync.Strategy
+		parsed, err := reposync.ParseStrategy(ws.Sync.Strategy)
+		if err != nil {
+			return err
+		}
+		strategyStr = parsed.String()
 	}
 
 	// Determine parallel

@@ -129,7 +129,7 @@ type Profile struct {
 
 // SyncConfig holds sync command defaults.
 type SyncConfig struct {
-	Strategy       string `yaml:"strategy,omitempty"`       // pull, reset, rebase, skip, clone
+	Strategy       string `yaml:"strategy,omitempty"`       // pull, reset, rebase, skip, reclone
 	MaxRetries     int    `yaml:"maxRetries,omitempty"`     // Retry count
 	Timeout        string `yaml:"timeout,omitempty"`        // Operation timeout
 	Recursive      bool   `yaml:"recursive,omitempty"`      // Auto-sync child workspace repos
@@ -178,7 +178,7 @@ type CloneDefaults struct {
 
 // SyncDefaults holds sync-related default settings.
 type SyncDefaults struct {
-	Strategy   string `yaml:"strategy,omitempty"`   // reset, pull, rebase, fetch, skip, clone
+	Strategy   string `yaml:"strategy,omitempty"`   // reset, pull, rebase, fetch, skip, reclone
 	Parallel   int    `yaml:"parallel,omitempty"`   // Parallel workers
 	MaxRetries int    `yaml:"maxRetries,omitempty"` // Retry count
 	Timeout    string `yaml:"timeout,omitempty"`    // Operation timeout

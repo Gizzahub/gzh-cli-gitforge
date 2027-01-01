@@ -28,7 +28,7 @@ gz-git workspace init ~/mydevbox -d 3
 # Config kind 선택 (workspace 또는 repositories)
 gz-git workspace init . --kind repositories
 
-# Sync strategy 선택 (reset, pull, rebase, fetch)
+# Sync strategy 선택 (reset, pull, rebase, fetch, reclone)
 gz-git workspace init . --strategy pull
 
 # 제외 패턴
@@ -238,17 +238,22 @@ git -C /path/to/repo config --local workflow.integrationBranch master
 
 ### Strategy
 
-| Strategy | 동작                              |
-| -------- | --------------------------------- |
-| `reset`  | git fetch + reset --hard (기본값) |
-| `pull`   | git pull                          |
-| `fetch`  | git fetch만                       |
-| `rebase` | git fetch + rebase                |
-| `clone`  | 기존 폴더를 지우고 다시 clone     |
+| Strategy  | 동작                              |
+| --------- | --------------------------------- |
+| `reset`   | git fetch + reset --hard (기본값) |
+| `pull`    | git pull                          |
+| `fetch`   | git fetch만                       |
+| `rebase`  | git fetch + rebase                |
+| `reclone` | 기존 저장소를 지우고 다시 clone   |
 
-기본값인 `reset`과 `clone`은 커밋하지 않은 수정과 push하지 않은 커밋을 지웁니다. 로컬 작업이
+기본값인 `reset`과 `reclone`은 커밋하지 않은 수정과 push하지 않은 커밋을 지웁니다. 로컬 작업이
 있는 저장소에는 `pull`을 선언하세요. `--strategy`에 모르는 값을 주면 아무 저장소도
 건드리지 않고 오류로 끝납니다.
+
+어떤 strategy도 git 저장소가 아닌 폴더를 지우지 않습니다. 저장소를 받을 경로에 비어 있지 않은
+일반 폴더가 있으면 그 경로를 밝힌 오류로 끝납니다.
+
+`reclone`의 이전 이름인 `clone`도 계속 쓸 수 있지만, 이름을 바꾸라는 경고가 stderr에 나옵니다.
 
 `repositories:` 목록의 저장소에는 아래에서 먼저 나온 값을 씁니다.
 
@@ -485,7 +490,7 @@ Errors:
 
 Suggestions:
   → Add 'kind: workspace' for hierarchical config or 'kind: repositories' for flat list
-  → Add 'strategy: pull' (or reset, rebase, fetch) to specify sync behavior
+  → Add 'strategy: pull' (or reset, rebase, fetch, reclone) to specify sync behavior
 
 Found: 1 error(s)
 Error: validation failed with 1 error(s)

@@ -105,7 +105,7 @@ func (f CommandFactory) newConfigGenerateCmd() *cobra.Command {
 	cmd.Flags().IntVar(&opts.SSHPort, "ssh-port", opts.SSHPort, "Custom SSH port (0 = default 22)")
 
 	// Strategy and execution
-	cmd.Flags().StringVar(&opts.Strategy, "sync-strategy", opts.Strategy, "Sync strategy (reset, pull, rebase, fetch)")
+	cmd.Flags().StringVar(&opts.Strategy, "sync-strategy", opts.Strategy, "Sync strategy (reset, pull, rebase, fetch, reclone)")
 	cmd.Flags().IntVar(&opts.Parallel, "parallel", opts.Parallel, "Number of parallel workers")
 	cmd.Flags().IntVar(&opts.MaxRetries, "max-retries", opts.MaxRetries, "Max retry attempts")
 
@@ -147,6 +147,12 @@ func (f CommandFactory) newConfigGenerateCmd() *cobra.Command {
 // RunConfigGenerate executes the config generation logic.
 func RunConfigGenerate(cmd *cobra.Command, opts *ConfigGenerateOptions) error {
 	ctx := cmd.Context()
+
+	cliutil.WarnRenamedStrategy(opts.Strategy, "--sync-strategy")
+	strategy, err := reposync.ParseStrategy(opts.Strategy)
+	if err != nil {
+		return err
+	}
 
 	// Validate clone protocol
 	if opts.CloneProto != "ssh" && opts.CloneProto != "https" {
@@ -214,7 +220,7 @@ func RunConfigGenerate(cmd *cobra.Command, opts *ConfigGenerateOptions) error {
 		GeneratedAt:  time.Now().Format(time.RFC3339),
 		Provider:     opts.Provider,
 		Organization: opts.Organization,
-		Strategy:     opts.Strategy,
+		Strategy:     strategy.String(),
 		Parallel:     opts.Parallel,
 		MaxRetries:   opts.MaxRetries,
 		CloneProto:   opts.CloneProto,

@@ -15,6 +15,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/gizzahub/gzh-cli-gitforge/internal/safefs"
+	"github.com/gizzahub/gzh-cli-gitforge/pkg/cliutil"
 	"github.com/gizzahub/gzh-cli-gitforge/pkg/config"
 	"github.com/gizzahub/gzh-cli-gitforge/pkg/repository"
 	"github.com/gizzahub/gzh-cli-gitforge/pkg/reposync"
@@ -84,9 +85,12 @@ func (l FileSpecLoader) loadWorkspacesConfig(ctx context.Context, raw []byte, co
 		defaultStrategy = reposync.StrategyPull
 	}
 	if cfg.Sync != nil && cfg.Sync.Strategy != "" {
-		if parsed, err := reposync.ParseStrategy(cfg.Sync.Strategy); err == nil {
-			defaultStrategy = parsed
+		cliutil.WarnRenamedStrategy(cfg.Sync.Strategy, configPath)
+		parsed, err := reposync.ParseStrategy(cfg.Sync.Strategy)
+		if err != nil {
+			return ConfigData{}, fmt.Errorf("%s: %w", configPath, err)
 		}
+		defaultStrategy = parsed
 	}
 
 	defaultParallel := l.DefaultParallel
@@ -167,9 +171,12 @@ func (l FileSpecLoader) loadWorkspacesConfig(ctx context.Context, raw []byte, co
 		// Determine workspace strategy
 		wsStrategy := defaultStrategy
 		if ws.Sync != nil && ws.Sync.Strategy != "" {
-			if parsed, err := reposync.ParseStrategy(ws.Sync.Strategy); err == nil {
-				wsStrategy = parsed
+			cliutil.WarnRenamedStrategy(ws.Sync.Strategy, configPath)
+			parsed, err := reposync.ParseStrategy(ws.Sync.Strategy)
+			if err != nil {
+				return ConfigData{}, fmt.Errorf("workspace '%s' in %s: %w", name, configPath, err)
 			}
+			wsStrategy = parsed
 		}
 
 		// Resolve workspace profile (inherit from parent or use own)

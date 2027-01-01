@@ -239,7 +239,7 @@ Auto-Init Behavior:
 	// ── Sync flags (exact mirror of workspace sync) ───────────────────────────
 	cmd.Flags().StringVarP(&configPath, "config", "c", "",
 		"Path to config file (auto-detects "+DefaultConfigFile+"; skips auto-init when provided)")
-	cmd.Flags().StringVar(&strategy, "strategy", "", "Strategy override (reset|pull|rebase|fetch)")
+	cmd.Flags().StringVar(&strategy, "strategy", "", "Strategy override (reset|pull|rebase|fetch|reclone)")
 	cmd.Flags().IntVar(&parallel, "parallel", 0, "Parallel workers (overrides config)")
 	cmd.Flags().IntVar(&maxRetries, "max-retries", 0, "Retry attempts per repo (overrides config)")
 	cmd.Flags().BoolVar(&resume, "resume", false, "Resume from previous state")

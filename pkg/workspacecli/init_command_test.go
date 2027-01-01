@@ -354,6 +354,8 @@ func TestIsValidStrategy(t *testing.T) {
 		{"", false},
 		{"invalid", false},
 		{"rebase", true},
+		{"reclone", true},
+		{"clone", false},
 		{"merge", false},
 	}
 

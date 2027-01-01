@@ -203,7 +203,7 @@ func TestGitExecutorFailsBeforeResetWhenResolvedBranchIsInLinkedWorktree(t *test
 	}
 }
 
-func TestGitExecutorCloneStrategyProbesConfiguredCloneURL(t *testing.T) {
+func TestGitExecutorRecloneProbesConfiguredCloneURL(t *testing.T) {
 	remote, _, developCommit, _ := branchResolutionFixture(t)
 	root := t.TempDir()
 	wrongRemote := filepath.Join(root, "wrong.git")
@@ -212,7 +212,7 @@ func TestGitExecutorCloneStrategyProbesConfiguredCloneURL(t *testing.T) {
 	gitOK(t, root, "clone", wrongRemote, target)
 
 	_, err := (GitExecutor{}).runCloneOrUpdate(t.Context(), repo.NewClient(), nopGitLogger{}, Action{
-		Type: ActionUpdate, Strategy: StrategyClone,
+		Type: ActionUpdate, Strategy: StrategyReclone,
 		Repo: RepoSpec{Name: "fixture", CloneURL: remote, TargetPath: target, Branch: "develop,master"},
 	}, RunOptions{}, NoopProgressSink{})
 	if err != nil {

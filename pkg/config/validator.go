@@ -41,12 +41,13 @@ var (
 
 	// validSyncStrategies lists supported sync strategies.
 	validSyncStrategies = map[string]bool{
-		"pull":   true,
-		"reset":  true,
-		"skip":   true,
-		"rebase": true,
-		"clone":  true,
-		"fetch":  true,
+		"pull":    true,
+		"reset":   true,
+		"skip":    true,
+		"rebase":  true,
+		"reclone": true,
+		"clone":   true, // former name of reclone
+		"fetch":   true,
 	}
 )
 
@@ -133,7 +134,7 @@ func (v *Validator) ValidateSyncConfig(s *SyncConfig) error {
 
 	// Validate strategy if set
 	if s.Strategy != "" && !validSyncStrategies[s.Strategy] {
-		return fmt.Errorf("invalid sync strategy '%s': must be pull, reset, rebase, skip, clone, or fetch", s.Strategy)
+		return fmt.Errorf("invalid sync strategy '%s': must be pull, reset, rebase, skip, reclone, or fetch", s.Strategy)
 	}
 
 	// Validate max retries if set

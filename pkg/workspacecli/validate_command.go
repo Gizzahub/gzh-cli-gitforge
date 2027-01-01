@@ -525,13 +525,19 @@ func validateStrategy(config map[string]any, result *ValidationResult) {
 	strategy, ok := config["strategy"]
 	if !ok {
 		result.Suggestions = append(result.Suggestions,
-			"Add 'strategy: pull' (or reset, rebase, fetch) to specify sync behavior")
+			"Add 'strategy: pull' (or reset, rebase, fetch, reclone) to specify sync behavior")
 		return
 	}
 
 	strategyStr, ok := strategy.(string)
 	if !ok {
 		result.Errors = append(result.Errors, "'strategy' must be a string")
+		return
+	}
+
+	if strategyStr == "clone" {
+		result.Warnings = append(result.Warnings,
+			"'strategy: clone' is deprecated, use 'strategy: reclone' instead")
 		return
 	}
 

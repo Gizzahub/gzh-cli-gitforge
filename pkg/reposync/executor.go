@@ -50,5 +50,13 @@ const (
 	StrategyPull   Strategy = "pull"
 	StrategyFetch  Strategy = "fetch"
 	StrategyRebase Strategy = "rebase"
-	StrategyClone  Strategy = "clone"
+
+	// StrategyReclone deletes an existing repository and clones it again. It
+	// never deletes a directory that is not a git repository.
+	StrategyReclone Strategy = "reclone"
+
+	// StrategyClone is the former name of StrategyReclone.
+	//
+	// Deprecated: use StrategyReclone.
+	StrategyClone = StrategyReclone
 )
