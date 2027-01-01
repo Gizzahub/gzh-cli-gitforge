@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -166,8 +167,11 @@ func TestFindOrphans(t *testing.T) {
 	if err := os.MkdirAll(desiredPath, 0o755); err != nil {
 		t.Fatalf("mkdir desired repo: %v", err)
 	}
-	if err := os.MkdirAll(filepath.Join(root, "orphan"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "orphan", ".git"), 0o755); err != nil {
 		t.Fatalf("mkdir orphan: %v", err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "notes"), 0o755); err != nil {
+		t.Fatalf("mkdir notes: %v", err)
 	}
 	if err := os.MkdirAll(filepath.Join(root, ".hidden"), 0o755); err != nil {
 		t.Fatalf("mkdir hidden: %v", err)
@@ -175,10 +179,11 @@ func TestFindOrphans(t *testing.T) {
 
 	repos := []RepoSpec{{Name: "repo1", TargetPath: desiredPath}}
 
-	actions, err := findOrphans(context.Background(), []string{root}, repos)
+	orphans, err := findOrphans(context.Background(), []string{root}, repos)
 	if err != nil {
 		t.Fatalf("findOrphans() error = %v", err)
 	}
+	actions := orphans.Actions
 	if len(actions) != 1 {
 		t.Fatalf("expected 1 orphan action, got %d", len(actions))
 	}
@@ -187,5 +192,9 @@ func TestFindOrphans(t *testing.T) {
 	}
 	if actions[0].Repo.TargetPath != filepath.Join(root, "orphan") {
 		t.Fatalf("unexpected orphan target: %q", actions[0].Repo.TargetPath)
+	}
+	want := []KeptDirectory{{Path: filepath.Join(root, "notes"), Reason: "not a git repository"}}
+	if !slices.Equal(orphans.Kept, want) {
+		t.Errorf("kept = %+v, want %+v", orphans.Kept, want)
 	}
 }

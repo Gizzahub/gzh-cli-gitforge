@@ -187,16 +187,16 @@ func (p *ForgePlanner) Plan(ctx context.Context, req PlanRequest) (Plan, error) 
 		})
 	}
 
-	// Handle orphan cleanup if enabled
+	plan := Plan{Actions: actions}
 	if req.Options.CleanupOrphans && len(req.Options.Roots) > 0 {
-		orphanActions, err := p.planOrphanCleanup(repos, req.Options.Roots)
+		orphans, err := p.planOrphanCleanup(repos, req.Options.Roots)
 		if err != nil {
 			return Plan{}, err
 		}
-		actions = append(actions, orphanActions...)
+		plan.addAll(orphans)
 	}
 
-	return Plan{Actions: actions}, nil
+	return plan, nil
 }
 
 // filterRepos filters repositories based on configuration.
@@ -358,32 +358,33 @@ func (p *ForgePlanner) stripOrgPrefix(fullName string) string {
 	return strings.Join(parts[1:], "/")
 }
 
-// planOrphanCleanup identifies directories that should be deleted. It fails
-// without planning any deletion when a repository has no valid target path,
-// because the set of expected directories would then be incomplete. It fails the
+// planOrphanCleanup plans the deletion of unexpected git repositories and reports
+// other unexpected directories as kept. It fails without planning any deletion
+// when a repository has no valid target path, because the set of expected
+// directories would then be incomplete. It fails the
 // same way when a root does not say which directory is meant: the entries would
 // be listed in one directory and deleted from another.
 //
 // Only the direct children of each root are candidates. A directory that
 // contains an expected repository, such as a subgroup in nested mode, is kept
 // whole: an orphan next to that repository is not reported.
-func (p *ForgePlanner) planOrphanCleanup(repos []*provider.Repository, roots []string) ([]Action, error) {
+func (p *ForgePlanner) planOrphanCleanup(repos []*provider.Repository, roots []string) (Plan, error) {
 	for _, root := range roots {
 		if err := checkCleanupPath(root); err != nil {
-			return nil, fmt.Errorf("orphan cleanup root: %w", err)
+			return Plan{}, fmt.Errorf("orphan cleanup root: %w", err)
 		}
 	}
 
 	keepNames, err := p.expectedTopLevelNames(repos)
 	if err != nil {
-		return nil, err
+		return Plan{}, err
 	}
 	keepDirs, err := p.expectedDirs(repos)
 	if err != nil {
-		return nil, err
+		return Plan{}, err
 	}
 
-	var deleteActions []Action
+	var orphans Plan
 
 	for _, root := range roots {
 		entries, err := os.ReadDir(root)
@@ -403,32 +404,15 @@ func (p *ForgePlanner) planOrphanCleanup(repos []*provider.Repository, roots []s
 			dirPath := filepath.Join(root, entry.Name())
 			same, err := isAnyOf(dirPath, keepDirs)
 			if err != nil {
-				return nil, err
+				return Plan{}, err
 			}
-			if same {
-				continue
+			if !same {
+				orphans.addOrphan(dirPath, "orphan: not in organization repository list", "forge:"+p.provider.Name())
 			}
-
-			reason := "orphan: not in organization repository list"
-			gitDir := filepath.Join(dirPath, ".git")
-			if _, err := os.Stat(gitDir); err != nil {
-				// No .git — likely a leftover from a partial deletion
-				reason = "orphan: leftover directory (no .git)"
-			}
-
-			deleteActions = append(deleteActions, Action{
-				Repo: RepoSpec{
-					Name:       entry.Name(),
-					TargetPath: dirPath,
-				},
-				Type:      ActionDelete,
-				Reason:    reason,
-				PlannedBy: "forge:" + p.provider.Name(),
-			})
 		}
 	}
 
-	return deleteActions, nil
+	return orphans, nil
 }
 
 // expectedTopLevelNames returns the names directly below a root that orphan

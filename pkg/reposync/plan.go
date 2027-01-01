@@ -36,6 +36,16 @@ type PlanInput struct {
 // Details will be expanded as the orchestration logic lands.
 type Plan struct {
 	Actions []Action
+	// Kept lists the unexpected directories that orphan cleanup leaves in place.
+	// They are not actions, because the actions also serve as the list of
+	// repositories.
+	Kept []KeptDirectory
+}
+
+// KeptDirectory is a directory that orphan cleanup found but does not delete.
+type KeptDirectory struct {
+	Path   string
+	Reason string
 }
 
 // RepoSpec describes a repository to manage.

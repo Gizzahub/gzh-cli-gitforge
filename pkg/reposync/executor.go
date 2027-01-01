@@ -15,6 +15,8 @@ type ExecutionResult struct {
 	Succeeded []ActionResult
 	Failed    []ActionResult
 	Skipped   []ActionResult
+	// Kept lists the directories that orphan cleanup left in place.
+	Kept []KeptDirectory
 }
 
 // ActionResult is a per-repo outcome.

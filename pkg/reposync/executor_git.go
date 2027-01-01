@@ -174,6 +174,11 @@ func (e GitExecutor) executeOne(ctx context.Context, client repo.Client, logger 
 			sink.OnComplete(res)
 			return res, err
 		}
+		if err := checkDeleteTarget(action.Repo.TargetPath); err != nil {
+			res := ActionResult{Action: action, Message: "delete refused", Error: err}
+			sink.OnComplete(res)
+			return res, err
+		}
 		if err := os.RemoveAll(action.Repo.TargetPath); err != nil {
 			msg := describeDeleteError(action.Repo.TargetPath, err)
 			res := ActionResult{Action: action, Message: msg, Error: err}
@@ -760,6 +765,20 @@ func resolveConfiguredBranchWithRetries(ctx context.Context, targetPath, cloneUR
 		}
 	}
 	return "", err
+}
+
+// checkDeleteTarget refuses to delete a directory that is not a git repository.
+// The planner already leaves those out, but the directory can change before the
+// plan runs. A missing target is fine, because there is nothing left to delete.
+func checkDeleteTarget(targetPath string) error {
+	exists, isGitRepo, err := inspectTarget(targetPath)
+	if err != nil {
+		return err
+	}
+	if exists && !isGitRepo {
+		return fmt.Errorf("refusing to delete %q: not a git repository", targetPath)
+	}
+	return nil
 }
 
 func inspectTarget(targetPath string) (exists, isGitRepo bool, err error) {

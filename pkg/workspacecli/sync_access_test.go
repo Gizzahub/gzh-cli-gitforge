@@ -209,8 +209,10 @@ func TestWorkspaceSyncOrphanCleanup(t *testing.T) {
 		name, orgAccess, root, outer, child string
 		kept                                bool
 		warning                             string
+		folder                              bool // the orphan is no git repository
 	}{
 		{name: "plain orphan"},
+		{name: "folder without a repository", folder: true, kept: true, warning: "not a git repository"},
 		{name: "orphan in the generated list", child: generated},
 		{name: "read-only workspace cleans up after itself", orgAccess: "read-only"},
 		{name: "entry that syncs nothing", root: "  mine:\n    path: org/old\n", kept: true, warning: "declares a workspace there"},
@@ -234,6 +236,11 @@ func TestWorkspaceSyncOrphanCleanup(t *testing.T) {
 			root := filepath.Join(top, "root")
 			orphan := filepath.Join(root, "org", "old")
 			writeStrategyConfig(t, filepath.Join(orphan, "notes.txt"), "orphan\n")
+			if !tc.folder {
+				if err := os.Mkdir(filepath.Join(orphan, ".git"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
 			if tc.outer != "" {
 				writeStrategyConfig(t, filepath.Join(top, DefaultConfigFile), tc.outer)
 			}

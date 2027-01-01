@@ -144,7 +144,11 @@ Note: GitLab and Gitea do not provide language info via API; --language may not 
 	cmd.Flags().BoolVar(&opts.IncludeArchived, "include-archived", false, "Include archived repositories")
 	cmd.Flags().BoolVar(&opts.IncludeForks, "include-forks", false, "Include forked repositories")
 	cmd.Flags().BoolVar(&opts.IncludePrivate, "include-private", true, "Include private repositories")
-	cmd.Flags().BoolVar(&opts.CleanupOrphans, "cleanup-orphans", false, "Delete directories directly under --path that the current subgroup mode does not expect")
+	cmd.Flags().BoolVar(&opts.CleanupOrphans, "delete-orphans", false, "Delete git repositories directly under --path that the current subgroup mode does not expect (other directories are kept)")
+	cmd.Flags().BoolVar(&opts.CleanupOrphans, "cleanup-orphans", false, "deprecated: use --delete-orphans")
+	if err := cmd.Flags().MarkDeprecated("cleanup-orphans", "use --delete-orphans instead"); err != nil {
+		panic(err)
+	}
 
 	// GitLab specific
 	cmd.Flags().BoolVar(&opts.IncludeSubgroups, "include-subgroups", false, "Include subgroups (GitLab only)")
@@ -290,6 +294,9 @@ func (f CommandFactory) runFromForge(cmd *cobra.Command, opts *FromForgeOptions)
 	// Print summary
 	fmt.Fprintf(cmd.OutOrStdout(), "\nSync completed: %d succeeded, %d failed, %d skipped\n",
 		len(result.Succeeded), len(result.Failed), len(result.Skipped))
+	for _, kept := range result.Kept {
+		fmt.Fprintf(cmd.OutOrStdout(), "⚠️  Keeping '%s': %s\n", kept.Path, kept.Reason)
+	}
 
 	if failed := len(result.Failed); failed > 0 {
 		total := failed + len(result.Succeeded) + len(result.Skipped)

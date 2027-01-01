@@ -1275,6 +1275,9 @@ func planForgeWorkspaces(ctx context.Context, cfg *config.Config, enclosing []st
 		}
 
 		fmt.Fprintf(out, "  → Found %d repositories\n", len(plan.Actions))
+		for _, kept := range plan.Kept {
+			fmt.Fprintf(out, "  ⚠️  Keeping '%s': %s\n", kept.Path, kept.Reason)
+		}
 
 		// Handle config: either create symlink (configLink) or write child config
 		if ws.ConfigLink != "" {

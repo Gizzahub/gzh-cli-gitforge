@@ -47,15 +47,16 @@ func (FSPlanner) Plan(ctx context.Context, req PlanRequest) (Plan, error) {
 		actions = append(actions, action)
 	}
 
+	plan := Plan{Actions: actions}
 	if req.Options.CleanupOrphans && len(req.Options.Roots) > 0 {
-		orphanActions, err := findOrphans(ctx, req.Options.Roots, req.Input.Repos)
+		orphans, err := findOrphans(ctx, req.Options.Roots, req.Input.Repos)
 		if err != nil {
 			return Plan{}, err
 		}
-		actions = append(actions, orphanActions...)
+		plan.addAll(orphans)
 	}
 
-	return Plan{Actions: actions}, nil
+	return plan, nil
 }
 
 func planForRepo(repo RepoSpec) Action {
@@ -110,28 +111,58 @@ func planForRepo(repo RepoSpec) Action {
 	}
 }
 
-// findOrphans plans the deletion of the directories directly below the roots that
-// neither are nor lead to an expected repository. Directories are compared by
-// identity, because a root and a target path can spell the same one differently.
+// addOrphan plans the deletion of an unexpected directory if it is a git
+// repository. Anything else may be the user's own folder, so it is only reported.
+func (p *Plan) addOrphan(path, reason, plannedBy string) {
+	_, isRepo, err := inspectTarget(path)
+	if err != nil {
+		p.Kept = append(p.Kept, KeptDirectory{
+			Path:   path,
+			Reason: fmt.Sprintf("cannot tell whether it is a git repository: %v", err),
+		})
+		return
+	}
+	if !isRepo {
+		p.Kept = append(p.Kept, KeptDirectory{Path: path, Reason: "not a git repository"})
+		return
+	}
+	p.Actions = append(p.Actions, Action{
+		Repo:      RepoSpec{Name: filepath.Base(path), TargetPath: path},
+		Type:      ActionDelete,
+		Reason:    reason,
+		PlannedBy: plannedBy,
+	})
+}
+
+// addAll appends the actions and the kept directories of other.
+func (p *Plan) addAll(other Plan) {
+	p.Actions = append(p.Actions, other.Actions...)
+	p.Kept = append(p.Kept, other.Kept...)
+}
+
+// findOrphans plans the deletion of the git repositories directly below the roots
+// that neither are nor lead to an expected repository, and reports the other
+// unexpected directories as kept. Directories are compared by identity, because a
+// root and a target path can spell the same one differently.
 //
 // Every path is checked before a root is listed, and a path that leaves open which
 // directory is meant fails the whole cleanup. Roots are listed as they were given,
 // because rewriting one could open a directory nobody asked to clean up.
-func findOrphans(ctx context.Context, roots []string, repos []RepoSpec) ([]Action, error) {
+func findOrphans(ctx context.Context, roots []string, repos []RepoSpec) (Plan, error) {
 	for _, root := range roots {
 		if err := checkCleanupPath(root); err != nil {
-			return nil, fmt.Errorf("orphan cleanup root: %w", err)
+			return Plan{}, fmt.Errorf("orphan cleanup root: %w", err)
 		}
 	}
 	keepDirs, err := repoDirs(repos)
 	if err != nil {
-		return nil, err
+		return Plan{}, err
 	}
 
-	var actions []Action
+	var orphans Plan
 	for _, root := range roots {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return Plan{}, err
 		}
 
 		entries, err := os.ReadDir(root)
@@ -147,25 +178,15 @@ func findOrphans(ctx context.Context, roots []string, repos []RepoSpec) ([]Actio
 			path := filepath.Join(root, name)
 			keep, err := isAnyOf(path, keepDirs)
 			if err != nil {
-				return nil, err
+				return Plan{}, err
 			}
-			if keep {
-				continue
+			if !keep {
+				orphans.addOrphan(path, "orphan repository", "fs")
 			}
-
-			actions = append(actions, Action{
-				Repo: RepoSpec{
-					Name:       name,
-					TargetPath: path,
-				},
-				Type:      ActionDelete,
-				Reason:    "orphan directory",
-				PlannedBy: "fs",
-			})
 		}
 	}
 
-	return actions, nil
+	return orphans, nil
 }
 
 // checkCleanupPath rejects a path that does not say which directory is meant. An

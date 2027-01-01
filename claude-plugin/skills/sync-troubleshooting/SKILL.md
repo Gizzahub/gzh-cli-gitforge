@@ -534,7 +534,7 @@ git reset --hard origin/main
 git clean -fd
 
 # All repos (via gz-git)
-gz-git sync from-forge --strategy reset --cleanup-orphans ...
+gz-git sync from-forge --strategy reset --delete-orphans ...
 ```
 
 ### Sync Fresh Start

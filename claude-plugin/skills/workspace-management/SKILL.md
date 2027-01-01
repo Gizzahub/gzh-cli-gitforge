@@ -156,7 +156,7 @@ gz-git workspace sync --strategy reset
 
 - **Missing repos**: Clone from URL
 - **Existing repos**: Pull/reset based on strategy
-- **Orphans**: Optionally remove (if `cleanupOrphans: true`)
+- **Orphans**: Optionally remove git repositories (if `cleanupOrphans: true`); folders without `.git` are kept
 
 ______________________________________________________________________
 

@@ -92,7 +92,9 @@ func (o *Orchestrator) Run(ctx context.Context, req RunRequest) (ExecutionResult
 		progress = NoopProgressSink{}
 	}
 
-	return o.Executor.Execute(ctx, plan, req.RunOptions, progress, stateStore)
+	result, err := o.Executor.Execute(ctx, plan, req.RunOptions, progress, stateStore)
+	result.Kept = plan.Kept
+	return result, err
 }
 
 func filterCompleted(plan Plan, previous RunState) Plan {
@@ -117,5 +119,5 @@ func filterCompleted(plan Plan, previous RunState) Plan {
 		}
 	}
 
-	return Plan{Actions: remaining}
+	return Plan{Actions: remaining, Kept: plan.Kept}
 }

@@ -108,9 +108,9 @@ func TestFSPlanner_OrphanCleanupChecksAllRootsFirst(t *testing.T) {
 	mkLocalRepos(t, root, []string{"repo", "gone"})
 
 	repos := []RepoSpec{{Name: "repo", TargetPath: filepath.Join(root, "repo")}}
-	actions, err := findOrphans(context.Background(), []string{root, ""}, repos)
-	if err == nil || len(actions) != 0 {
-		t.Errorf("findOrphans() = %v, %v, want no actions and an error", actions, err)
+	orphans, err := findOrphans(context.Background(), []string{root, ""}, repos)
+	if err == nil || len(orphans.Actions) != 0 {
+		t.Errorf("findOrphans() = %v, %v, want no actions and an error", orphans, err)
 	}
 }
 

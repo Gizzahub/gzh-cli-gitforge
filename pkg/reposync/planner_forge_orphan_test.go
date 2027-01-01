@@ -43,11 +43,11 @@ func TestForgePlanner_OrphanCleanupBySubgroupMode(t *testing.T) {
 			local:   []string{"api", "sub/web"},
 		},
 		{
-			name:  "nested deletes a top-level directory without expected repositories",
+			name:  "nested deletes only a repository at the top level",
 			mode:  "nested",
 			forge: []string{"org/sub/repo"},
-			local: []string{"sub/repo", "gone/repo", "subgroup/repo"},
-			want:  []string{"gone", "subgroup"},
+			local: []string{"sub/repo", "gone", "subgroup/repo"},
+			want:  []string{"gone"},
 		},
 		{
 			name:  "nested leaves an orphan inside an expected subgroup",
@@ -62,11 +62,11 @@ func TestForgePlanner_OrphanCleanupBySubgroupMode(t *testing.T) {
 			local: []string{"sub/repo", "repo"},
 		},
 		{
-			name:  "flat keeps joined names and deletes orphans",
+			name:  "flat keeps joined names and the subgroups of nested mode",
 			mode:  "flat",
 			forge: []string{"org/sub/repo", "org/top"},
 			local: []string{"sub-repo", "top", "gone", "sub/repo"},
-			want:  []string{"gone", "sub"},
+			want:  []string{"gone"},
 		},
 	}
 

@@ -56,7 +56,7 @@ gz-git forge from \
 | `--subgroup-mode`     | flat, nested                        | flat             |
 | `--include`           | Repo name/full path regex 포함 필터 | -                |
 | `--exclude`           | Repo name/full path regex 제외 필터 | -                |
-| `--cleanup-orphans`   | 예상하지 않는 최상위 디렉토리 삭제  | false            |
+| `--delete-orphans`    | 예상 밖의 최상위 Git 저장소 삭제    | false            |
 | `-j, --parallel`      | 병렬 처리 수                        | 10               |
 | `-n, --dry-run`       | 미리보기                            | false            |
 
@@ -145,9 +145,12 @@ gz-git forge from --include-subgroups --subgroup-mode nested
 
 ### Orphan Cleanup
 
-`--cleanup-orphans`는 `--path` 바로 아래의 디렉토리만 검사하고, 현재 `--subgroup-mode`에서 예상하지 않는
-디렉토리를 삭제합니다. 커밋하지 않은 변경과 직접 만든 디렉토리도 함께 삭제되므로 먼저 `--dry-run`으로 확인하세요.
+`--delete-orphans`는 `--path` 바로 아래의 디렉토리만 검사하고, 현재 `--subgroup-mode`에서 예상하지 않는
+Git 저장소를 삭제합니다. 커밋하지 않은 변경과 push하지 않은 커밋도 함께 사라지므로 먼저 `--dry-run`으로 확인하세요.
+이전 이름인 `--cleanup-orphans`도 같은 동작을 하지만 더 이상 권장하지 않습니다.
 
+- `.git`이 없는 디렉토리는 삭제하지 않고, 남긴 경로를 `Keeping '<경로>': not a git repository`로 표시합니다. 직접 만든
+  폴더일 수 있기 때문입니다. 삭제하다 만 디렉토리에 `.git`이 없으면 이것도 남으므로 직접 정리해야 합니다.
 - 이름이 `.`으로 시작하는 디렉토리는 삭제하지 않습니다.
 - `--include` 같은 필터로 동기화에서 빠진 저장소도 forge 목록에 있으면 삭제하지 않습니다.
 - nested 모드에서는 forge 목록의 저장소가 들어 있는 하위 그룹 디렉토리를 통째로 보존합니다. 그 안에 남은 orphan은
@@ -157,9 +160,9 @@ gz-git forge from --include-subgroups --subgroup-mode nested
 - `--path`가 어느 디렉토리인지 분명하지 않아도 오류로 끝납니다. 빈 값, `~`로 시작하는 값(shell이 확장하지 않은 경우),
   `..`이 심볼릭 링크 뒤에 와서 정리한 경로와 다른 디렉토리를 가리키는 값이 해당합니다.
 - nested 모드에서는 forge 저장소와 이름이 같은 최상위 디렉토리도 보존합니다. `--include-subgroups` 없이
-  받은 작업본일 수 있습니다. flat 모드로 받은 `sub-repo` 같은 디렉토리는 삭제합니다.
-- nested로 받은 디렉토리에 기본값인 flat 모드로 실행하면 하위 그룹 디렉토리가 예상 목록에 없어 안의 저장소까지 삭제됩니다.
-  모드를 바꿀 때는 커밋하지 않은 변경을 먼저 옮기세요.
+  받은 작업본일 수 있습니다. flat 모드로 받은 `sub-repo` 같은 저장소는 삭제합니다. flat에서 nested로 바꿀 때는
+  커밋하지 않은 변경을 먼저 옮기세요.
+- nested로 받은 디렉토리에 기본값인 flat 모드로 실행하면 하위 그룹 디렉토리에는 `.git`이 없으므로 안의 저장소와 함께 남습니다.
 
 ## config generate
 
@@ -349,7 +352,7 @@ gz-git workspace sync --strategy pull
 - `forge status`는 문제가 있는 저장소를 찾아도 종료 코드가 `0`이므로, 종료 코드 대신 JSON 결과로 판단합니다.
 - 최신이거나 뒤처지기만 한 저장소, 아직 clone하지 않은 저장소만 있을 때 동기화합니다. 그 밖의 저장소가 하나라도 있으면 전체를 동기화하지 않고 종료 코드 `1`로 끝납니다.
 - `--strategy pull`을 빼지 마세요. config에 `reset`이 선언돼 있으면 이 검사로 찾지 못하는 로컬 커밋까지 지울 수 있습니다. 체크아웃하지 않은 branch의 커밋과, 원격 branch가 삭제된 branch의 커밋이 그런 경우입니다.
-- forge workspace에 `sync.cleanupOrphans: true`가 있으면 정기 실행 전에 끄세요. forge 목록에 없는 디렉터리를 `--strategy pull`이어도 확인 없이 통째로 지우므로, 커밋하지 않은 수정과 push하지 않은 커밋도 사라집니다. 지울 디렉터리는 이 검사에 나오지 않습니다. 정리가 필요하면 `gz-git workspace sync --dry-run`으로 대상을 확인한 뒤 직접 실행합니다. 지우지 않는 경로는 [workspace 문서](workspace-command.md)에 있습니다.
+- forge workspace에 `sync.cleanupOrphans: true`가 있으면 정기 실행 전에 끄세요. forge 목록에 없는 Git 저장소를 `--strategy pull`이어도 확인 없이 통째로 지우므로, 커밋하지 않은 수정과 push하지 않은 커밋도 사라집니다. 지울 저장소는 이 검사에 나오지 않습니다. 정리가 필요하면 `gz-git workspace sync --dry-run`으로 대상을 확인한 뒤 직접 실행합니다. 지우지 않는 경로는 [workspace 문서](workspace-command.md)에 있습니다.
 - 추적하지 않는 파일이 있는 저장소도 막습니다. `pull`은 이런 저장소를 건너뛰고도 종료 코드 `0`으로 끝나므로, 막지 않으면 뒤처진 상태를 알 수 없습니다. 남겨 둘 파일은 `.gitignore`에 추가합니다.
 
 ### 3. Profile과 함께 사용

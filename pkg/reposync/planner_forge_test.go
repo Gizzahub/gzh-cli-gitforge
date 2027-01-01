@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/gizzahub/gzh-cli-gitforge/pkg/provider"
@@ -535,26 +536,25 @@ func TestForgePlanner_planOrphanCleanup(t *testing.T) {
 		p := &mockForgeProvider{name: "github"}
 		planner := NewForgePlanner(p, ForgePlannerConfig{TargetPath: tmpDir})
 
-		actions, err := planner.planOrphanCleanup(repos, []string{tmpDir})
+		orphans, err := planner.planOrphanCleanup(repos, []string{tmpDir})
 		if err != nil {
 			t.Fatal(err)
 		}
 
-		if len(actions) != 1 {
-			t.Fatalf("expected 1 orphan action, got %d", len(actions))
+		if len(orphans.Actions) != 1 {
+			t.Fatalf("expected 1 orphan action, got %d", len(orphans.Actions))
 		}
-		if actions[0].Type != ActionDelete {
-			t.Errorf("expected delete action, got %s", actions[0].Type)
+		if orphans.Actions[0].Type != ActionDelete {
+			t.Errorf("expected delete action, got %s", orphans.Actions[0].Type)
 		}
-		if actions[0].Repo.Name != "orphan-repo" {
-			t.Errorf("expected orphan-repo, got %s", actions[0].Repo.Name)
+		if orphans.Actions[0].Repo.Name != "orphan-repo" {
+			t.Errorf("expected orphan-repo, got %s", orphans.Actions[0].Repo.Name)
 		}
 	})
 
-	t.Run("detects leftover directory without .git", func(t *testing.T) {
+	t.Run("keeps and reports a directory without .git", func(t *testing.T) {
 		tmpDir := t.TempDir()
 
-		// Create directory without .git (leftover from partial deletion)
 		leftoverDir := filepath.Join(tmpDir, "leftover-repo")
 		if err := os.MkdirAll(leftoverDir, 0o755); err != nil {
 			t.Fatal(err)
@@ -567,19 +567,17 @@ func TestForgePlanner_planOrphanCleanup(t *testing.T) {
 		p := &mockForgeProvider{name: "github"}
 		planner := NewForgePlanner(p, ForgePlannerConfig{TargetPath: tmpDir})
 
-		actions, err := planner.planOrphanCleanup([]*provider.Repository{}, []string{tmpDir})
+		orphans, err := planner.planOrphanCleanup([]*provider.Repository{}, []string{tmpDir})
 		if err != nil {
 			t.Fatal(err)
 		}
 
-		if len(actions) != 1 {
-			t.Fatalf("expected 1 action for leftover dir, got %d", len(actions))
+		if len(orphans.Actions) != 0 {
+			t.Fatalf("expected no action for a directory without .git, got %+v", orphans.Actions)
 		}
-		if actions[0].Type != ActionDelete {
-			t.Errorf("expected delete action, got %s", actions[0].Type)
-		}
-		if actions[0].Reason != "orphan: leftover directory (no .git)" {
-			t.Errorf("expected leftover reason, got %q", actions[0].Reason)
+		want := []KeptDirectory{{Path: leftoverDir, Reason: "not a git repository"}}
+		if !slices.Equal(orphans.Kept, want) {
+			t.Errorf("kept = %+v, want %+v", orphans.Kept, want)
 		}
 	})
 
@@ -595,16 +593,16 @@ func TestForgePlanner_planOrphanCleanup(t *testing.T) {
 		p := &mockForgeProvider{name: "github"}
 		planner := NewForgePlanner(p, ForgePlannerConfig{TargetPath: tmpDir})
 
-		actions, err := planner.planOrphanCleanup([]*provider.Repository{}, []string{tmpDir})
+		orphans, err := planner.planOrphanCleanup([]*provider.Repository{}, []string{tmpDir})
 		if err != nil {
 			t.Fatal(err)
 		}
 
-		if len(actions) != 1 {
-			t.Fatalf("expected 1 action, got %d", len(actions))
+		if len(orphans.Actions) != 1 {
+			t.Fatalf("expected 1 action, got %d", len(orphans.Actions))
 		}
-		if actions[0].Reason != "orphan: not in organization repository list" {
-			t.Errorf("expected standard orphan reason, got %q", actions[0].Reason)
+		if orphans.Actions[0].Reason != "orphan: not in organization repository list" {
+			t.Errorf("expected standard orphan reason, got %q", orphans.Actions[0].Reason)
 		}
 	})
 
@@ -620,13 +618,13 @@ func TestForgePlanner_planOrphanCleanup(t *testing.T) {
 		p := &mockForgeProvider{name: "github"}
 		planner := NewForgePlanner(p, ForgePlannerConfig{TargetPath: tmpDir})
 
-		actions, err := planner.planOrphanCleanup([]*provider.Repository{}, []string{tmpDir})
+		orphans, err := planner.planOrphanCleanup([]*provider.Repository{}, []string{tmpDir})
 		if err != nil {
 			t.Fatal(err)
 		}
 
-		if len(actions) != 0 {
-			t.Errorf("expected 0 actions for hidden dir, got %d", len(actions))
+		if len(orphans.Actions) != 0 {
+			t.Errorf("expected 0 actions for hidden dir, got %d", len(orphans.Actions))
 		}
 	})
 }
