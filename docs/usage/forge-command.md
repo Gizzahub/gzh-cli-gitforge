@@ -312,18 +312,39 @@ gz-git forge status
 
 ```bash
 #!/bin/bash
-# daily-sync.sh
+# daily-sync.sh (jq 필요)
+set -euo pipefail
 
 cd ~/mydevbox
 
 # Health check 먼저
-gz-git forge status --timeout 30s
+report=$(gz-git forge status --timeout 30s -o json)
+
+# 동기화하면 안 되는 저장소: 원격 확인 실패, 커밋하지 않은 수정, push하지 않은 커밋 등
+# 아직 clone하지 않은 저장소(경로 없음)는 동기화가 clone하므로 제외
+blocked=$(
+    jq -r '.results[]
+        | select((.network_status == "ok"
+            and .worktree_status == "clean"
+            and (.divergence_type == "none" or .divergence_type == "fast-forward")) | not)
+        | [.path, .name, (.error // "worktree=\(.worktree_status) branch=\(.divergence_type)")] | @tsv' <<<"$report" |
+        while IFS=$'\t' read -r path detail; do
+            if [ -e "$path" ]; then echo "$detail"; fi
+        done
+)
+
+if [ -n "$blocked" ]; then
+    printf '동기화하지 않음. 먼저 확인할 저장소:\n%s\n' "$blocked" >&2
+    exit 1
+fi
 
 # 문제 없으면 동기화
-if [ $? -eq 0 ]; then
-    gz-git workspace sync
-fi
+gz-git workspace sync
 ```
+
+- `forge status`는 문제가 있는 저장소를 찾아도 종료 코드가 `0`이므로, 종료 코드 대신 JSON 결과로 판단합니다.
+- 최신이거나 뒤처지기만 한 저장소, 아직 clone하지 않은 저장소만 있을 때 동기화합니다. 그 밖의 저장소가 하나라도 있으면 전체를 동기화하지 않고 종료 코드 `1`로 끝납니다.
+- 검사는 현재 체크아웃된 branch만 봅니다. 다른 branch에 push하지 않은 커밋이 있으면 기본 strategy인 `reset`이 지울 수 있습니다. 이를 피하려면 `repositories` 형식 config의 최상위에 `strategy: pull`을 지정합니다.
 
 ### 3. Profile과 함께 사용
 
