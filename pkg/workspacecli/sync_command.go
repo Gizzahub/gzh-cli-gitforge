@@ -259,6 +259,10 @@ Config File Structure (Reference):
 			// what any config declares about it. The warnings say why a planned
 			// action changed, so they show in machine formats too.
 			accessConfigs := workspaceAccessConfigs(absConfigPath, recursiveCfg)
+			var unsynced []string // directories of configs the plan leaves out
+			if recursiveCfg != nil && loadWorkspacesErr == nil {
+				unsynced = nestedConfigDirs(accessConfigs)
+			}
 			plannedActions := allActions
 			allActions, unknownAccess, accessWarnings := settleActions(allActions, configDir, accessConfigs)
 
@@ -277,6 +281,15 @@ Config File Structure (Reference):
 					fmt.Fprintf(planOut, "⚠️  Self-sync warning: %v\n", err)
 					// Continue with workspace sync even if self-sync fails
 				}
+			}
+
+			// A recursive sync may still reach those through a repository, and
+			// knows it only at its end.
+			if !recursive || dryRun || len(allActions) == 0 {
+				if recursive {
+					unsynced = dropTargets(unsynced, allActions, configDir)
+				}
+				childErr = errors.Join(childErr, errUnsyncedConfigs(unsynced))
 			}
 
 			if len(allActions) == 0 {
@@ -510,7 +523,8 @@ Config File Structure (Reference):
 
 				var deleted reposync.ExecutionResult
 				deleted, deferredErr = deferred.finish(ctx, out, accessConfigs, runOpts)
-				childErr = errors.Join(childErr, errors.Join(deferred.childErrs...))
+				unsynced = dropDirs(append(unsynced, deferred.unsynced...), deferred.read)
+				childErr = errors.Join(childErr, errors.Join(deferred.childErrs...), errUnsyncedConfigs(unsynced))
 				execResult.Succeeded = append(execResult.Succeeded, deleted.Succeeded...)
 				execResult.Failed = append(execResult.Failed, deleted.Failed...)
 				execResult.Skipped = append(execResult.Skipped, deleted.Skipped...)
@@ -528,6 +542,7 @@ Config File Structure (Reference):
 			}
 
 			// Post-sync push: push repos that synced successfully
+			var pushErr error
 			if pushAfterSync && !dryRun {
 				pushTargets := collectPushTargets(execResult, configDir, accessConfigs)
 				if len(pushTargets) > 0 {
@@ -535,10 +550,11 @@ Config File Structure (Reference):
 					fmt.Fprintln(out, "─── Post-sync push ────────────────────────────────────────────")
 					pushResults := executePushForSyncedRepos(ctx, pushTargets, runOpts.Parallel)
 					displayPushResults(out, pushResults, isMachine)
+					pushErr = errPushPartialFailure(pushResults)
 				}
 			}
 
-			return errors.Join(errSyncPartialFailure(execResult), childErr)
+			return errors.Join(errSyncPartialFailure(execResult), childErr, pushErr)
 		},
 	}
 
@@ -2916,6 +2932,9 @@ func pushOneRepo(ctx context.Context, target pushTarget) pushResult {
 	branchCmd := exec.CommandContext(ctx, "git", "-C", repoPath, "rev-parse", "--abbrev-ref", "HEAD") // #nosec G204 -- fixed git query in the selected repository.
 	branchOut, err := branchCmd.Output()
 	if err != nil {
+		if gitFindsNone(ctx, repoPath, "rev-parse", "--verify", "--quiet", "HEAD") {
+			return pushResult{Path: repoPath, Message: "no commits; nothing to push"}
+		}
 		return pushResult{Path: repoPath, Error: fmt.Errorf("failed to get current branch: %w", err)}
 	}
 	branch := strings.TrimSpace(string(branchOut))
@@ -2931,7 +2950,10 @@ func pushOneRepo(ctx context.Context, target pushTarget) pushResult {
 	countOut, err := countCmd.Output()
 	if err != nil {
 		// Remote tracking branch may not exist (e.g. freshly cloned)
-		return pushResult{Path: repoPath, Pushed: false, Message: "no remote tracking branch"}
+		if gitFindsNone(ctx, repoPath, "show-ref", "--verify", "--quiet", "refs/remotes/origin/"+branch) {
+			return pushResult{Path: repoPath, Pushed: false, Message: "no remote tracking branch"}
+		}
+		return pushResult{Path: repoPath, Error: fmt.Errorf("failed to count commits to push: %w", err)}
 	}
 	count, err := strconv.Atoi(strings.TrimSpace(string(countOut)))
 	if err != nil {
@@ -2958,6 +2980,29 @@ func pushOneRepo(ctx context.Context, target pushTarget) pushResult {
 		Commits: count,
 		Message: fmt.Sprintf("%d commit(s) pushed", count),
 	}
+}
+
+// gitFindsNone reports whether a quiet git lookup ran and found nothing, which
+// it answers with exit code 1. Any other failure is not an answer.
+func gitFindsNone(ctx context.Context, repoPath string, args ...string) bool {
+	err := exec.CommandContext(ctx, "git", append([]string{"-C", repoPath}, args...)...).Run() // #nosec G204 -- fixed git queries; the branch in them is validated.
+	var exitErr *exec.ExitError
+	return errors.As(err, &exitErr) && exitErr.ExitCode() == 1
+}
+
+// errPushPartialFailure is errSyncPartialFailure for the push after a sync. A
+// skipped push is not a failure.
+func errPushPartialFailure(results []pushResult) error {
+	failed := 0
+	for _, r := range results {
+		if r.Error != nil {
+			failed++
+		}
+	}
+	if failed == 0 {
+		return nil
+	}
+	return fmt.Errorf("%d of %d repositories failed to push", failed, len(results))
 }
 
 func displayPushResults(out io.Writer, results []pushResult, isMachine bool) {

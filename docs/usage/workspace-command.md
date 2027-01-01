@@ -314,6 +314,16 @@ forge workspace의 `cleanupOrphans`는 그 workspace 디렉터리 바로 아래�
 실패 종료 코드로 끝나며, 찾은 config의 저장소를 하나라도 동기화하지 못했을 때도 같습니다.
 `--recursive-depth`를 넘어 동기화하지 않은 config는 실패로 보지 않습니다.
 
+`type: config` workspace의 config가 다시 선언한 `type: config` workspace는 동기화하지 않습니다.
+나머지를 모두 동기화한 뒤 그 디렉터리와 따로 실행할 명령을 표시하고 실패 종료 코드로 끝납니다.
+`--dry-run`과 JSON 출력에서도 같으며, `--recurse-workspaces`로 찾은 config가 선언한 `type: config`
+workspace에도 적용됩니다. `--recurse-workspaces`가 그 디렉터리를 저장소로 동기화하면서 config까지
+읽었으면 실패로 보지 않습니다.
+
+`--push`가 저장소를 하나라도 push하지 못하면 나머지를 모두 push한 뒤 실패 종료 코드로 끝납니다.
+읽기 전용이거나 push할 커밋이 없어서, 또는 원격 추적 브랜치가 없거나 detached HEAD여서 건너뛴
+저장소는 실패로 보지 않습니다.
+
 profile의 `sync.strategy`는 `workspace sync`에 적용되지 않습니다.
 
 ## status

@@ -183,6 +183,7 @@ func runChildSync(ctx context.Context, childDir string, opts recursiveSyncOpts) 
 
 	if recursiveCfg != nil {
 		allActions = append(allActions, planChildWorkspaces(ctx, recursiveCfg, childDir, opts, warnUnread, fail)...)
+		opts.Deferred.unsynced = append(opts.Deferred.unsynced, configWorkspaceDirs(configPath, recursiveCfg)...)
 	}
 
 	// A config that plans nothing can still declare what later ones may write.

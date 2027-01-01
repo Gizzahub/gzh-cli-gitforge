@@ -32,6 +32,7 @@ type deferredSync struct {
 	read        repoPaths                // directories whose config the run read
 	unread      []string                 // why the run does not know every repository
 	childErrs   []error                  // what failed below the root config
+	unsynced    []string                 // directories of config workspaces below it, which are not planned
 }
 
 func newDeferredSync() *deferredSync {
