@@ -95,6 +95,15 @@ func runChildSync(ctx context.Context, childDir string, opts recursiveSyncOpts) 
 		return
 	}
 
+	strategyOverride, err := parseStrategyOverride(opts.Strategy)
+	if err != nil {
+		fmt.Fprintf(opts.Out, "  ⚠️  %v\n", err)
+		return
+	}
+	if strategyOverride != "" {
+		cfgData.overrideStrategy(strategyOverride)
+	}
+
 	configFile := filepath.Base(configPath)
 
 	// Plan from flat config

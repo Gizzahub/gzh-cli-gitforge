@@ -1,0 +1,249 @@
+// Copyright (c) 2026 Gizzahub
+// SPDX-License-Identifier: MIT
+
+package workspacecli
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/gizzahub/gzh-cli-gitforge/internal/testutil"
+	"github.com/gizzahub/gzh-cli-gitforge/pkg/config"
+	"github.com/gizzahub/gzh-cli-gitforge/pkg/reposync"
+)
+
+const flatStrategyRepos = `repositories:
+  - name: plain
+    url: https://github.com/team/plain.git
+  - name: nested
+    url: https://github.com/team/nested.git
+    sync:
+      strategy: fetch
+  - name: direct
+    url: https://github.com/team/direct.git
+    strategy: rebase
+    sync:
+      strategy: fetch
+`
+
+func writeStrategyConfig(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// plannedStrategies maps each planned repository to the strategy it runs with.
+func plannedStrategies(actions []reposync.Action) map[string]reposync.Strategy {
+	got := make(map[string]reposync.Strategy, len(actions))
+	for _, action := range actions {
+		got[action.Repo.Name] = action.Strategy
+	}
+	return got
+}
+
+func TestFlatLoaderStrategyPrecedence(t *testing.T) {
+	for _, tc := range []struct {
+		name, parent, child string
+		want                reposync.Strategy
+		declared            bool
+	}{
+		{name: "none declared", want: reposync.StrategyReset},
+		{name: "strategy", child: "strategy: pull\nsync:\n  strategy: fetch\n", want: reposync.StrategyPull, declared: true},
+		{name: "sync.strategy", child: "sync:\n  strategy: pull\ndefaults:\n  sync:\n    strategy: fetch\n", want: reposync.StrategyPull, declared: true},
+		{name: "defaults.sync.strategy", child: "defaults:\n  sync:\n    strategy: pull\n", want: reposync.StrategyPull, declared: true},
+		{name: "parent", parent: "defaults:\n  sync:\n    strategy: pull\n", want: reposync.StrategyPull, declared: true},
+		{name: "nearest declaration", parent: "strategy: reset\n", child: "defaults:\n  sync:\n    strategy: pull\n", want: reposync.StrategyPull, declared: true},
+		{name: "parent declares none", parent: "parallel: 2\n", want: reposync.StrategyReset},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			path := filepath.Join(root, "child", DefaultConfigFile)
+			child := tc.child
+			if tc.parent != "" {
+				writeStrategyConfig(t, filepath.Join(root, DefaultConfigFile), tc.parent)
+				child = "parent: ../\n" + child
+			}
+			writeStrategyConfig(t, path, child+flatStrategyRepos)
+
+			data := loadFlatParity(t, path)
+			if data.StrategyDeclared != tc.declared {
+				t.Errorf("StrategyDeclared = %v, want %v", data.StrategyDeclared, tc.declared)
+			}
+			got := plannedStrategies(createActionsFromFlatConfig(data.Plan, filepath.Dir(path)))
+			for name, want := range map[string]reposync.Strategy{
+				"plain":  tc.want,
+				"nested": reposync.StrategyFetch,
+				"direct": reposync.StrategyRebase,
+			} {
+				if got[name] != want {
+					t.Errorf("%s strategy = %q, want %q", name, got[name], want)
+				}
+			}
+		})
+	}
+}
+
+// An unknown strategy must stop the load: reset would discard local work.
+func TestFlatLoaderRejectsUnresolvableStrategy(t *testing.T) {
+	for _, tc := range []struct{ name, child, want string }{
+		{"missing parent", "parent: ../missing.yaml\n", "missing.yaml"},
+		{"cyclic parent", "parent: ./\n", "circular parent reference"},
+		{"unsupported default", "defaults:\n  sync:\n    strategy: skip\n", `unknown strategy "skip"`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), DefaultConfigFile)
+			writeStrategyConfig(t, path, tc.child+flatStrategyRepos)
+			_, err := FileSpecLoader{}.Load(context.Background(), path)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("Load error = %v, want it to contain %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestConfigWorkspaceStrategyForFlatChild(t *testing.T) {
+	pull := &config.SyncConfig{Recursive: true, Strategy: "pull"}
+	plain := &config.SyncConfig{Recursive: true}
+	rootFetch := &config.DefaultsConfig{Sync: &config.SyncDefaults{Strategy: "fetch"}}
+
+	for _, tc := range []struct {
+		name, child, override string
+		workspace             config.Workspace
+		defaults              *config.DefaultsConfig
+		wantPlain, wantDirect reposync.Strategy
+	}{
+		{name: "workspace fills in", workspace: config.Workspace{Sync: pull}, defaults: rootFetch, wantPlain: reposync.StrategyPull, wantDirect: reposync.StrategyRebase},
+		{name: "root defaults fill in", workspace: config.Workspace{Sync: plain}, defaults: rootFetch, wantPlain: reposync.StrategyFetch, wantDirect: reposync.StrategyRebase},
+		{name: "child declaration wins", child: "strategy: pull\n", workspace: config.Workspace{Sync: plain}, defaults: rootFetch, wantPlain: reposync.StrategyPull, wantDirect: reposync.StrategyRebase},
+		{name: "override wins", child: "strategy: reset\n", override: "pull", workspace: config.Workspace{Sync: plain}, wantPlain: reposync.StrategyPull, wantDirect: reposync.StrategyPull},
+		{name: "read-only always pulls", child: "strategy: reset\n", override: "reset", workspace: config.Workspace{Sync: plain, Access: config.WorkspaceAccessReadOnly}, wantPlain: reposync.StrategyPull, wantDirect: reposync.StrategyPull},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeStrategyConfig(t, filepath.Join(root, "child", DefaultConfigFile), tc.child+flatStrategyRepos)
+			ws := tc.workspace
+			ws.Path = "child"
+			cfg := &config.Config{
+				ConfigPath: filepath.Join(root, DefaultConfigFile),
+				Defaults:   tc.defaults,
+				Workspaces: map[string]*config.Workspace{"child": &ws},
+			}
+			var out bytes.Buffer
+			actions, err := planConfigWorkspacesWithDryRun(context.Background(), cfg, root, &out, tc.override, true)
+			if err != nil {
+				t.Fatalf("plan: %v\n%s", err, out.String())
+			}
+			got := plannedStrategies(actions)
+			if got["plain"] != tc.wantPlain || got["direct"] != tc.wantDirect {
+				t.Fatalf("strategies = %v, want plain %q and direct %q", got, tc.wantPlain, tc.wantDirect)
+			}
+		})
+	}
+}
+
+// localWork is a clone holding an unpushed commit and an uncommitted edit.
+type localWork struct {
+	clone, origin, head, edit string
+}
+
+func localWorkFixture(t *testing.T) localWork {
+	t.Helper()
+	fx := testutil.TempWorktreeWithBareOrigin(t)
+	readme := filepath.Join(fx.Clone, "README.md")
+	if err := os.WriteFile(readme, []byte("unpushed\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, fx.Clone, "commit", "-am", "unpushed")
+	head, err := gitOutputE(fx.Clone, "rev-parse", "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const edit = "uncommitted\n"
+	if err := os.WriteFile(readme, []byte(edit), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return localWork{clone: fx.Clone, origin: fx.Origin, head: head, edit: edit}
+}
+
+func (w localWork) repositories(strategy string) string {
+	body := fmt.Sprintf("repositories:\n  - name: app\n    url: %q\n    path: %q\n", w.origin, w.clone)
+	if strategy != "" {
+		body += "    strategy: " + strategy + "\n"
+	}
+	return body
+}
+
+// kept reports whether both the commit and the edit are still in place.
+func (w localWork) kept(t *testing.T) bool {
+	t.Helper()
+	head, err := gitOutputE(w.clone, "rev-parse", "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	content, err := os.ReadFile(filepath.Join(w.clone, "README.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return head == w.head && string(content) == w.edit
+}
+
+func TestWorkspaceSyncFlatStrategyProtectsLocalWork(t *testing.T) {
+	for _, tc := range []struct {
+		name, config, repoStrategy string
+		args                       []string
+		wantErr, wantKept          bool
+	}{
+		// The control shows that the fixture loses its work under reset.
+		{name: "undeclared resets"},
+		{name: "defaults.sync.strategy pull", config: "defaults:\n  sync:\n    strategy: pull\n", wantKept: true},
+		{name: "--strategy pull over declared resets", config: "strategy: reset\n", repoStrategy: "reset", args: []string{"--strategy", "pull"}, wantKept: true},
+		{name: "invalid --strategy", args: []string{"--strategy", "pul"}, wantErr: true, wantKept: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			work := localWorkFixture(t)
+			dir := t.TempDir()
+			path := filepath.Join(dir, DefaultConfigFile)
+			writeStrategyConfig(t, path, "version: 1\nkind: repositories\n"+tc.config+work.repositories(tc.repoStrategy))
+			t.Chdir(dir)
+
+			cmd := CommandFactory{}.newSyncCmd()
+			var out bytes.Buffer
+			cmd.SetOut(&out)
+			cmd.SetErr(&out)
+			cmd.SetArgs(append([]string{"--config", path}, tc.args...))
+			if err := cmd.Execute(); (err != nil) != tc.wantErr {
+				t.Fatalf("sync error = %v, want error %v\n%s", err, tc.wantErr, out.String())
+			}
+			if got := work.kept(t); got != tc.wantKept {
+				t.Fatalf("local work kept = %v, want %v\n%s", got, tc.wantKept, out.String())
+			}
+		})
+	}
+}
+
+func TestRunChildSyncOverridesRepositoryStrategy(t *testing.T) {
+	work := localWorkFixture(t)
+	child := t.TempDir()
+	writeStrategyConfig(t, filepath.Join(child, DefaultConfigFile), "strategy: reset\n"+work.repositories("reset"))
+
+	var out bytes.Buffer
+	runChildSync(context.Background(), child, recursiveSyncOpts{
+		MaxDepth: 1,
+		Visited:  map[string]bool{},
+		Out:      &out,
+		Strategy: "pull",
+		Parallel: 1,
+	})
+	if !work.kept(t) {
+		t.Fatalf("--strategy pull lost local work in a child config\n%s", out.String())
+	}
+}

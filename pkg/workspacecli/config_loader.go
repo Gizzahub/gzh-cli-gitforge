@@ -21,6 +21,31 @@ type SpecLoader interface {
 type ConfigData struct {
 	Plan reposync.PlanRequest
 	Run  reposync.RunOptions
+
+	// StrategyDeclared reports that Plan.Options.DefaultStrategy comes from
+	// the config or its parent chain, not from the built-in reset default.
+	StrategyDeclared bool
+}
+
+// overrideStrategy makes strategy apply to every repository of the plan,
+// including the ones that declare their own.
+func (d *ConfigData) overrideStrategy(strategy reposync.Strategy) {
+	d.Plan.Options.DefaultStrategy = strategy
+	for i := range d.Plan.Input.Repos {
+		d.Plan.Input.Repos[i].Strategy = ""
+	}
+}
+
+// parseStrategyOverride parses a --strategy value; "" means no override.
+func parseStrategyOverride(value string) (reposync.Strategy, error) {
+	if value == "" {
+		return "", nil
+	}
+	strategy, err := reposync.ParseStrategy(value)
+	if err != nil {
+		return "", fmt.Errorf("invalid --strategy: %w", err)
+	}
+	return strategy, nil
 }
 
 // FileSpecLoader loads specs from YAML files.
@@ -39,10 +64,18 @@ func (l FileSpecLoader) Load(ctx context.Context, path string) (*ConfigData, err
 		return nil, err
 	}
 
-	// Parse default strategy
+	// Parse default strategy. Only a repositories list uses the nested and
+	// inherited spellings; the workspace planners resolve their own.
+	declaredStrategy := raw.Strategy
+	if len(raw.Repositories) > 0 {
+		declaredStrategy, err = config.ResolveFlatStrategy(path, raw)
+		if err != nil {
+			return nil, err
+		}
+	}
 	defaultStrategy := reposync.StrategyReset
-	if raw.Strategy != "" {
-		parsed, err := reposync.ParseStrategy(raw.Strategy)
+	if declaredStrategy != "" {
+		parsed, err := reposync.ParseStrategy(declaredStrategy)
 		if err != nil {
 			return nil, err
 		}
@@ -86,8 +119,8 @@ func (l FileSpecLoader) Load(ctx context.Context, path string) (*ConfigData, err
 		}
 
 		// Per-repo strategy override
-		if r.Strategy != "" {
-			parsed, err := reposync.ParseStrategy(r.Strategy)
+		if declared := r.DeclaredStrategy(); declared != "" {
+			parsed, err := reposync.ParseStrategy(declared)
 			if err != nil {
 				return nil, fmt.Errorf("repo %s: %w", repoName, err)
 			}
@@ -119,7 +152,8 @@ func (l FileSpecLoader) Load(ctx context.Context, path string) (*ConfigData, err
 				CleanupOrphans:  raw.CleanupOrphans != nil && *raw.CleanupOrphans,
 			},
 		},
-		Run: run,
+		Run:              run,
+		StrategyDeclared: declaredStrategy != "",
 	}
 
 	// Set defaults

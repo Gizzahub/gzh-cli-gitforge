@@ -5,6 +5,7 @@ package config
 
 import (
 	"fmt"
+	"path/filepath"
 
 	"gopkg.in/yaml.v3"
 )
@@ -20,6 +21,11 @@ type FlatRepositories struct {
 	Version  int        `yaml:"version,omitempty"`
 	Kind     ConfigKind `yaml:"kind,omitempty"`
 	Metadata *Metadata  `yaml:"metadata,omitempty"`
+	Parent   string     `yaml:"parent,omitempty"`
+
+	// Nested spellings of the sync strategy; see DeclaredStrategy.
+	Sync     FlatSync     `yaml:"sync,omitempty"`
+	Defaults FlatDefaults `yaml:"defaults,omitempty"`
 
 	// Sync settings.
 	Strategy             string     `yaml:"strategy"`
@@ -34,6 +40,81 @@ type FlatRepositories struct {
 	Repositories         []FlatRepo `yaml:"repositories"`
 }
 
+// FlatSync decodes only the strategy of a `sync` block. The other fields stay
+// undecoded so an unrelated mistake in them does not reject the document.
+type FlatSync struct {
+	Strategy string `yaml:"strategy,omitempty"`
+}
+
+// FlatDefaults decodes only the sync strategy of a `defaults` block.
+type FlatDefaults struct {
+	Sync FlatSync `yaml:"sync,omitempty"`
+}
+
+// DeclaredStrategy returns the document-wide sync strategy the document
+// itself declares, or "" when it declares none. The order is strategy,
+// sync.strategy, defaults.sync.strategy; the last two match
+// Config.GetSyncStrategy.
+func (d *FlatRepositories) DeclaredStrategy() string {
+	switch {
+	case d.Strategy != "":
+		return d.Strategy
+	case d.Sync.Strategy != "":
+		return d.Sync.Strategy
+	default:
+		return d.Defaults.Sync.Strategy
+	}
+}
+
+// DeclaredStrategy returns the entry's own sync strategy (strategy, then
+// sync.strategy), or "" when it declares none.
+func (r *FlatRepo) DeclaredStrategy() string {
+	if r.Strategy != "" {
+		return r.Strategy
+	}
+	return r.Sync.Strategy
+}
+
+// ResolveFlatStrategy returns the document-wide sync strategy of doc, read
+// from path: its own declaration, or else the nearest one up its parent
+// chain. It returns "" when nothing in the chain declares one. An unreadable
+// or cyclic chain is an error, because the strategy it may declare is then
+// unknown and a caller's fallback could discard local work.
+func ResolveFlatStrategy(path string, doc FlatRepositories) (string, error) {
+	current, err := filepath.Abs(path)
+	if err != nil {
+		return "", fmt.Errorf("resolve config path %s: %w", path, err)
+	}
+	visited := map[string]bool{current: true}
+	for {
+		if strategy := doc.DeclaredStrategy(); strategy != "" {
+			return strategy, nil
+		}
+		if doc.Parent == "" {
+			return "", nil
+		}
+		dir, file, err := ResolveParentConfigFile(filepath.Dir(current), doc.Parent)
+		if err != nil {
+			return "", fmt.Errorf("resolve parent %q of %s: %w", doc.Parent, current, err)
+		}
+		next := filepath.Join(dir, file)
+		if visited[next] {
+			return "", fmt.Errorf("circular parent reference in %s: %s", current, next)
+		}
+		visited[next] = true
+
+		data, err := ReadConfigFile(next)
+		if err != nil {
+			return "", fmt.Errorf("read parent config of %s for its sync strategy: %w", current, err)
+		}
+		doc, err = ParseFlatRepositories(data)
+		if err != nil {
+			return "", fmt.Errorf("parent config %s: %w", next, err)
+		}
+		current = next
+	}
+}
+
 // FlatRepo is a single entry of the flat repositories list.
 type FlatRepo struct {
 	Name                 string            `yaml:"name"`
@@ -45,6 +126,7 @@ type FlatRepo struct {
 	Branch               FlexBranch        `yaml:"branch"`               // optional: branch to checkout after clone/update
 	StrictBranchCheckout *bool             `yaml:"strictBranchCheckout"` // optional: override global setting (nil = use global)
 	Strategy             string            `yaml:"strategy"`
+	Sync                 FlatSync          `yaml:"sync"`          // optional: nested spelling of strategy
 	Enabled              *bool             `yaml:"enabled"`       // optional: if false, exclude from sync (default: true)
 	AssumePresent        bool              `yaml:"assumePresent"` // if true, skip clone check (assume already exists)
 }

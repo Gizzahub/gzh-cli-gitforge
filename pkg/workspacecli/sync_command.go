@@ -109,6 +109,11 @@ Config File Structure (Reference):
 			verbose = cliutil.Verbose(cmd) || cmd.Flags().Changed("verbose-preview")
 			ctx := cmd.Context()
 
+			strategyOverride, err := parseStrategyOverride(strategy)
+			if err != nil {
+				return err
+			}
+
 			// Auto-detect config file if not specified
 			if configPath == "" {
 				detected, err := detectConfigFile(".")
@@ -141,6 +146,9 @@ Config File Structure (Reference):
 			// Plan from repositories list (flat config format)
 			var allActions []reposync.Action
 			if len(cfgData.Plan.Input.Repos) > 0 {
+				if strategyOverride != "" {
+					cfgData.overrideStrategy(strategyOverride)
+				}
 				// CRITICAL: Filter out the devbox directory itself to prevent self-reset
 				flatActions := createActionsFromFlatConfig(cfgData.Plan, configDir)
 				allActions = append(allActions, flatActions...)
@@ -1368,6 +1376,11 @@ func planConfigWorkspacesWithDryRun(ctx context.Context, cfg *config.Config, con
 		return nil, nil
 	}
 
+	strategyOverride, err := parseStrategyOverride(strategyOverrideStr)
+	if err != nil {
+		return nil, err
+	}
+
 	fmt.Fprintf(out, "Found %d recursive config workspaces\n", len(workspaces))
 
 	var allActions []reposync.Action
@@ -1408,15 +1421,20 @@ func planConfigWorkspacesWithDryRun(ctx context.Context, cfg *config.Config, con
 
 		// Build actions from child's repositories list
 		if len(cfgData.Plan.Input.Repos) > 0 {
-			// Apply strategy override if specified
-			if strategyOverrideStr != "" {
-				s, sErr := reposync.ParseStrategy(strategyOverrideStr)
-				if sErr == nil {
-					cfgData.Plan.Options.DefaultStrategy = s
+			// Read-only access and --strategy win over the child config. The
+			// workspace entry and this config only fill in for a child that
+			// declares no strategy.
+			forced := ws.Access.IsReadOnly() || strategyOverride != ""
+			if forced || !cfgData.StrategyDeclared {
+				strategy, err := workspaceSyncStrategy(ws, cfg, strategyOverride)
+				if err != nil {
+					return nil, fmt.Errorf("workspace '%s': %w", name, err)
 				}
-			}
-			if ws.Access.IsReadOnly() {
-				cfgData.Plan.Options.DefaultStrategy = reposync.StrategyPull
+				if forced {
+					cfgData.overrideStrategy(strategy)
+				} else {
+					cfgData.Plan.Options.DefaultStrategy = strategy
+				}
 			}
 
 			childActions := keepActionsOffEnclosingConfigDirs(createActionsFromFlatConfig(cfgData.Plan, wsPath), enclosing, name, out)

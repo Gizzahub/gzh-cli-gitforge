@@ -39,14 +39,13 @@ type FileSpecLoader struct {
 }
 
 // fileConfig is the reposync adapter's view of a flat repositories document:
-// the shared neutral schema plus the parent/profile references that drive
-// this loader's inheritance and stay outside the shared flat schema.
+// the shared neutral schema plus the profile reference, which stays outside
+// the shared flat schema.
 type fileConfig struct {
-	// Flat repositories schema, decoded by config.ParseFlatRepositories.
+	// Flat repositories schema, decoded by config.ParseFlatRepositories. Its
+	// Parent field drives this loader's inheritance.
 	config.FlatRepositories `yaml:",inline"`
 
-	// Parent config reference (for inheritance)
-	Parent  string `yaml:"parent,omitempty"`  // path to parent config file
 	Profile string `yaml:"profile,omitempty"` // profile name to use
 }
 
@@ -101,16 +100,15 @@ func (l FileSpecLoader) loadData(ctx context.Context, raw []byte, configPath str
 		return ConfigData{}, err
 	}
 
-	// Parent/profile references drive reposync-specific inheritance and are
-	// decoded separately from the shared flat schema.
+	// The profile reference is specific to this loader and is decoded
+	// separately from the shared flat schema.
 	var refs struct {
-		Parent  string `yaml:"parent"`
 		Profile string `yaml:"profile"`
 	}
 	if err := yaml.Unmarshal(raw, &refs); err != nil {
 		return ConfigData{}, fmt.Errorf("parse config: %w", err)
 	}
-	cfg := fileConfig{FlatRepositories: flat, Parent: refs.Parent, Profile: refs.Profile}
+	cfg := fileConfig{FlatRepositories: flat, Profile: refs.Profile}
 
 	// Load and merge parent config if specified
 	if cfg.Parent != "" {

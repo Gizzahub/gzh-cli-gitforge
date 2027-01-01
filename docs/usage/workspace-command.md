@@ -179,8 +179,8 @@ gz-git workspace sync -i
 # 미리보기만 (실행 안 함)
 gz-git workspace sync --dry-run
 
-# Strategy 지정
-gz-git workspace sync --strategy reset
+# 이번 실행만 모든 저장소에 pull 적용 (저장소별 strategy보다 우선)
+gz-git workspace sync --strategy pull
 
 # 출력 포맷 지정
 gz-git workspace sync --format json
@@ -238,12 +238,31 @@ git -C /path/to/repo config --local workflow.integrationBranch master
 
 ### Strategy
 
-| Strategy | 동작                     |
-| -------- | ------------------------ |
-| `pull`   | git pull (기본값)        |
-| `reset`  | git fetch + reset --hard |
-| `skip`   | 기존 repo 건너뛰기       |
-| `rebase` | git pull --rebase        |
+| Strategy | 동작                              |
+| -------- | --------------------------------- |
+| `reset`  | git fetch + reset --hard (기본값) |
+| `pull`   | git pull                          |
+| `fetch`  | git fetch만                       |
+| `rebase` | git pull --rebase                 |
+
+기본값인 `reset`은 커밋하지 않은 수정과 push하지 않은 커밋을 지웁니다. 로컬 작업이
+있는 저장소에는 `pull`을 선언하세요. `--strategy`에 모르는 값을 주면 아무 저장소도
+건드리지 않고 오류로 끝납니다.
+
+`repositories:` 목록의 저장소에는 아래에서 먼저 나온 값을 씁니다.
+
+1. `access: read-only` workspace 아래이면 항상 `pull`
+1. `--strategy`
+1. 저장소 항목의 `strategy`, 그다음 `sync.strategy`
+1. 그 파일의 `strategy`, `sync.strategy`, `defaults.sync.strategy` 순서
+1. `parent:`로 이어진 상위 파일 중 값을 선언한 가장 가까운 파일
+1. 상위 config의 `workspaces:` 항목으로 동기화되면 그 항목의 `sync.strategy`, 그다음
+   상위 config의 `sync.strategy`, `defaults.sync.strategy`
+1. `reset`
+
+5번까지 찾는 동안 `parent:` 파일을 읽을 수 없거나 서로 순환하면 `reset`으로
+넘어가지 않고 오류로 끝납니다. profile의 `sync.strategy`는 `workspace sync`에 적용되지
+않습니다.
 
 ## status
 

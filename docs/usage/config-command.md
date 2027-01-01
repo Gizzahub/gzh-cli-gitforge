@@ -187,9 +187,9 @@ branch:
 # .gz-git.yaml (프로젝트 루트)
 profile: work               # 사용할 profile
 
-# Profile 설정 override
+# 이 프로젝트의 sync 설정
 sync:
-  strategy: pull            # work profile의 reset을 pull로 override
+  strategy: pull            # workspace sync는 profile의 sync.strategy를 읽지 않음
   parallel: 5
 
 metadata:
