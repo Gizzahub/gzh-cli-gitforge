@@ -4,6 +4,7 @@
 package gitcmd
 
 import (
+	"net/netip"
 	"regexp"
 	"strconv"
 	"strings"
@@ -49,7 +50,8 @@ func RedactURL(value string) string {
 	slash := strings.IndexByte(value, '/')
 	switch {
 	case at > 0 && colon >= 0 && colon < at:
-		value = value[:colon+1] + redacted + value[strings.LastIndexByte(value, '@'):]
+		last := strings.LastIndexByte(value, '@')
+		value = redactUserInfo("", value[:last]) + value[last:]
 	case at > 0 && colon < 0 && (slash < 0 || at < slash):
 		value = redacted + value[at:]
 	}
@@ -84,59 +86,93 @@ func redactParams(value string) string {
 func redactAuthority(value string) (head, tail string) {
 	schemeEnd := strings.Index(value, "://")
 	start := schemeEnd + len("://")
-	end := len(value)
-	if i := strings.IndexAny(value[start:], "/?#"); i >= 0 {
-		end = start + i
+	rest := value[start:]
+	credentials, next := splitAuthority(rest)
+	if credentials == 0 {
+		return value[:start+next], rest[next:]
 	}
-	authority := value[start:end]
+	return value[:start] + redactUserInfo(value[:schemeEnd], rest[:credentials]), rest[credentials:]
+}
 
+// splitAuthority reads the text after "://". It returns the length of the
+// credentials at its start or, if there are none, the length of the host.
+func splitAuthority(rest string) (credentials, host int) {
+	end := strings.IndexAny(rest, "/?#")
+	if end < 0 {
+		end = len(rest)
+	}
+	authority := rest[:end]
 	if at := strings.LastIndexByte(authority, '@'); at >= 0 {
-		return value[:start] + redactUserInfo(value[:schemeEnd], authority[:at]), value[start+at:]
+		return at, at
 	}
 
 	// No userinfo, so a colon must introduce a port. Anything else is an
 	// unescaped password containing "/", "?" or "#", or a missing host.
-	colon := strings.IndexByte(authority, ':')
-	at := strings.LastIndexByte(value, '@')
-	ipv6 := strings.HasPrefix(authority, "[")
-	if ipv6 || colon < 0 || isPort(authority[colon+1:]) {
+	at := strings.LastIndexByte(rest, '@')
+	colon := passwordColon(authority)
+	if colon >= 0 && !isPort(authority[colon+1:]) {
+		return max(at, end), end
+	}
+	if !strings.HasSuffix(authority, ":") {
+		return 0, end
+	}
+
+	nextURL := strings.HasPrefix(rest[end:], "//")
+	if nextURL {
 		// In "h1,https://h2" the colon belongs to the scheme of the next URL.
 		// In https://git://pass@host "git" is a username despite its name.
-		next := schemeAtEnd.FindStringSubmatchIndex(authority)
-		if next != nil && (next[2] > 0 || at < end) && strings.HasPrefix(value[end:], "//") {
-			return value[:start+next[2]], value[start+next[2]:]
+		if next := schemeAtEnd.FindStringSubmatchIndex(authority); next != nil && (next[2] > 0 || at < end) {
+			return 0, next[2]
 		}
+	}
+	switch {
+	case at > end:
 		// An empty port before a path with "@" is valid but hardly ever
-		// written. Read it as a password that starts with "/", "?" or "#". This
-		// also covers a following URL whose scheme is not a known one.
-		if !strings.HasSuffix(authority, ":") || at < end {
-			return value[:end], value[end:]
-		}
-		if ipv6 {
-			colon = len(authority) - 1 // earlier colons belong to the address
-		}
+		// written. Read it as a password that starts with "/", "?" or "#".
+		return at, end
+	case nextURL:
+		return len(rest), end // a following URL with an unknown scheme
+	default:
+		return 0, end
 	}
-	if at > end {
-		end = at
-	}
-	return value[:start+colon+1] + redacted, value[end:]
 }
 
+// redactUserInfo is the only place that decides how credentials are shown, so
+// that redacting its output again changes nothing.
 func redactUserInfo(scheme, userInfo string) string {
-	user, password, hasPassword := strings.Cut(userInfo, ":")
+	colon := passwordColon(userInfo)
 	switch {
 	case userInfo == "":
 		return ""
-	case hasPassword && (password == "" || password == oauthBasicFiller):
-		// https://TOKEN:@host and https://TOKEN:x-oauth-basic@host
-		return redacted + ":" + redacted
-	case hasPassword:
-		return user + ":" + redacted
+	case colon >= 0:
+		// Without a scheme the text can run on to an "@" in the path.
+		password, _, _ := strings.Cut(userInfo[colon+1:], "@")
+		if password == "" || password == oauthBasicFiller {
+			// https://TOKEN:@host and https://TOKEN:x-oauth-basic@host
+			return redacted + ":" + redacted
+		}
+		return userInfo[:colon+1] + redacted
 	case strings.HasSuffix(strings.ToLower(scheme), "ssh"):
 		return userInfo // ssh://git@host names an account
 	default:
 		return redacted
 	}
+}
+
+// passwordColon returns the index of the first colon that can separate a name
+// from a password or port, or -1. Colons inside a leading IPv6 address cannot.
+func passwordColon(text string) int {
+	skip := 0
+	if end := strings.IndexByte(text, ']'); end > 0 && text[0] == '[' {
+		if _, err := netip.ParseAddr(text[1:end]); err == nil {
+			skip = end + 1
+		}
+	}
+	colon := strings.IndexByte(text[skip:], ':')
+	if colon < 0 {
+		return -1
+	}
+	return skip + colon
 }
 
 // isPort reports whether text is a port, allowing for punctuation that follows
