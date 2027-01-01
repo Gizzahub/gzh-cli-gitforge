@@ -121,7 +121,7 @@ func splitAuthority(rest string) (credentials, host int) {
 	if nextURL {
 		// In "h1,https://h2" the colon belongs to the scheme of the next URL.
 		// In https://git://pass@host "git" is a username despite its name.
-		if next := schemeAtEnd.FindStringSubmatchIndex(authority); next != nil && (next[2] > 0 || at < end) {
+		if next := schemeAtEnd.FindStringSubmatchIndex(authority); len(next) > 0 && (next[2] > 0 || at < end) {
 			return 0, next[2]
 		}
 	}
