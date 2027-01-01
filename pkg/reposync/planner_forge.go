@@ -454,15 +454,16 @@ const maxLinkHops = 255
 // repository, including the directories that symbolic links pass through.
 // Deleting any of them would delete the repository or make it unreachable.
 func (p *ForgePlanner) expectedDirs(repos []*provider.Repository) ([]os.FileInfo, error) {
-	// The working directory is not merged lexically: ".." after a symbolic link
-	// must leave the directory the link points to.
-	base := p.config.TargetPath
+	// Clean the target like buildTargetPath does, so that both name the same
+	// directory. The working directory is not merged lexically: ".." after a
+	// symbolic link must leave the directory the link points to.
+	base := filepath.Clean(p.config.TargetPath)
 	if !filepath.IsAbs(base) {
 		cwd, err := os.Getwd()
 		if err != nil {
 			return nil, fmt.Errorf("resolve target directory before orphan cleanup: %w", err)
 		}
-		base = cwd + string(filepath.Separator) + filepath.Clean(base)
+		base = cwd + string(filepath.Separator) + base
 	}
 	if runtime.GOOS == "windows" {
 		// Windows itself resolves ".." lexically and knows drive-relative paths.

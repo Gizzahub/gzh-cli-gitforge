@@ -213,6 +213,24 @@ func TestForgePlanner_OrphanCleanupSymlinkedWorkingDirectory(t *testing.T) {
 	}
 }
 
+// Repositories are cloned below the lexically cleaned target. The directories to
+// keep must come from there too, not from where "link/.." leads.
+func TestForgePlanner_OrphanCleanupTargetWithLinkParent(t *testing.T) {
+	base := t.TempDir()
+	mkLocalRepos(t, base, []string{"repos/real/inner/repo", "repos/gone", "other/ws", "other/repos"})
+	mkSymlink(t, "real/inner", filepath.Join(base, "repos/sub"))
+	mkSymlink(t, "other/ws", filepath.Join(base, "link"))
+
+	got := planDeletes(t, ForgePlannerConfig{
+		TargetPath:       base + filepath.FromSlash("/link/../repos"),
+		IncludeSubgroups: true,
+		SubgroupMode:     "nested",
+	}, []string{"org/sub/repo"}, filepath.Join(base, "repos"))
+	if want := []string{filepath.Join(base, "repos/gone")}; !slices.Equal(got, want) {
+		t.Errorf("deletes = %v, want %v", got, want)
+	}
+}
+
 // An expected path that cannot be resolved stops the whole plan, because the
 // directories to keep are then unknown.
 func TestForgePlanner_OrphanCleanupStopsOnUnresolvablePath(t *testing.T) {
