@@ -180,6 +180,16 @@ Config File Structure (Reference):
 				go planSpinnerProgram.Run() //nolint:errcheck // spinner error is non-critical and only logged by Bubble Tea internally
 			}
 
+			// endPlanning stops the spinner. It names the directories kept so far on
+			// every exit from planning, so a later planner's error does not hide them.
+			endPlanning := func() {
+				if planSpinnerProgram != nil {
+					planSpinnerProgram.Send(planDoneMsg{})
+					planSpinnerProgram.Wait()
+				}
+				printKeptDirectories(cmd.ErrOrStderr(), keptDirs)
+			}
+
 			// Load Recursive Config (File 4 style)
 			// We check if there are nested workspaces or forge sources defined
 
@@ -189,10 +199,7 @@ Config File Structure (Reference):
 				// and over-deep nesting are config errors, not warnings:
 				// status refuses them too (ISSUE-104).
 				if config.IsConfigTreeError(recursiveErr) {
-					if planSpinnerProgram != nil {
-						planSpinnerProgram.Send(planDoneMsg{})
-						planSpinnerProgram.Wait()
-					}
+					endPlanning()
 					return recursiveErr
 				}
 				if !os.IsNotExist(recursiveErr) {
@@ -209,10 +216,7 @@ Config File Structure (Reference):
 				// In dry-run the plan stays read-only: the would-be writes are
 				// previewed as messages instead.
 				if err := ensureChildConfigsWithDryRun(planOut, recursiveCfg, dryRun); err != nil {
-					if planSpinnerProgram != nil {
-						planSpinnerProgram.Send(planDoneMsg{})
-						planSpinnerProgram.Wait()
-					}
+					endPlanning()
 					return fmt.Errorf("failed to ensure child configs: %w", err)
 				}
 
@@ -222,10 +226,7 @@ Config File Structure (Reference):
 					// Get forge actions
 					forgeActions, err := planForgeWorkspaces(ctx, recursiveCfg, nil, planOut, strategy, fullOutput, dryRun, &keptDirs)
 					if err != nil {
-						if planSpinnerProgram != nil {
-							planSpinnerProgram.Send(planDoneMsg{})
-							planSpinnerProgram.Wait()
-						}
+						endPlanning()
 						return err
 					}
 					// A forge repository reached through a symlink in a sibling
@@ -235,10 +236,7 @@ Config File Structure (Reference):
 					// Get git workspace actions (type=git with URL)
 					gitActions, err := planGitWorkspaces(ctx, recursiveCfg, configDir, nil, planOut, strategy, dryRun)
 					if err != nil {
-						if planSpinnerProgram != nil {
-							planSpinnerProgram.Send(planDoneMsg{})
-							planSpinnerProgram.Wait()
-						}
+						endPlanning()
 						return err
 					}
 					allActions = append(allActions, gitActions...)
@@ -248,10 +246,7 @@ Config File Structure (Reference):
 					if refused := (*refusedConfigsError)(nil); errors.As(err, &refused) {
 						childErr = err // the other workspaces are still synced
 					} else if err != nil {
-						if planSpinnerProgram != nil {
-							planSpinnerProgram.Send(planDoneMsg{})
-							planSpinnerProgram.Wait()
-						}
+						endPlanning()
 						return err
 					}
 					allActions = append(allActions, cfgWsActions...)
@@ -269,15 +264,10 @@ Config File Structure (Reference):
 			plannedActions := allActions
 			allActions, unknownAccess, accessWarnings := settleActions(allActions, configDir, accessConfigs)
 
-			// Stop planning spinner
-			if planSpinnerProgram != nil {
-				planSpinnerProgram.Send(planDoneMsg{})
-				planSpinnerProgram.Wait()
-			}
+			endPlanning()
 			for _, warning := range accessWarnings {
 				fmt.Fprintf(cmd.ErrOrStderr(), "⚠️  %s\n", warning)
 			}
-			printKeptDirectories(cmd.ErrOrStderr(), keptDirs)
 
 			// Execute self-sync first (sync config directory itself)
 			if recursiveCfg != nil {
