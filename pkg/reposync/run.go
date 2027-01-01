@@ -75,7 +75,7 @@ func (o *Orchestrator) Run(ctx context.Context, req RunRequest) (ExecutionResult
 
 	planReq := req.PlanRequest
 	if planReq.Options.DefaultStrategy == "" {
-		planReq.Options.DefaultStrategy = StrategyReset
+		planReq.Options.DefaultStrategy = DefaultStrategy
 	}
 
 	plan, err := o.Planner.Plan(ctx, planReq)

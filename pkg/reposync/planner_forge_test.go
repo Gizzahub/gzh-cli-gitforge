@@ -165,8 +165,8 @@ func TestForgePlanner_Plan(t *testing.T) {
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
-		if plan.Actions[0].Strategy != StrategyReset {
-			t.Errorf("expected reset strategy, got %s", plan.Actions[0].Strategy)
+		if plan.Actions[0].Strategy != StrategyPull {
+			t.Errorf("expected pull strategy, got %s", plan.Actions[0].Strategy)
 		}
 	})
 

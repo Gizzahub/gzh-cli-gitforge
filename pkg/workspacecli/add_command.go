@@ -16,6 +16,7 @@ import (
 	"github.com/gizzahub/gzh-cli-gitforge/pkg/cliutil"
 	configpkg "github.com/gizzahub/gzh-cli-gitforge/pkg/config"
 	"github.com/gizzahub/gzh-cli-gitforge/pkg/repository"
+	"github.com/gizzahub/gzh-cli-gitforge/pkg/reposync"
 )
 
 // AddOptions holds options for the add command.
@@ -218,7 +219,7 @@ func loadOrCreateConfig(path string) (map[string]any, error) {
 	if os.IsNotExist(err) {
 		// Create default config structure
 		return map[string]any{
-			"strategy":     "reset",
+			"strategy":     reposync.DefaultStrategy.String(),
 			"parallel":     4,
 			"maxRetries":   3,
 			"cloneProto":   "ssh",

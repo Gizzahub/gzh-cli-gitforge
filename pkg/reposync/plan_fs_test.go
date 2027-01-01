@@ -36,8 +36,8 @@ func TestFSPlanner_Plan_DefaultStrategyAndCleanPath(t *testing.T) {
 		t.Fatalf("expected 1 action, got %d", len(plan.Actions))
 	}
 	action := plan.Actions[0]
-	if action.Strategy != StrategyReset {
-		t.Fatalf("expected default strategy %q, got %q", StrategyReset, action.Strategy)
+	if action.Strategy != StrategyPull {
+		t.Fatalf("expected default strategy %q, got %q", StrategyPull, action.Strategy)
 	}
 	if action.Repo.TargetPath != filepath.Clean(target) {
 		t.Fatalf("expected cleaned path %q, got %q", filepath.Clean(target), action.Repo.TargetPath)

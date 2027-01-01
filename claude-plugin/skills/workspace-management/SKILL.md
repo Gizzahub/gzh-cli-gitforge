@@ -45,7 +45,7 @@ metadata:
   description: My development workspace
 
 # Sync settings (optional)
-strategy: reset      # reset | pull | rebase | fetch | reclone
+strategy: pull       # pull | reset | rebase | fetch | reclone
 parallel: 10         # concurrent workers
 maxRetries: 3        # retry failed ops
 cleanupOrphans: false
@@ -326,16 +326,16 @@ repositories:
 ### Mixed Strategies
 
 ```yaml
-strategy: reset  # global default
+strategy: pull  # global default
 
 repositories:
   - name: core
     url: git@github.com:myorg/core.git
-    # uses global reset
+    # uses global pull
 
-  - name: local-changes
-    url: git@github.com:myorg/local-changes.git
-    strategy: pull  # preserve local changes
+  - name: vendor-mirror
+    url: git@github.com:myorg/vendor-mirror.git
+    strategy: reset  # discard local changes, match remote
 
   - name: submodule
     url: git@github.com:vendor/lib.git

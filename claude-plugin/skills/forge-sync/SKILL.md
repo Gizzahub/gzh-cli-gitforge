@@ -143,7 +143,7 @@ ______________________________________________________________________
 | `--include-forks`     | `false`   | Include forked repos                    |
 | `--include-archived`  | `false`   | Include archived repos                  |
 | `--include-private`   | `true`    | Include private repos                   |
-| `--strategy`          | `reset`   | Sync strategy: `reset`, `pull`, `fetch` |
+| `--strategy`          | `pull`    | Sync strategy: `pull`, `reset`, `fetch` |
 | `--parallel`          | `4`       | Parallel workers                        |
 | `--max-retries`       | `3`       | Retry attempts on failure               |
 | `--cleanup-orphans`   | `false`   | Delete unexpected top-level dirs        |
@@ -254,7 +254,7 @@ metadata:
   name: devbox
   generatedFrom: gitlab:devbox
 
-strategy: reset
+strategy: pull
 parallel: 4
 
 repositories:

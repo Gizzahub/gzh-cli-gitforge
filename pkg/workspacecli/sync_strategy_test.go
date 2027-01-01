@@ -42,7 +42,7 @@ func TestWorkspaceSyncStrategyUsesOverrideForWritableWorkspace(t *testing.T) {
 }
 
 func TestWorkspaceSyncStrategyPriority(t *testing.T) {
-	cfg := &config.Config{Defaults: &config.DefaultsConfig{Sync: &config.SyncDefaults{Strategy: "pull"}}}
+	cfg := &config.Config{Defaults: &config.DefaultsConfig{Sync: &config.SyncDefaults{Strategy: "reset"}}}
 	ws := &config.Workspace{Sync: &config.SyncConfig{Strategy: "rebase"}}
 
 	for _, tc := range []struct {
@@ -53,12 +53,12 @@ func TestWorkspaceSyncStrategyPriority(t *testing.T) {
 	}{
 		{name: "CLI override", workspace: ws, override: reposync.StrategyFetch, want: reposync.StrategyFetch},
 		{name: "workspace strategy", workspace: ws, want: reposync.StrategyRebase},
-		{name: "root defaults strategy", workspace: &config.Workspace{}, want: reposync.StrategyPull},
-		{name: "reset fallback", workspace: &config.Workspace{}, want: reposync.StrategyReset},
+		{name: "root defaults strategy", workspace: &config.Workspace{}, want: reposync.StrategyReset},
+		{name: "default", workspace: &config.Workspace{}, want: reposync.StrategyPull},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := cfg
-			if tc.name == "reset fallback" {
+			if tc.name == "default" {
 				root = &config.Config{}
 			}
 			got, err := workspaceSyncStrategy(tc.workspace, root, tc.override)
@@ -75,7 +75,7 @@ func TestWorkspaceSyncStrategyPriority(t *testing.T) {
 func TestWorkspaceSyncStrategyRejectsInvalidRootStrategy(t *testing.T) {
 	cfg := &config.Config{Defaults: &config.DefaultsConfig{Sync: &config.SyncDefaults{Strategy: "not-a-strategy"}}}
 	if _, err := workspaceSyncStrategy(&config.Workspace{}, cfg, ""); err == nil {
-		t.Fatal("invalid root strategy unexpectedly fell back to reset")
+		t.Fatal("invalid root strategy unexpectedly fell back to the default")
 	}
 }
 

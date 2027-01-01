@@ -59,4 +59,8 @@ const (
 	//
 	// Deprecated: use StrategyReclone.
 	StrategyClone = StrategyReclone
+
+	// DefaultStrategy applies when a config, flag or caller names no strategy.
+	// It keeps uncommitted changes and unpushed commits.
+	DefaultStrategy = StrategyPull
 )

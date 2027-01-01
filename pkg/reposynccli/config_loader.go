@@ -139,7 +139,7 @@ func (l FileSpecLoader) loadData(ctx context.Context, raw []byte, configPath str
 
 	defaultStrategy := l.DefaultStrategy
 	if defaultStrategy == "" {
-		defaultStrategy = reposync.StrategyReset
+		defaultStrategy = reposync.DefaultStrategy
 	}
 
 	defaultParallel := l.DefaultParallel
@@ -349,7 +349,7 @@ func (l FileSpecLoader) loadGzhYaml(raw []byte, path string) (ConfigData, error)
 
 	defaultStrategy := l.DefaultStrategy
 	if defaultStrategy == "" {
-		defaultStrategy = reposync.StrategyReset
+		defaultStrategy = reposync.DefaultStrategy
 	}
 
 	defaultParallel := l.DefaultParallel

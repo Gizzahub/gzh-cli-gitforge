@@ -625,13 +625,13 @@ func toUpdateStrategy(action Action) (repo.UpdateStrategy, error) {
 	}
 
 	switch action.Strategy {
-	case StrategyPull:
+	case StrategyPull, "":
 		return repo.StrategyPull, nil
 	case StrategyFetch:
 		return repo.StrategyFetch, nil
 	case StrategyRebase:
 		return repo.StrategyRebase, nil
-	case StrategyReset, "":
+	case StrategyReset:
 		return repo.StrategyReset, nil
 	default:
 		// Guessing here could discard local work.

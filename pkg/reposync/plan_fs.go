@@ -28,7 +28,7 @@ func (FSPlanner) Plan(ctx context.Context, req PlanRequest) (Plan, error) {
 
 	defaultStrategy := req.Options.DefaultStrategy
 	if defaultStrategy == "" {
-		defaultStrategy = StrategyReset
+		defaultStrategy = DefaultStrategy
 	}
 
 	actions := make([]Action, 0, len(req.Input.Repos))

@@ -63,9 +63,9 @@ func TestPointsAtConfigDirMatchesFileIdentity(t *testing.T) {
 	}
 }
 
-// TestFlatConfigSkipsSymlinkToConfigDir covers the root repositories list,
-// whose default strategy is reset: a repository whose path is a symlink to
-// the config directory is dropped, and a sibling is still planned.
+// TestFlatConfigSkipsSymlinkToConfigDir covers the root repositories list: a
+// repository whose path is a symlink to the config directory is dropped, and a
+// sibling is still planned.
 func TestFlatConfigSkipsSymlinkToConfigDir(t *testing.T) {
 	configDir, link := selfSyncFixture(t)
 	sibling := filepath.Join(filepath.Dir(configDir), "member")

@@ -138,8 +138,8 @@ func TestFlatLoaderCompatibility(t *testing.T) {
 			t.Errorf("beta Enabled = %v, want nil (omitted)", beta.Enabled)
 		}
 
-		if result.Plan.Options.DefaultStrategy != reposync.StrategyReset {
-			t.Errorf("DefaultStrategy = %q, want reset", result.Plan.Options.DefaultStrategy)
+		if result.Plan.Options.DefaultStrategy != reposync.StrategyPull {
+			t.Errorf("DefaultStrategy = %q, want pull", result.Plan.Options.DefaultStrategy)
 		}
 		if !result.Plan.Options.CleanupOrphans {
 			t.Error("CleanupOrphans = false, want true")

@@ -13,9 +13,10 @@ import (
 const legacyReclone = "clone"
 
 // ParseStrategy converts a user-supplied string into a Strategy enum.
+// An empty value is DefaultStrategy.
 func ParseStrategy(value string) (Strategy, error) {
 	if value == "" {
-		return StrategyReset, nil
+		return DefaultStrategy, nil
 	}
 
 	switch strings.ToLower(value) {

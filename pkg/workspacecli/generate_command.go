@@ -7,12 +7,13 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/gizzahub/gzh-cli-gitforge/pkg/cliutil"
+	"github.com/gizzahub/gzh-cli-gitforge/pkg/reposync"
 	"github.com/gizzahub/gzh-cli-gitforge/pkg/reposynccli"
 )
 
 func (f CommandFactory) newGenerateCmd() *cobra.Command {
 	opts := &reposynccli.ConfigGenerateOptions{
-		Strategy:     "reset",
+		Strategy:     reposync.DefaultStrategy.String(),
 		Parallel:     4,
 		MaxRetries:   3,
 		CloneProto:   "ssh",

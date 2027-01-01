@@ -51,7 +51,7 @@ type ConfigGenerateOptions struct {
 
 func (f CommandFactory) newConfigGenerateCmd() *cobra.Command {
 	opts := &ConfigGenerateOptions{
-		Strategy:     "reset",
+		Strategy:     reposync.DefaultStrategy.String(),
 		Parallel:     4,
 		MaxRetries:   3,
 		CloneProto:   "ssh",

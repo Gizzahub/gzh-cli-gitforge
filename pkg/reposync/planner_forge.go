@@ -147,7 +147,7 @@ func (p *ForgePlanner) Plan(ctx context.Context, req PlanRequest) (Plan, error) 
 	// Convert to RepoSpecs and determine actions
 	defaultStrategy := req.Options.DefaultStrategy
 	if defaultStrategy == "" {
-		defaultStrategy = StrategyReset
+		defaultStrategy = DefaultStrategy
 	}
 
 	actions := make([]Action, 0, len(filteredRepos))
@@ -579,7 +579,7 @@ func isAnyOf(dirPath string, dirs []os.FileInfo) (bool, error) {
 func (p *ForgePlanner) Describe(req PlanRequest) string {
 	strategy := req.Options.DefaultStrategy
 	if strategy == "" {
-		strategy = StrategyReset
+		strategy = DefaultStrategy
 	}
 
 	targetType := "organization"

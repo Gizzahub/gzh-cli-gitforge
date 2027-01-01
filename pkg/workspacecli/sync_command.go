@@ -101,7 +101,7 @@ Preview Behavior:
         Files: ~3 modified, -1 deleted
 
 Config File Structure (Reference):
-  strategy: reset # reset|pull|rebase|fetch|reclone
+  strategy: pull  # pull|reset|rebase|fetch|reclone
   parallel: 4
   repositories:
     - name: my-project
@@ -1048,7 +1048,7 @@ func splitNULConfigValues(raw []byte) ([]string, error) {
 func createActionsFromFlatConfig(req reposync.PlanRequest, configDir string) []reposync.Action {
 	defaultStrategy := req.Options.DefaultStrategy
 	if defaultStrategy == "" {
-		defaultStrategy = reposync.StrategyReset
+		defaultStrategy = reposync.DefaultStrategy
 	}
 
 	// Get absolute path of config directory to compare with target paths
@@ -1502,7 +1502,7 @@ func workspaceSyncStrategy(ws *config.Workspace, cfg *config.Config, override re
 		}
 		return strategy, nil
 	}
-	return reposync.StrategyReset, nil
+	return reposync.DefaultStrategy, nil
 }
 
 // planConfigWorkspaces loads child configs from type=config workspaces with sync.recursive=true

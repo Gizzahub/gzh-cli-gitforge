@@ -57,8 +57,8 @@ gz-git workspace init . --output-file myworkspace.yaml
 
 | Strategy | 설명                              |
 | -------- | --------------------------------- |
-| `reset`  | git fetch + reset --hard (기본값) |
-| `pull`   | git pull                          |
+| `reset`  | git fetch + reset --hard          |
+| `pull`   | git pull (기본값)                 |
 | `fetch`  | git fetch만                       |
 | `rebase` | git fetch + rebase                |
 
@@ -74,7 +74,7 @@ kind: workspace
 metadata:
   name: mydevbox
 
-strategy: reset
+strategy: pull
 parallel: 10
 
 workspaces:
@@ -142,7 +142,7 @@ kind: repositories
 metadata:
   name: mydevbox
 
-strategy: reset
+strategy: pull
 parallel: 10
 
 repositories:
@@ -240,14 +240,17 @@ git -C /path/to/repo config --local workflow.integrationBranch master
 
 | Strategy  | 동작                              |
 | --------- | --------------------------------- |
-| `reset`   | git fetch + reset --hard (기본값) |
-| `pull`    | git pull                          |
+| `reset`   | git fetch + reset --hard          |
+| `pull`    | git pull (기본값)                 |
 | `fetch`   | git fetch만                       |
 | `rebase`  | git fetch + rebase                |
 | `reclone` | 기존 저장소를 지우고 다시 clone   |
 
-기본값인 `reset`과 `reclone`은 커밋하지 않은 수정과 push하지 않은 커밋을 지웁니다. 로컬 작업이
-있는 저장소에는 `pull`을 선언하세요. `--strategy`에 모르는 값을 주면 아무 저장소도
+기본값은 `pull`입니다. 커밋하지 않은 파일이 있는 저장소는 건너뜁니다. upstream이 없는 브랜치는
+오류로 표시하고, 원격과 갈라진 브랜치는 git의 `pull` 설정(`pull.rebase`, `pull.ff`)을 따릅니다.
+`reset`과 `reclone`은 커밋하지 않은 수정과 push하지 않은 커밋을 지우므로
+필요한 저장소에만 선언하세요. 이전 버전의 기본값은 `reset`이었습니다. 원격과 똑같이 맞추려면
+`strategy: reset`을 직접 적어야 합니다. `--strategy`에 모르는 값을 주면 아무 저장소도
 건드리지 않고 오류로 끝납니다.
 
 어떤 strategy도 git 저장소가 아닌 폴더를 지우지 않습니다. 저장소를 받을 경로에 비어 있지 않은
@@ -265,7 +268,7 @@ git -C /path/to/repo config --local workflow.integrationBranch master
 1. `parent:`로 이어진 상위 파일 중 값을 선언한 가장 가까운 파일
 1. 상위 config의 `workspaces:` 항목으로 동기화되면 상위 config의 `sync.strategy`,
    `defaults.sync.strategy`, `strategy` 순서
-1. `reset`
+1. `pull`
 
 `workspaces:`가 있는 config는 `sync.strategy`, `defaults.sync.strategy`, `strategy`
 순서로 읽습니다. 그 파일에 값이 없으면 `parent:`로 이어진 가장 가까운 파일의 값을 씁니다.
@@ -278,7 +281,7 @@ git -C /path/to/repo config --local workflow.integrationBranch master
 항목의 경로 아래인 저장소도 마찬가지입니다. `url`이 없거나 `sync.recursive`가 없어서
 그 항목 자체는 아무것도 동기화하지 않을 때도 적용됩니다.
 
-config를 읽을 수 없어 읽기 전용인지 판정하지 못하면 `reset` 대신 `pull`을 쓰고
+config를 읽을 수 없어 읽기 전용인지 판정하지 못하면 선언한 strategy 대신 `pull`을 쓰고
 경고를 표시합니다. 이때 `--push`는 그 저장소를 건너뛰며, 이전에 기록한 읽기 전용 표시도
 바꾸지 않습니다.
 
@@ -293,7 +296,7 @@ forge workspace의 `cleanupOrphans`는 그 workspace 디렉터리 바로 아래�
 
 `--recurse-workspaces`가 저장소 안에서 찾은 config에는 상위 config의 값(5번, 7번)이
 적용되지 않습니다. 같은 단계에서 찾은 config의 `access: read-only`는 첫 config를 실행하기
-전에 모두 읽으므로, 그중 하나를 읽을 수 없으면 나머지도 `reset` 대신 `pull`을 씁니다. 더 깊은
+전에 모두 읽으므로, 그중 하나를 읽을 수 없으면 나머지도 선언한 strategy 대신 `pull`을 씁니다. 더 깊은
 단계에서 나중에 찾은 config의 선언은 앞에서 이미 끝난 `reset`을 되돌리지 못합니다.
 
 `--recurse-workspaces`를 쓰면 `cleanupOrphans`의 삭제는 모든 단계의 동기화가 끝난 뒤 한 번에
@@ -313,7 +316,7 @@ forge workspace의 `cleanupOrphans`는 그 workspace 디렉터리 바로 아래�
 
 `repositories:` 목록이 있는 파일에서 3번, 4번, 6번으로 찾은 값이 `skip`처럼 지원하지
 않는 값이거나, 값을 찾으려고 연 `parent:` 파일을 읽을 수 없거나 서로 순환하면
-`reset`으로 넘어가지 않고 오류로 끝납니다. `--strategy`를 주어도 마찬가지입니다.
+기본값으로 넘어가지 않고 오류로 끝납니다. `--strategy`를 주어도 마찬가지입니다.
 5번과 7번의 값은 실제로 적용될 때만 검사합니다. `--recurse-workspaces`로 찾은 config의
 오류는 경고로 표시하고 그 config만 건너뜁니다. 나머지 config는 계속 동기화하지만 명령은
 실패 종료 코드로 끝나며, 찾은 config의 저장소를 하나라도 동기화하지 못했을 때도 같습니다.

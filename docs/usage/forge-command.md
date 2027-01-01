@@ -341,14 +341,14 @@ if [ -n "$blocked" ]; then
     exit 1
 fi
 
-# 문제 없으면 동기화. 기본 strategy인 reset 대신 pull을 지정해 로컬 커밋과 수정을 보존
+# 문제 없으면 동기화. config에 reset이 있어도 pull을 지정해 로컬 커밋과 수정을 보존
 # (cleanupOrphans: true인 workspace는 예외: 아래 설명 참고)
 gz-git workspace sync --strategy pull
 ```
 
 - `forge status`는 문제가 있는 저장소를 찾아도 종료 코드가 `0`이므로, 종료 코드 대신 JSON 결과로 판단합니다.
 - 최신이거나 뒤처지기만 한 저장소, 아직 clone하지 않은 저장소만 있을 때 동기화합니다. 그 밖의 저장소가 하나라도 있으면 전체를 동기화하지 않고 종료 코드 `1`로 끝납니다.
-- `--strategy pull`을 빼지 마세요. 기본값인 `reset`은 이 검사로 찾지 못하는 로컬 커밋을 지울 수 있습니다. 체크아웃하지 않은 branch의 커밋과, 원격 branch가 삭제된 branch의 커밋이 그런 경우입니다.
+- `--strategy pull`을 빼지 마세요. config에 `reset`이 선언돼 있으면 이 검사로 찾지 못하는 로컬 커밋까지 지울 수 있습니다. 체크아웃하지 않은 branch의 커밋과, 원격 branch가 삭제된 branch의 커밋이 그런 경우입니다.
 - forge workspace에 `sync.cleanupOrphans: true`가 있으면 정기 실행 전에 끄세요. forge 목록에 없는 디렉터리를 `--strategy pull`이어도 확인 없이 통째로 지우므로, 커밋하지 않은 수정과 push하지 않은 커밋도 사라집니다. 지울 디렉터리는 이 검사에 나오지 않습니다. 정리가 필요하면 `gz-git workspace sync --dry-run`으로 대상을 확인한 뒤 직접 실행합니다. 지우지 않는 경로는 [workspace 문서](workspace-command.md)에 있습니다.
 - 추적하지 않는 파일이 있는 저장소도 막습니다. `pull`은 이런 저장소를 건너뛰고도 종료 코드 `0`으로 끝나므로, 막지 않으면 뒤처진 상태를 알 수 없습니다. 남겨 둘 파일은 `.gitignore`에 추가합니다.
 

@@ -55,7 +55,7 @@ type FromForgeOptions struct {
 // newFromForgeCmd creates a command for syncing from git forges.
 func (f CommandFactory) newFromForgeCmd() *cobra.Command {
 	opts := &FromForgeOptions{
-		Strategy:     "reset",
+		Strategy:     reposync.DefaultStrategy.String(),
 		Parallel:     repository.DefaultForgeParallel,
 		MaxRetries:   3,
 		CloneProto:   "ssh",  // Default to SSH

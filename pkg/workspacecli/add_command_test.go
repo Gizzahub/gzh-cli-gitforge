@@ -46,8 +46,8 @@ func TestLoadOrCreateConfig_NewFile(t *testing.T) {
 	}
 
 	// Check default values
-	if config["strategy"] != "reset" {
-		t.Errorf("strategy = %v, want reset", config["strategy"])
+	if config["strategy"] != "pull" {
+		t.Errorf("strategy = %v, want pull", config["strategy"])
 	}
 
 	if config["parallel"] != 4 {

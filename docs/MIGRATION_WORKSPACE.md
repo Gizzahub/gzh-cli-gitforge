@@ -79,7 +79,7 @@ gz-git workspace status
 Example config:
 
 ```yaml
-strategy: reset
+strategy: pull
 parallel: 4
 maxRetries: 3
 cloneProto: ssh

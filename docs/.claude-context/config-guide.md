@@ -190,7 +190,7 @@ workspaces:
 profile: opensource
 
 sync:
-  strategy: reset  # reset, pull, rebase, fetch, skip, reclone
+  strategy: pull  # pull (default), reset, rebase, fetch, skip, reclone
   parallel: 10
 
 workspaces:

@@ -25,7 +25,7 @@ type ConfigData struct {
 	Run  reposync.RunOptions
 
 	// StrategyDeclared reports that Plan.Options.DefaultStrategy comes from
-	// the config or its parent chain, not from the built-in reset default.
+	// the config or its parent chain, not from the built-in default.
 	StrategyDeclared bool
 
 	// StrategyInherited reports that the declaration comes from the parent
@@ -80,7 +80,7 @@ func (l FileSpecLoader) Load(ctx context.Context, path string) (*ConfigData, err
 			return nil, err
 		}
 	}
-	defaultStrategy := reposync.StrategyReset
+	defaultStrategy := reposync.DefaultStrategy
 	if declaredStrategy != "" {
 		cliutil.WarnRenamedStrategy(declaredStrategy, path)
 		parsed, err := reposync.ParseStrategy(declaredStrategy)

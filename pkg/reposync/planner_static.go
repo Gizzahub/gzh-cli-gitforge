@@ -25,7 +25,7 @@ func (StaticPlanner) Plan(_ context.Context, req PlanRequest) (Plan, error) {
 
 	defaultStrategy := req.Options.DefaultStrategy
 	if defaultStrategy == "" {
-		defaultStrategy = StrategyReset
+		defaultStrategy = DefaultStrategy
 	}
 
 	actions := make([]Action, 0, len(req.Input.Repos))
@@ -70,7 +70,7 @@ func (StaticPlanner) Plan(_ context.Context, req PlanRequest) (Plan, error) {
 func (StaticPlanner) Describe(req PlanRequest) string {
 	strategy := req.Options.DefaultStrategy
 	if strategy == "" {
-		strategy = StrategyReset
+		strategy = DefaultStrategy
 	}
 	return fmt.Sprintf("static plan for %d repositories (default strategy=%s)", len(req.Input.Repos), strategy)
 }

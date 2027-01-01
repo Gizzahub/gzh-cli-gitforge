@@ -56,14 +56,14 @@ func TestFlatLoaderStrategyPrecedence(t *testing.T) {
 		want                reposync.Strategy
 		declared            bool
 	}{
-		{name: "none declared", want: reposync.StrategyReset},
-		{name: "strategy", child: "strategy: pull\nsync:\n  strategy: fetch\n", want: reposync.StrategyPull, declared: true},
-		{name: "sync.strategy", child: "sync:\n  strategy: pull\ndefaults:\n  sync:\n    strategy: fetch\n", want: reposync.StrategyPull, declared: true},
-		{name: "defaults.sync.strategy", child: "defaults:\n  sync:\n    strategy: pull\n", want: reposync.StrategyPull, declared: true},
-		{name: "parent", parent: "defaults:\n  sync:\n    strategy: pull\n", want: reposync.StrategyPull, declared: true},
-		{name: "nearest declaration", parent: "strategy: reset\n", child: "defaults:\n  sync:\n    strategy: pull\n", want: reposync.StrategyPull, declared: true},
-		{name: "workspace parent reads nested spelling first", parent: "strategy: reset\nsync:\n  strategy: pull\n", want: reposync.StrategyPull, declared: true},
-		{name: "parent declares none", parent: "parallel: 2\n", want: reposync.StrategyReset},
+		{name: "none declared", want: reposync.StrategyPull},
+		{name: "strategy", child: "strategy: reset\nsync:\n  strategy: fetch\n", want: reposync.StrategyReset, declared: true},
+		{name: "sync.strategy", child: "sync:\n  strategy: reset\ndefaults:\n  sync:\n    strategy: fetch\n", want: reposync.StrategyReset, declared: true},
+		{name: "defaults.sync.strategy", child: "defaults:\n  sync:\n    strategy: reset\n", want: reposync.StrategyReset, declared: true},
+		{name: "parent", parent: "defaults:\n  sync:\n    strategy: reset\n", want: reposync.StrategyReset, declared: true},
+		{name: "nearest declaration", parent: "strategy: pull\n", child: "defaults:\n  sync:\n    strategy: reset\n", want: reposync.StrategyReset, declared: true},
+		{name: "workspace parent reads nested spelling first", parent: "strategy: pull\nsync:\n  strategy: reset\n", want: reposync.StrategyReset, declared: true},
+		{name: "parent declares none", parent: "parallel: 2\n", want: reposync.StrategyPull},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
@@ -167,12 +167,12 @@ func TestWorkspaceConfigStrategySpellings(t *testing.T) {
 		want               reposync.Strategy
 		wantErr            bool
 	}{
-		{name: "none declared", want: reposync.StrategyReset},
-		{name: "strategy", root: "strategy: pull\n", want: reposync.StrategyPull},
-		{name: "nested spelling first", root: "strategy: reset\ndefaults:\n  sync:\n    strategy: pull\n", want: reposync.StrategyPull},
-		{name: "inherited strategy", parent: "strategy: pull\n", want: reposync.StrategyPull},
-		{name: "strategy over inherited sync.strategy", parent: "sync:\n  strategy: reset\n", root: "strategy: pull\n", want: reposync.StrategyPull},
-		{name: "defaults over inherited sync.strategy", parent: "sync:\n  strategy: reset\n", root: "defaults:\n  sync:\n    strategy: pull\n", want: reposync.StrategyPull},
+		{name: "none declared", want: reposync.StrategyPull},
+		{name: "strategy", root: "strategy: reset\n", want: reposync.StrategyReset},
+		{name: "nested spelling first", root: "strategy: pull\ndefaults:\n  sync:\n    strategy: reset\n", want: reposync.StrategyReset},
+		{name: "inherited strategy", parent: "strategy: reset\n", want: reposync.StrategyReset},
+		{name: "strategy over inherited sync.strategy", parent: "sync:\n  strategy: pull\n", root: "strategy: reset\n", want: reposync.StrategyReset},
+		{name: "defaults over inherited sync.strategy", parent: "sync:\n  strategy: pull\n", root: "defaults:\n  sync:\n    strategy: reset\n", want: reposync.StrategyReset},
 		{name: "unsupported strategy", root: "strategy: skip\n", wantErr: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -473,13 +473,13 @@ func TestConfigWorkspaceStrategyForNestedGitWorkspace(t *testing.T) {
 		access                                     config.WorkspaceAccess
 		want                                       reposync.Strategy
 	}{
-		{name: "none declared", want: reposync.StrategyReset},
-		{name: "entry", entry: "pull", root: "fetch", want: reposync.StrategyPull},
-		{name: "root config", root: "pull", want: reposync.StrategyPull},
-		{name: "child over entry", child: "strategy: fetch\n", entry: "pull", want: reposync.StrategyFetch},
-		{name: "entry over inherited", parent: "strategy: reset\n", entry: "pull", want: reposync.StrategyPull},
-		{name: "inherited over root config", parent: "strategy: pull\n", root: "reset", want: reposync.StrategyPull},
-		{name: "override", entry: "reset", override: "pull", want: reposync.StrategyPull},
+		{name: "none declared", want: reposync.StrategyPull},
+		{name: "entry", entry: "reset", root: "fetch", want: reposync.StrategyReset},
+		{name: "root config", root: "reset", want: reposync.StrategyReset},
+		{name: "child over entry", child: "strategy: fetch\n", entry: "reset", want: reposync.StrategyFetch},
+		{name: "entry over inherited", parent: "strategy: pull\n", entry: "reset", want: reposync.StrategyReset},
+		{name: "inherited over root config", parent: "strategy: reset\n", root: "pull", want: reposync.StrategyReset},
+		{name: "override", entry: "pull", override: "reset", want: reposync.StrategyReset},
 		{name: "read-only", entry: "reset", access: config.WorkspaceAccessReadOnly, want: reposync.StrategyPull},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
