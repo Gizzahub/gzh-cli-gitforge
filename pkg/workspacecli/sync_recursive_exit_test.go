@@ -56,6 +56,11 @@ func TestRecursiveSyncReportsChildFailure(t *testing.T) {
 			wantErr: []string{"child workspace", "Failed to load config", "no-such-strategy"},
 		},
 		{
+			name:    "workspaces behind a missing parent",
+			a:       "strategy: pull\nparent: ../missing.yaml\nworkspaces:\n" + workspace("good", good),
+			wantErr: []string{"child workspace", "failed to load parent config", "missing.yaml"},
+		},
+		{
 			name:   "config below the depth limit",
 			a:      "strategy: pull\nworkspaces:\n" + workspace("deep", originWithConfig(t, partial)),
 			args:   []string{"--recursive-depth", "1"},
@@ -98,35 +103,42 @@ func TestRecursiveSyncReportsChildFailure(t *testing.T) {
 // refused must fail the command too, after the other repositories were synced.
 func TestSyncReportsRefusedConfigWorkspace(t *testing.T) {
 	good := originWithConfig(t, "")
-	for _, tc := range []struct {
-		name   string
-		args   []string
-		cloned bool
+	workspace := fmt.Sprintf("workspaces:\n  good:\n    path: good\n    url: %q\n", good)
+	for _, kids := range []struct {
+		name, config string
+		wantErr      error
 	}{
-		{name: "sync", cloned: true},
-		{name: "recursive sync", args: []string{"--recurse-workspaces"}, cloned: true},
-		{name: "machine output", args: []string{"--format", "json"}, cloned: true},
-		{name: "dry run", args: []string{"--dry-run"}},
+		{
+			name:    "type conflict",
+			config:  "workspaces:\n  bad:\n    type: git\n    source:\n      provider: gitlab\n      org: example\n      baseURL: http://127.0.0.1:1\n",
+			wantErr: config.ErrWorkspaceTypeConflict,
+		},
+		{name: "missing parent", config: "strategy: pull\nparent: ../missing.yaml\n" + workspace, wantErr: os.ErrNotExist},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			root := t.TempDir()
-			writeSyncKindConfig(t, root, fmt.Sprintf("strategy: pull\nworkspaces:\n  good:\n    path: good\n    url: %q\n  kids:\n    path: kids\n    sync:\n      recursive: true\n", good))
-			writeSyncKindConfig(t, filepath.Join(root, "kids"), "workspaces:\n  bad:\n    type: git\n    source:\n      provider: gitlab\n      org: example\n      baseURL: http://127.0.0.1:1\n")
-			t.Chdir(root)
+		for _, tc := range []struct {
+			name   string
+			args   []string
+			cloned bool
+		}{
+			{name: "sync", cloned: true},
+			{name: "recursive sync", args: []string{"--recurse-workspaces"}, cloned: true},
+			{name: "machine output", args: []string{"--format", "json"}, cloned: true},
+			{name: "dry run", args: []string{"--dry-run"}},
+		} {
+			t.Run(kids.name+"/"+tc.name, func(t *testing.T) {
+				root := t.TempDir()
+				writeSyncKindConfig(t, root, "strategy: pull\n"+workspace+"  kids:\n    path: kids\n    sync:\n      recursive: true\n")
+				writeSyncKindConfig(t, filepath.Join(root, "kids"), kids.config)
 
-			cmd := CommandFactory{}.newSyncCmd()
-			var out bytes.Buffer
-			cmd.SetOut(&out)
-			cmd.SetErr(&out)
-			cmd.SetArgs(append([]string{"--config", filepath.Join(root, DefaultConfigFile)}, tc.args...))
-
-			if err := cmd.Execute(); !errors.Is(err, config.ErrWorkspaceTypeConflict) {
-				t.Errorf("sync error = %v, want ErrWorkspaceTypeConflict\n%s", err, out.String())
-			}
-			_, statErr := os.Stat(filepath.Join(root, "good", ".git"))
-			if cloned := statErr == nil; cloned != tc.cloned {
-				t.Errorf("good cloned = %v, want %v\n%s", cloned, tc.cloned, out.String())
-			}
-		})
+				output, err := runSyncForExit(t, root, tc.args...)
+				if !errors.Is(err, kids.wantErr) || !strings.Contains(fmt.Sprint(err), "child workspace 'kids'") {
+					t.Errorf("sync error = %v, want %v of kids\n%s", err, kids.wantErr, output)
+				}
+				_, statErr := os.Stat(filepath.Join(root, "good", ".git"))
+				if cloned := statErr == nil; cloned != tc.cloned {
+					t.Errorf("good cloned = %v, want %v\n%s", cloned, tc.cloned, output)
+				}
+			})
+		}
 	}
 }

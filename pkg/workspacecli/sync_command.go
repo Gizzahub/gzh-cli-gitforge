@@ -242,7 +242,7 @@ Config File Structure (Reference):
 
 					// Get config workspace actions (type=config with sync.recursive=true)
 					cfgWsActions, err := planConfigWorkspacesWithDryRun(ctx, recursiveCfg, configDir, planOut, strategy, dryRun)
-					if config.IsConfigTreeError(err) {
+					if refused := (*refusedConfigsError)(nil); errors.As(err, &refused) {
 						childErr = err // the other workspaces are still synced
 					} else if err != nil {
 						if planSpinnerProgram != nil {
@@ -1507,11 +1507,18 @@ func planConfigWorkspaces(ctx context.Context, cfg *config.Config, configDir str
 	return planConfigWorkspacesWithDryRun(ctx, cfg, configDir, out, strategyOverrideStr, false)
 }
 
+// refusedConfigsError reports child configs whose workspaces could not be
+// planned, next to the actions planned for everything else.
+type refusedConfigsError struct{ err error }
+
+func (e *refusedConfigsError) Error() string { return e.err.Error() }
+func (e *refusedConfigsError) Unwrap() error { return e.err }
+
 // planConfigWorkspacesWithDryRun is the dry-run-aware core of
 // planConfigWorkspaces: with dryRun set, the nested forge/git planners stay
-// read-only instead of writing child configs. A child whose config is refused
-// (config.IsConfigTreeError) does not stop the others: its error comes with the
-// actions planned for them.
+// read-only instead of writing child configs. A child whose workspaces do not
+// load does not stop the others: its error, a refusedConfigsError, comes with
+// the actions planned for them. Any other error comes without actions.
 func planConfigWorkspacesWithDryRun(ctx context.Context, cfg *config.Config, configDir string, out io.Writer, strategyOverrideStr string, dryRun bool) ([]reposync.Action, error) { //nolint:gocognit // config workspace planning requires loading and recursing into child configs
 	workspaces := config.GetConfigWorkspaces(cfg)
 	if len(workspaces) == 0 {
@@ -1582,10 +1589,8 @@ func planConfigWorkspacesWithDryRun(ctx context.Context, cfg *config.Config, con
 		// Also load recursive/hierarchical config from child
 		childConfigFile := filepath.Base(childConfigPath)
 		childRecursiveCfg, recursiveErr := config.LoadConfigRecursive(wsPath, childConfigFile)
-		if recursiveErr != nil && !os.IsNotExist(recursiveErr) {
+		if recursiveErr != nil {
 			fmt.Fprintf(out, "  ⚠️  Config warning: %v\n", recursiveErr)
-		}
-		if config.IsConfigTreeError(recursiveErr) {
 			refused = append(refused, fmt.Errorf("child workspace '%s': %w", name, recursiveErr))
 		}
 
@@ -1616,7 +1621,10 @@ func planConfigWorkspacesWithDryRun(ctx context.Context, cfg *config.Config, con
 		}
 	}
 
-	return allActions, errors.Join(refused...)
+	if len(refused) > 0 {
+		return allActions, &refusedConfigsError{errors.Join(refused...)}
+	}
+	return allActions, nil
 }
 
 // applyWorkspaceStrategy settles the strategy of child, the repositories list

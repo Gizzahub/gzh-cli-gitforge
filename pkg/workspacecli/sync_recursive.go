@@ -174,11 +174,8 @@ func runChildSync(ctx context.Context, childDir string, opts recursiveSyncOpts) 
 
 	// Load recursive/hierarchical config
 	recursiveCfg, recursiveErr := config.LoadConfigRecursive(childDir, configFile)
-	if config.IsConfigTreeError(recursiveErr) {
+	if recursiveErr != nil {
 		fail("Config warning: %w", recursiveErr)
-	} else if recursiveErr != nil {
-		// A root config with such an error only warns too.
-		warnUnread("Config warning: %v", recursiveErr)
 	}
 
 	if recursiveCfg != nil {

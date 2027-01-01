@@ -313,6 +313,8 @@ forge workspace의 `cleanupOrphans`는 그 workspace 디렉터리 바로 아래�
 오류는 경고로 표시하고 그 config만 건너뜁니다. 나머지 config는 계속 동기화하지만 명령은
 실패 종료 코드로 끝나며, 찾은 config의 저장소를 하나라도 동기화하지 못했을 때도 같습니다.
 `--recursive-depth`를 넘어 동기화하지 않은 config는 실패로 보지 않습니다.
+`sync.recursive: true`인 workspace의 config에서 `workspaces:`를 읽지 못했을 때도 경고로 표시하고,
+나머지를 모두 동기화한 뒤 실패 종료 코드로 끝납니다.
 
 `type: config` workspace의 config가 다시 선언한 `type: config` workspace는 동기화하지 않습니다.
 나머지를 모두 동기화한 뒤 그 디렉터리와 따로 실행할 명령을 표시하고 실패 종료 코드로 끝납니다.
