@@ -186,3 +186,51 @@ func TestFlatHomeUnavailable(t *testing.T) {
 		})
 	}
 }
+
+// TestGzhYamlPathRule pins where a gzh.yaml entry is: at its path, or at its
+// name without one, both read with the flat path rule `workspace sync` uses.
+func TestGzhYamlPathRule(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	elsewhere := filepath.Join(t.TempDir(), "elsewhere")
+
+	cases := []struct {
+		name  string
+		entry string
+		want  func(cfgDir string) string
+	}{
+		{"path wins over name", "name: a\n    path: sub/b", func(d string) string { return filepath.Join(d, "sub", "b") }},
+		{"name without path", "name: a", func(d string) string { return filepath.Join(d, "a") }},
+		{"path below home", "name: a\n    path: ~/b", func(string) string { return filepath.Join(home, "b") }},
+		{"absolute path", "name: a\n    path: " + elsewhere, func(string) string { return elsewhere }},
+		{"name below home", "name: ~/a", func(string) string { return filepath.Join(home, "a") }},
+		{"absolute name", "name: " + elsewhere, func(string) string { return elsewhere }},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			cfgPath := filepath.Join(dir, ".gz-git.yaml")
+			writeFileAt(t, cfgPath, "repositories:\n  - "+tc.entry+"\n    clone_url: https://example.invalid/a.git\n")
+
+			data, err := (FileSpecLoader{}).Load(context.Background(), cfgPath)
+			if err != nil {
+				t.Fatalf("Load: %v", err)
+			}
+			if got, want := data.Plan.Input.Repos[0].TargetPath, tc.want(dir); got != want {
+				t.Errorf("TargetPath = %q, want %q", got, want)
+			}
+		})
+	}
+
+	t.Run("same path twice", func(t *testing.T) {
+		cfgPath := filepath.Join(t.TempDir(), ".gz-git.yaml")
+		writeFileAt(t, cfgPath, "repositories:\n"+
+			"  - name: a\n    path: same\n    clone_url: https://example.invalid/a.git\n"+
+			"  - name: b\n    path: ./same\n    clone_url: https://example.invalid/b.git\n")
+		_, err := (FileSpecLoader{}).Load(context.Background(), cfgPath)
+		if err == nil || !strings.Contains(err.Error(), "duplicate path") {
+			t.Errorf("want a duplicate path error, got %v", err)
+		}
+	})
+}

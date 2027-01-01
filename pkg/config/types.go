@@ -91,9 +91,9 @@ func hasWorkspaceKeys(raw []byte) bool {
 }
 
 // IsGzhYaml reports whether a config of KindRepositories has the gzh.yaml format.
-// `workspace status` then looks for each entry at its name in the directory of
-// the config and ignores "path". `workspace sync` does not use this format: it
-// reads the same list as a flat one and clones to "path".
+// `workspace status` then reads the clone URL of each entry from "clone_url".
+// `workspace sync` does not use this format: it reads the same list as a flat
+// one. Both place an entry at its "path", or at its name without one.
 func IsGzhYaml(raw []byte) bool {
 	var root map[string]any
 	if err := yaml.Unmarshal(raw, &root); err != nil {

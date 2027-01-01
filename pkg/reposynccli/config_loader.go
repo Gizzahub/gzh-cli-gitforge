@@ -4,6 +4,7 @@
 package reposynccli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -63,6 +64,7 @@ type gzhYamlMode struct {
 
 type gzhYamlRepo struct {
 	Name     string `yaml:"name"`
+	Path     string `yaml:"path"`
 	CloneURL string `yaml:"clone_url"` //nolint:tagliatelle // matches existing gzh.yaml format
 }
 
@@ -311,7 +313,12 @@ func (l FileSpecLoader) loadGzhYaml(raw []byte, path string) (ConfigData, error)
 			return ConfigData{}, errors.New("gzh.yaml repository entry is missing required fields (name/clone_url)")
 		}
 
-		targetPath := filepath.Join(root, repo.Name)
+		// `workspace sync` reads this list as a flat one, so the entry is where
+		// the flat format puts it.
+		targetPath, err := resolveConfigPath(root, cmp.Or(repo.Path, repo.Name))
+		if err != nil {
+			return ConfigData{}, fmt.Errorf("repository %s: %w", repo.Name, err)
+		}
 		if _, exists := seenTargets[targetPath]; exists {
 			return ConfigData{}, fmt.Errorf("duplicate path detected: %s", targetPath)
 		}

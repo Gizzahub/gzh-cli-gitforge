@@ -6,6 +6,7 @@ package workspacecli
 import (
 	"bytes"
 	"context"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -142,5 +143,60 @@ func TestConfigDirSpecLoaderAcceptsRelativeConfigPath(t *testing.T) {
 		if got, want := data.Plan.Input.Repos[0].TargetPath, filepath.Join(devbox, "ws"); got != want {
 			t.Errorf("%s from %s: TargetPath = %q, want %q", tc.configPath, tc.cwd, got, want)
 		}
+	}
+}
+
+// TestGzhYamlStatusAndSyncUseSamePath loads one gzh.yaml list the way
+// `workspace status` and `workspace sync` do and compares where they place it.
+func TestGzhYamlStatusAndSyncUseSamePath(t *testing.T) {
+	configDir := t.TempDir()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	elsewhere := filepath.Join(t.TempDir(), "elsewhere")
+
+	want := map[string]string{
+		"moved":              filepath.Join(configDir, "deps", "lib"),
+		"plain":              filepath.Join(configDir, "plain"),
+		"homed":              filepath.Join(home, "src"),
+		"absolute":           elsewhere,
+		"~/named":            filepath.Join(home, "named"),
+		elsewhere + "-named": elsewhere + "-named",
+	}
+	paths := map[string]string{"moved": "deps/lib", "homed": "~/src", "absolute": elsewhere}
+	var body strings.Builder
+	body.WriteString("repositories:\n")
+	for name := range want {
+		body.WriteString("  - name: " + name + "\n    url: https://example.invalid/r.git\n    clone_url: https://example.invalid/r.git\n")
+		if path := paths[name]; path != "" {
+			body.WriteString("    path: " + path + "\n")
+		}
+	}
+	configPath := filepath.Join(configDir, DefaultConfigFile)
+	if err := os.WriteFile(configPath, []byte(body.String()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	status, err := configDirSpecLoader{base: reposynccli.FileSpecLoader{}}.Load(context.Background(), configPath)
+	if err != nil {
+		t.Fatalf("status Load: %v", err)
+	}
+	flat, err := FileSpecLoader{}.Load(context.Background(), configPath)
+	if err != nil {
+		t.Fatalf("sync Load: %v", err)
+	}
+	synced := map[string]string{}
+	for _, action := range createActionsFromFlatConfig(flat.Plan, configDir) {
+		synced[action.Repo.Name] = action.Repo.TargetPath
+	}
+	looked := map[string]string{}
+	for _, repo := range status.Plan.Input.Repos {
+		looked[repo.Name] = repo.TargetPath
+	}
+	if !maps.Equal(synced, want) {
+		t.Errorf("sync places %v, want %v", synced, want)
+	}
+	if !maps.Equal(looked, want) {
+		t.Errorf("status looks at %v, want %v", looked, want)
 	}
 }
