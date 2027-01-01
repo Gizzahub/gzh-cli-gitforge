@@ -6,6 +6,8 @@ package templates
 import (
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 )
 
 func TestGetRaw(t *testing.T) {
@@ -211,6 +213,71 @@ func TestRender_ForgeGenerated(t *testing.T) {
 	for _, exp := range expected {
 		if !strings.Contains(result, exp) {
 			t.Errorf("Render result missing %q\nGot:\n%s", exp, result)
+		}
+	}
+}
+
+// Forge names reach these templates as data. They must come back unchanged and
+// must not add keys, such as a second path, to the generated config.
+func TestRender_ForgeValuesStayData(t *testing.T) {
+	values := []string{
+		"project-a",
+		"x\n    path: ../escaped",
+		"x\r    path: ../escaped",
+		"x\u2028    path: ../escaped",
+		".. #x",
+		`"\x2e\x2e"`,
+		"'..'",
+		"{a: b}",
+		"*alias",
+		"true",
+		"123",
+		"~",
+	}
+
+	type entry struct{ Name, URL, Path, Branch string }
+
+	for _, value := range values {
+		list := map[TemplateName]any{
+			RepositoriesForge: ForgeGeneratedData{
+				Repositories: []ForgeRepoData{{Name: value, URL: value, Path: value}},
+			},
+			RepositoriesChildForge: ChildForgeData{
+				Repositories: []ChildForgeRepoData{{Name: value, URL: value, Path: value, Branch: value}},
+			},
+		}
+		for name, data := range list {
+			result, err := Render(name, data)
+			if err != nil {
+				t.Fatalf("Render(%s, %q): %v", name, value, err)
+			}
+			var got struct{ Repositories []entry }
+			if err := yaml.Unmarshal([]byte(result), &got); err != nil {
+				t.Errorf("%s with %q is not valid YAML: %v\n%s", name, value, err, result)
+				continue
+			}
+			want := entry{Name: value, URL: value, Path: value}
+			if name == RepositoriesChildForge {
+				want.Branch = value
+			}
+			if len(got.Repositories) != 1 || got.Repositories[0] != want {
+				t.Errorf("%s with %q loaded as %+v", name, value, got.Repositories)
+			}
+		}
+
+		result, err := Render(WorkspacesChildForge, ChildWorkspacesData{
+			Workspaces: []ChildWorkspaceEntry{{Name: value, Path: value}},
+		})
+		if err != nil {
+			t.Fatalf("Render(%s, %q): %v", WorkspacesChildForge, value, err)
+		}
+		var got struct{ Workspaces map[string]entry }
+		if err := yaml.Unmarshal([]byte(result), &got); err != nil {
+			t.Errorf("%s with %q is not valid YAML: %v\n%s", WorkspacesChildForge, value, err, result)
+			continue
+		}
+		if ws, ok := got.Workspaces[value]; !ok || len(got.Workspaces) != 1 || ws.Path != value {
+			t.Errorf("%s with %q loaded as %+v", WorkspacesChildForge, value, got.Workspaces)
 		}
 	}
 }

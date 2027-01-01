@@ -9,7 +9,10 @@ import (
 	"bytes"
 	"embed"
 	"fmt"
+	"strings"
 	"text/template"
+
+	"gopkg.in/yaml.v3"
 )
 
 //go:embed *.yaml
@@ -70,7 +73,7 @@ func Render(name TemplateName, data any) (string, error) {
 		return "", fmt.Errorf("read template %s: %w", name, err)
 	}
 
-	tmpl, err := template.New(string(name)).Parse(string(content))
+	tmpl, err := template.New(string(name)).Funcs(template.FuncMap{"yaml": yamlScalar}).Parse(string(content))
 	if err != nil {
 		return "", fmt.Errorf("parse template %s: %w", name, err)
 	}
@@ -81,6 +84,21 @@ func Render(name TemplateName, data any) (string, error) {
 	}
 
 	return buf.String(), nil
+}
+
+// yamlScalar encodes a value from outside, such as a repository name from a
+// forge, so that it stays one YAML string and cannot add or change keys.
+// Ordinary values are returned without quotes.
+func yamlScalar(value string) (string, error) {
+	node := yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: value}
+	if strings.ContainsAny(value, "\r\n\u0085\u2028\u2029") {
+		node.Style = yaml.DoubleQuotedStyle // never a multi-line block
+	}
+	encoded, err := yaml.Marshal(&node)
+	if err != nil {
+		return "", fmt.Errorf("encode YAML value %q: %w", value, err)
+	}
+	return strings.TrimSuffix(string(encoded), "\n"), nil
 }
 
 // MustRender renders a template and panics on error.

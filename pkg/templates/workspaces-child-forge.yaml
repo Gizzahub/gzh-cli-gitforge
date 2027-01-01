@@ -16,7 +16,7 @@ metadata:
   syncedAt: {{.GeneratedAt}}
 
 workspaces:
-{{range .Workspaces}}  {{.Name}}:
-    path: {{.Path}}
+{{range .Workspaces}}  {{yaml .Name}}:
+    path: {{yaml .Path}}
     type: git
 {{end}}

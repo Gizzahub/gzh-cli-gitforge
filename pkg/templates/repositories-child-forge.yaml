@@ -21,8 +21,8 @@ parallel: {{.Parallel}}
 {{end}}{{if .SSHPort}}sshPort: {{.SSHPort}}
 {{end}}
 repositories:
-{{range .Repositories}}  - name: {{.Name}}
-    url: {{.URL}}
-{{if .Path}}    path: {{.Path}}
-{{end}}{{if .Branch}}    branch: {{.Branch}}
+{{range .Repositories}}  - name: {{yaml .Name}}
+    url: {{yaml .URL}}
+{{if .Path}}    path: {{yaml .Path}}
+{{end}}{{if .Branch}}    branch: {{yaml .Branch}}
 {{end}}{{end}}

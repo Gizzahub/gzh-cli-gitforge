@@ -18,11 +18,15 @@ import (
 //
 // "." and ".." components are refused even when the cleaned path would stay
 // inside the target directory, because "a/b/.." silently aliases the directory
-// of another repository.
+// of another repository. ".git" components are refused because a clone there
+// would supply the git config and hooks of the directory that contains it.
+// Surrounding white space is refused because it is trimmed from git arguments,
+// so git would receive a different path, such as ".git" for ".git ".
 func ValidateForgeRepoPath(repo *provider.Repository, relPath string) error {
 	safe := filepath.IsLocal(relPath)
 	for _, component := range strings.Split(filepath.ToSlash(relPath), "/") {
-		if component == "." || component == ".." {
+		if component == "." || component == ".." || strings.EqualFold(component, ".git") ||
+			strings.TrimSpace(component) != component {
 			safe = false
 		}
 	}
@@ -34,5 +38,5 @@ func ValidateForgeRepoPath(repo *provider.Repository, relPath string) error {
 	if name == "" {
 		name = repo.Name
 	}
-	return fmt.Errorf("repository %q: path %q is not a location inside the target directory", name, relPath)
+	return fmt.Errorf("repository %q: path %q is not a safe location inside the target directory", name, relPath)
 }
