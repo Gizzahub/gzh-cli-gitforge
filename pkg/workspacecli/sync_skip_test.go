@@ -88,3 +88,26 @@ func TestScanForChildConfigsLeavesOutSkippedRepositories(t *testing.T) {
 		}
 	}
 }
+
+// A skipped repository is not read, so a dry run reports the config workspace
+// in it as not synced, like the real run does.
+func TestDropTargetsKeepsSkippedRepositories(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "sub")
+	for _, tc := range []struct {
+		action reposync.ActionType
+		want   int
+	}{
+		{action: reposync.ActionUpdate, want: 0},
+		{action: reposync.ActionSkip, want: 1},
+		{action: reposync.ActionDelete, want: 1},
+	} {
+		got := dropTargets([]string{dir}, []reposync.Action{{
+			Repo: reposync.RepoSpec{Name: "sub", TargetPath: dir},
+			Type: tc.action,
+		}}, root)
+		if len(got) != tc.want {
+			t.Errorf("%s: unsynced = %v, want %d", tc.action, got, tc.want)
+		}
+	}
+}

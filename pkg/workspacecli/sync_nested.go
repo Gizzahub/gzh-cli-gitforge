@@ -63,11 +63,11 @@ func dropDirs(dirs []string, known repoPaths) []string {
 }
 
 // dropTargets is dropDirs for the repositories that actions sync, whose configs
-// a recursive sync goes on to read.
+// a recursive sync goes on to read. It does not read a skipped repository.
 func dropTargets(dirs []string, actions []reposync.Action, baseDir string) []string {
 	targets := make(repoPaths)
 	for _, action := range actions {
-		if action.Type != reposync.ActionDelete && action.Repo.TargetPath != "" {
+		if action.Type != reposync.ActionDelete && action.Type != reposync.ActionSkip && action.Repo.TargetPath != "" {
 			targets[accessPathKey(action.Repo.TargetPath, baseDir)] = true
 		}
 	}
