@@ -10,6 +10,10 @@ import (
 
 const redacted = "***"
 
+// oauthBasicFiller is the fixed, public text GitHub accepts in place of a
+// password when the username is an access token.
+const oauthBasicFiller = "x-oauth-basic"
+
 // urlInText matches a URL up to the next whitespace.
 var urlInText = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.-]*://\S*`)
 
@@ -83,7 +87,7 @@ func redactUserInfo(scheme, userInfo string) string {
 	switch {
 	case userInfo == "":
 		return ""
-	case hasPassword && (password == "" || password == "x-oauth-basic"):
+	case hasPassword && (password == "" || password == oauthBasicFiller):
 		// https://TOKEN:@host and https://TOKEN:x-oauth-basic@host
 		return redacted + ":" + redacted
 	case hasPassword:
