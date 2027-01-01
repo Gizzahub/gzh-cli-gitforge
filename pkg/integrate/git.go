@@ -144,11 +144,21 @@ func (g gitRepo) symbolicRef(ctx context.Context, name string) (ref string, ok b
 }
 
 func (g gitRepo) fetchPrune(ctx context.Context, remote string) error {
+	return g.fetchPruneForPlan(ctx, remote, false)
+}
+
+func (g gitRepo) fetchPruneForPlan(ctx context.Context, remote string, pinnedRun bool) error {
 	// --no-tags keeps the declared footprint honest. Without it, git's default
 	// tag auto-follow creates a local tag for any tag that points at history
 	// this fetch downloaded, which is a refs write the plan commands do not
 	// declare.
-	res, err := g.run(ctx, "fetch", remote, "--prune", "--quiet", "--no-tags")
+	args := []string{"fetch", remote, "--prune", "--quiet", "--no-tags"}
+	// A pinned run refreshes again before writing. Leave housekeeping
+	// to that fetch, even when both observations return the same refs.
+	if pinnedRun {
+		args = append(args, "--no-auto-maintenance")
+	}
+	res, err := g.run(ctx, args...)
 	if err != nil {
 		return err
 	}

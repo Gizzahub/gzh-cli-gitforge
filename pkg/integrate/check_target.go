@@ -172,7 +172,7 @@ func resolveTarget(ctx context.Context, g gitRepo, exec *gitcmd.Executor, opts C
 	}
 	plan.Remote = remote
 
-	if err := planFetchDefault(ctx, g, remote, &plan, opts.NoFetch); err != nil {
+	if err := planFetchDefault(ctx, g, remote, &plan, opts); err != nil {
 		return plan, err
 	}
 
@@ -405,11 +405,11 @@ func resolveDefaultTarget(ctx context.Context, g gitRepo, opts CheckOptions, int
 	return target, nil
 }
 
-func planFetchDefault(ctx context.Context, g gitRepo, remote string, plan *TargetPlan, noFetch bool) error {
+func planFetchDefault(ctx context.Context, g gitRepo, remote string, plan *TargetPlan, opts CheckOptions) error {
 	if remote == "" {
 		return nil
 	}
-	if noFetch {
+	if opts.NoFetch {
 		def, ok, err := g.symbolicRef(ctx, "refs/remotes/"+remote+"/HEAD")
 		if err != nil {
 			return err
@@ -419,7 +419,7 @@ func planFetchDefault(ctx context.Context, g gitRepo, remote string, plan *Targe
 		}
 		return nil
 	}
-	if err := g.fetchPrune(ctx, remote); err != nil {
+	if err := g.fetchPruneForPlan(ctx, remote, opts.pinnedRun); err != nil {
 		return err
 	}
 	def, ok, err := g.symbolicRef(ctx, "refs/remotes/"+remote+"/HEAD")
