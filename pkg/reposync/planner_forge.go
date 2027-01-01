@@ -7,9 +7,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"syscall"
@@ -390,7 +392,8 @@ func (p *ForgePlanner) planOrphanCleanup(repos []*provider.Repository, roots []s
 			if _, ok := keepNames[entry.Name()]; ok {
 				continue
 			}
-			same, err := isAnyOf(entry, keepDirs)
+			dirPath := filepath.Join(root, entry.Name())
+			same, err := isAnyOf(dirPath, keepDirs)
 			if err != nil {
 				return nil, err
 			}
@@ -398,7 +401,6 @@ func (p *ForgePlanner) planOrphanCleanup(repos []*provider.Repository, roots []s
 				continue
 			}
 
-			dirPath := filepath.Join(root, entry.Name())
 			reason := "orphan: not in organization repository list"
 			gitDir := filepath.Join(dirPath, ".git")
 			if _, err := os.Stat(gitDir); err != nil {
@@ -444,70 +446,105 @@ func (p *ForgePlanner) expectedTopLevelNames(repos []*provider.Repository) (map[
 	return names, nil
 }
 
-// expectedDirs returns every existing directory that is, or physically
-// contains, an expected repository. Symbolic links are resolved at each level of
-// a repository path, so the directory a link points into is included.
+// maxLinkHops bounds the symbolic links followed for one path, so that a link
+// loop ends in an error.
+const maxLinkHops = 255
+
+// expectedDirs returns every existing directory on the way to an expected
+// repository, including the directories that symbolic links pass through.
+// Deleting any of them would delete the repository or make it unreachable.
 func (p *ForgePlanner) expectedDirs(repos []*provider.Repository) ([]os.FileInfo, error) {
-	var dirs []os.FileInfo
-	resolved := make(map[string]struct{}) // paths below the target directory
-	visited := make(map[string]struct{})  // physical paths already in dirs
+	// The working directory is not merged lexically: ".." after a symbolic link
+	// must leave the directory the link points to.
+	base := p.config.TargetPath
+	if !filepath.IsAbs(base) {
+		cwd, err := os.Getwd()
+		if err != nil {
+			return nil, fmt.Errorf("resolve target directory before orphan cleanup: %w", err)
+		}
+		base = cwd + string(filepath.Separator) + filepath.Clean(base)
+	}
+	if runtime.GOOS == "windows" {
+		// Windows itself resolves ".." lexically and knows drive-relative paths.
+		var err error
+		if base, err = filepath.Abs(p.config.TargetPath); err != nil {
+			return nil, fmt.Errorf("resolve target directory before orphan cleanup: %w", err)
+		}
+	}
 
+	dirs := make(map[string]os.FileInfo) // by physical path
 	for _, repo := range repos {
-		relPath := filepath.ToSlash(filepath.Clean(p.relativeTargetPath(repo)))
-		for _, expected := range []string{relPath, path.Base(relPath)} {
-			current := p.config.TargetPath
-			for _, element := range strings.Split(expected, "/") {
-				current = filepath.Join(current, element)
-				if _, ok := resolved[current]; ok {
-					continue
-				}
-				physical, err := filepath.EvalSymlinks(current)
-				if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
-					break // Nothing below it exists either
-				}
-				if err != nil {
-					return nil, fmt.Errorf("resolve expected directory before orphan cleanup: %w", err)
-				}
-				resolved[current] = struct{}{}
-
-				if physical, err = filepath.Abs(physical); err != nil {
-					return nil, fmt.Errorf("resolve expected directory before orphan cleanup: %w", err)
-				}
-				if dirs, err = appendWithParents(dirs, visited, physical); err != nil {
-					return nil, err
-				}
+		relPath := filepath.Clean(p.relativeTargetPath(repo))
+		for _, expected := range []string{relPath, filepath.Base(relPath)} {
+			if err := collectDirs(dirs, base+string(filepath.Separator)+expected); err != nil {
+				return nil, fmt.Errorf("resolve expected directory before orphan cleanup: %w", err)
 			}
 		}
 	}
-	return dirs, nil
+	return slices.Collect(maps.Values(dirs)), nil
 }
 
-// appendWithParents appends the file info of dir and all its parents. It stops
-// at the first visited path, because the parents of that path are present too.
-func appendWithParents(dirs []os.FileInfo, visited map[string]struct{}, dir string) ([]os.FileInfo, error) {
-	for {
-		if _, ok := visited[dir]; ok {
-			return dirs, nil
+// collectDirs walks the absolute path like the operating system does and adds
+// every directory it enters to dirs. It stops without an error where the path
+// no longer exists.
+func collectDirs(dirs map[string]os.FileInfo, name string) error {
+	separator := string(filepath.Separator)
+	volume := filepath.VolumeName(name)
+	current := volume + separator
+	pending := strings.Split(name[len(volume):], separator)
+
+	for hops := 0; len(pending) > 0; {
+		element := pending[0]
+		pending = pending[1:]
+		switch element {
+		case "", ".":
+			continue
+		case "..":
+			current = filepath.Dir(current) // current is physical
+			continue
 		}
-		info, err := os.Stat(dir)
+
+		next := filepath.Join(current, element)
+		info, err := os.Lstat(next)
+		if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+			return nil
+		}
 		if err != nil {
-			return nil, fmt.Errorf("check expected directory before orphan cleanup: %w", err)
+			return err
 		}
-		visited[dir] = struct{}{}
-		dirs = append(dirs, info)
 
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			return dirs, nil
+		// Windows reports a junction as an irregular file.
+		if info.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0 {
+			link, err := os.Readlink(next)
+			if err == nil {
+				if hops++; hops > maxLinkHops {
+					return fmt.Errorf("too many symbolic links: %s", name)
+				}
+				link = filepath.FromSlash(link)
+				if linkVolume := filepath.VolumeName(link); linkVolume != "" {
+					current = linkVolume + separator
+					link = link[len(linkVolume):]
+				} else if strings.HasPrefix(link, separator) {
+					current = filepath.VolumeName(current) + separator
+				}
+				pending = append(strings.Split(link, separator), pending...)
+				continue
+			}
+			if info.Mode()&os.ModeSymlink != 0 {
+				return err
+			}
 		}
-		dir = parent
+
+		dirs[next] = info
+		current = next
 	}
+	return nil
 }
 
-// isAnyOf reports whether entry is the same directory as one of dirs. The names
-// can differ on a case-insensitive file system or through a symbolic link.
-func isAnyOf(entry os.DirEntry, dirs []os.FileInfo) (bool, error) {
-	info, err := entry.Info()
+// isAnyOf reports whether dirPath is the same directory as one of dirs. The
+// names can differ on a case-insensitive file system or through a symbolic link.
+func isAnyOf(dirPath string, dirs []os.FileInfo) (bool, error) {
+	info, err := os.Stat(dirPath)
 	if errors.Is(err, os.ErrNotExist) {
 		return true, nil // Already gone, nothing to delete
 	}

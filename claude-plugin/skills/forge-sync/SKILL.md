@@ -208,8 +208,8 @@ gz-git sync from-forge --include-subgroups --subgroup-mode nested ...
 
 `--cleanup-orphans` only looks at directories directly under the target. It
 keeps a subgroup directory as long as the forge lists a repository inside it, so
-remove a stale repository within such a subgroup by hand. It also keeps a
-top-level directory named like a listed repository. Any other top-level
+remove a stale repository within such a subgroup by hand. In nested mode it also
+keeps a top-level directory named like a listed repository. Any other top-level
 directory that the current subgroup mode does not expect is deleted with its
 contents, including uncommitted changes. Running `flat`, the default, over a
 `nested` tree therefore deletes the subgroup directories. Preview with `--dry-run`.

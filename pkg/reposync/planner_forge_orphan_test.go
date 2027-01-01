@@ -7,6 +7,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 
@@ -144,33 +145,32 @@ func TestForgePlanner_OrphanCleanupKeepsCaseVariant(t *testing.T) {
 	}
 }
 
-// A symbolic link on the way to an expected repository must not turn the
-// directory that really holds the repository into an orphan.
+// A symbolic link on the way to an expected repository must not turn a
+// directory it points to, or only passes through, into an orphan.
 func TestForgePlanner_OrphanCleanupKeepsSymlinkTargets(t *testing.T) {
+	type link struct{ name, to string }
 	tests := []struct {
 		name  string
 		mode  string
 		forge string
-		local string // repository present besides the orphan "gone"
-		link  string
-		to    string // link target, relative to the directory of the link
+		local []string // repositories present besides the orphan "gone"
+		links []link
 	}{
-		{"subgroup link", "nested", "org/sub/repo", "real/repo", "sub", "real"},
-		{"repository link", "nested", "org/sub/repo", "store", "sub/repo", "../store"},
-		{"inner subgroup link", "nested", "org/a/b/repo", "other/repo", "a/b", "../other"},
-		{"link into a deeper directory", "nested", "org/sub/repo", "real/inner/repo", "sub", "real/inner"},
-		{"flat link into a deeper directory", "flat", "org/repo", "store/inner", "repo", "store/inner"},
+		{"subgroup link", "nested", "org/sub/repo", []string{"real/repo"}, []link{{"sub", "real"}}},
+		{"repository link", "nested", "org/sub/repo", []string{"store"}, []link{{"sub/repo", "../store"}}},
+		{"inner subgroup link", "nested", "org/a/b/repo", []string{"other/repo"}, []link{{"a/b", "../other"}}},
+		{"link into a deeper directory", "nested", "org/sub/repo", []string{"real/inner/repo"}, []link{{"sub", "real/inner"}}},
+		{"flat link into a deeper directory", "flat", "org/repo", []string{"store/inner"}, []link{{"repo", "store/inner"}}},
+		{"chained links", "nested", "org/sub/repo", []string{"real/repo"}, []link{{"sub", "mid/link"}, {"mid/link", "../real"}}},
+		{"flat chained links", "flat", "org/repo", []string{"real"}, []link{{"repo", "mid/link"}, {"mid/link", "../real"}}},
+		{"link that leaves a directory again", "nested", "org/sub/repo", []string{"real/repo", "mid"}, []link{{"sub", "mid/../real"}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			root := t.TempDir()
-			mkLocalRepos(t, root, []string{tt.local, "gone"})
-			link := filepath.Join(root, tt.link)
-			if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.Symlink(tt.to, link); err != nil {
-				t.Skipf("symbolic links unavailable: %v", err)
+			mkLocalRepos(t, root, append([]string{"gone"}, tt.local...))
+			for _, l := range tt.links {
+				mkSymlink(t, l.to, filepath.Join(root, l.name))
 			}
 
 			got := planDeletes(t, ForgePlannerConfig{
@@ -185,14 +185,40 @@ func TestForgePlanner_OrphanCleanupKeepsSymlinkTargets(t *testing.T) {
 	}
 }
 
+// ".." in a relative target leaves the real working directory, not the symbolic
+// link it was entered through.
+func TestForgePlanner_OrphanCleanupSymlinkedWorkingDirectory(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows resolves .. lexically")
+	}
+	base := t.TempDir()
+	mkLocalRepos(t, base, []string{
+		"data/repos/real/inner/repo", "data/repos/gone", "data/ws",
+		// The tree a lexical ".." would find.
+		"home/repos/real/inner/repo",
+	})
+	for _, home := range []string{"data", "home"} {
+		mkSymlink(t, "real/inner", filepath.Join(base, home, "repos/sub"))
+	}
+	mkSymlink(t, "../data/ws", filepath.Join(base, "home/link"))
+	t.Chdir(filepath.Join(base, "home/link"))
+
+	got := planDeletes(t, ForgePlannerConfig{
+		TargetPath:       "../repos",
+		IncludeSubgroups: true,
+		SubgroupMode:     "nested",
+	}, []string{"org/sub/repo"}, "../repos")
+	if want := []string{filepath.Join("../repos", "gone")}; !slices.Equal(got, want) {
+		t.Errorf("deletes = %v, want %v", got, want)
+	}
+}
+
 // An expected path that cannot be resolved stops the whole plan, because the
 // directories to keep are then unknown.
 func TestForgePlanner_OrphanCleanupStopsOnUnresolvablePath(t *testing.T) {
 	root := t.TempDir()
 	mkLocalRepos(t, root, []string{"gone"})
-	if err := os.Symlink("sub", filepath.Join(root, "sub")); err != nil {
-		t.Skipf("symbolic links unavailable: %v", err)
-	}
+	mkSymlink(t, "sub", filepath.Join(root, "sub"))
 	planner := NewForgePlanner(&mockForgeProvider{
 		name:     "gitea",
 		orgRepos: []*provider.Repository{{Name: "repo", FullName: "org/sub/repo"}},
@@ -211,6 +237,16 @@ func TestForgePlanner_OrphanCleanupStopsOnUnresolvablePath(t *testing.T) {
 	}
 	if len(plan.Actions) != 0 {
 		t.Errorf("actions = %v, want none", plan.Actions)
+	}
+}
+
+func mkSymlink(t *testing.T, to, name string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(to, name); err != nil {
+		t.Skipf("symbolic links unavailable: %v", err)
 	}
 }
 
