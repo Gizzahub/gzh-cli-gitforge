@@ -484,7 +484,7 @@ Config File Structure (Reference):
 			}
 
 			// Recursive child workspace sync
-			var deferredErr error
+			var deferredErr, childErr error
 			if deferred != nil {
 				absConfigDir, err := filepath.Abs(configDir)
 				if err != nil {
@@ -507,6 +507,7 @@ Config File Structure (Reference):
 
 				var deleted reposync.ExecutionResult
 				deleted, deferredErr = deferred.finish(ctx, out, accessConfigs, runOpts)
+				childErr = errors.Join(deferred.childErrs...)
 				execResult.Succeeded = append(execResult.Succeeded, deleted.Succeeded...)
 				execResult.Failed = append(execResult.Failed, deleted.Failed...)
 				execResult.Skipped = append(execResult.Skipped, deleted.Skipped...)
@@ -520,7 +521,7 @@ Config File Structure (Reference):
 			}
 
 			if deferredErr != nil {
-				return errors.Join(deferredErr, errSyncPartialFailure(execResult))
+				return errors.Join(deferredErr, errSyncPartialFailure(execResult), childErr)
 			}
 
 			// Post-sync push: push repos that synced successfully
@@ -534,7 +535,7 @@ Config File Structure (Reference):
 				}
 			}
 
-			return errSyncPartialFailure(execResult)
+			return errors.Join(errSyncPartialFailure(execResult), childErr)
 		},
 	}
 

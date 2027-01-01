@@ -31,6 +31,7 @@ type deferredSync struct {
 	synced      reposync.ExecutionResult // what ran so far
 	read        repoPaths                // directories whose config the run read
 	unread      []string                 // why the run does not know every repository
+	childErrs   []error                  // what failed below the root config
 }
 
 func newDeferredSync() *deferredSync {
@@ -41,6 +42,15 @@ func newDeferredSync() *deferredSync {
 func (d *deferredSync) miss(format string, args ...any) {
 	if reason := fmt.Sprintf(format, args...); !slices.Contains(d.unread, reason) {
 		d.unread = append(d.unread, reason)
+	}
+}
+
+// failChild notes err, if any, as a failure of the config in dir. Unlike miss,
+// it fails the run: a repository can also stay unknown without an error, such as
+// below the depth limit.
+func (d *deferredSync) failChild(dir string, err error) {
+	if err != nil {
+		d.childErrs = append(d.childErrs, fmt.Errorf("child workspace '%s': %w", dir, err))
 	}
 }
 
@@ -132,7 +142,8 @@ func (d *deferredSync) addSynced(result reposync.ExecutionResult, baseDir string
 // finish records the access of every synced repository and runs the deletions
 // that nothing forbids, both judged by accessConfigs, the configs of the whole
 // run. When the run does not know every repository, it deletes nothing and
-// lifts no recorded access. It returns the results of the root's deletions.
+// lifts no recorded access. It returns the results of the root's deletions, and
+// adds the failed ones of the other configs to childErrs.
 func (d *deferredSync) finish(ctx context.Context, out io.Writer, accessConfigs []string, opts reposync.RunOptions) (reposync.ExecutionResult, error) {
 	d.findUnread(ctx, accessConfigs)
 	accessErr := d.recordAccess(ctx, accessConfigs)
@@ -282,6 +293,11 @@ func (d *deferredSync) deleteOrphans(ctx context.Context, out io.Writer, accessC
 		return reposync.ExecutionResult{}, fmt.Errorf("remove orphans: %w", err)
 	}
 	notRoot := func(r reposync.ActionResult) bool { return !d.rootDeletes.has(r.Action.Repo.TargetPath, "") }
+	for _, r := range result.Failed {
+		if notRoot(r) {
+			d.childErrs = append(d.childErrs, fmt.Errorf("remove orphan '%s' of a child workspace: %w", r.Action.Repo.TargetPath, r.Error))
+		}
+	}
 	result.Succeeded = slices.DeleteFunc(result.Succeeded, notRoot)
 	result.Failed = slices.DeleteFunc(result.Failed, notRoot)
 	result.Skipped = slices.DeleteFunc(result.Skipped, notRoot)

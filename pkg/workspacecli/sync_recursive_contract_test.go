@@ -18,7 +18,8 @@ import (
 // contract while the block lives in sync_recursive.go: max depth must stop
 // child invocation entirely, visited paths must be de-duplicated, and a
 // missing child config must emit the existing warning text without stopping
-// the parent.
+// the parent. What the command returns then is pinned in
+// TestRecursiveSyncReportsChildFailure.
 func TestRecursiveSyncCompatibility(t *testing.T) {
 	ctx := context.Background()
 
@@ -126,7 +127,7 @@ func TestRecursiveSyncCompatibility(t *testing.T) {
 
 		// 1) Direct runChildSync call: a child dir with no .gz-git.yaml at all.
 		// The existing warning text must appear and control must return to the
-		// caller without propagating an error.
+		// caller, so that the siblings are still synced.
 		var direct bytes.Buffer
 		runChildSync(ctx, missing, recursiveSyncOpts{
 			MaxDepth: 3,

@@ -310,7 +310,9 @@ forge workspace의 `cleanupOrphans`는 그 workspace 디렉터리 바로 아래�
 않는 값이거나, 값을 찾으려고 연 `parent:` 파일을 읽을 수 없거나 서로 순환하면
 `reset`으로 넘어가지 않고 오류로 끝납니다. `--strategy`를 주어도 마찬가지입니다.
 5번과 7번의 값은 실제로 적용될 때만 검사합니다. `--recurse-workspaces`로 찾은 config의
-오류는 경고로 표시하고 그 config만 건너뛰며, 종료 코드에는 반영하지 않습니다.
+오류는 경고로 표시하고 그 config만 건너뜁니다. 나머지 config는 계속 동기화하지만 명령은
+실패 종료 코드로 끝나며, 찾은 config의 저장소를 하나라도 동기화하지 못했을 때도 같습니다.
+`--recursive-depth`를 넘어 동기화하지 않은 config는 실패로 보지 않습니다.
 
 profile의 `sync.strategy`는 `workspace sync`에 적용되지 않습니다.
 

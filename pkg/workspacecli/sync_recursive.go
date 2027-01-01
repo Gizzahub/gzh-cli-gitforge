@@ -116,8 +116,9 @@ func syncChildWorkspaces(ctx context.Context, result reposync.ExecutionResult, o
 }
 
 // runChildSync loads config, plans, and executes sync for a single child workspace.
-// Errors are reported as warnings and do not propagate to the parent, but each
-// one that may hide a repository keeps the run from deleting orphans.
+// Errors are reported as warnings and do not stop the other children. One that
+// may hide a repository keeps the run from deleting orphans, and one that would
+// fail a sync of the child on its own fails the whole run at its end.
 func runChildSync(ctx context.Context, childDir string, opts recursiveSyncOpts) {
 	absPath, err := filepath.Abs(childDir)
 	if err != nil {
@@ -136,6 +137,11 @@ func runChildSync(ctx context.Context, childDir string, opts recursiveSyncOpts) 
 		fmt.Fprintf(opts.Out, "  ⚠️  %s\n", message)
 		opts.Deferred.miss("'%s': %s", absPath, message)
 	}
+	fail := func(format string, args ...any) {
+		err := fmt.Errorf(format, args...)
+		warnUnread("%v", err)
+		opts.Deferred.failChild(absPath, err)
+	}
 
 	configPath := filepath.Join(childDir, DefaultConfigFile)
 	fmt.Fprintf(opts.Out, "\n[recursive] Syncing child workspace: %s (depth %d)\n", childDir, opts.Depth+1)
@@ -144,13 +150,13 @@ func runChildSync(ctx context.Context, childDir string, opts recursiveSyncOpts) 
 	loader := FileSpecLoader{}
 	cfgData, err := loader.Load(ctx, configPath)
 	if err != nil {
-		warnUnread("Failed to load config: %v", err)
+		fail("Failed to load config: %w", err)
 		return
 	}
 
 	strategyOverride, err := parseStrategyOverride(opts.Strategy)
 	if err != nil {
-		warnUnread("%v", err)
+		fail("%w", err)
 		return
 	}
 	if strategyOverride != "" {
@@ -168,12 +174,15 @@ func runChildSync(ctx context.Context, childDir string, opts recursiveSyncOpts) 
 
 	// Load recursive/hierarchical config
 	recursiveCfg, recursiveErr := config.LoadConfigRecursive(childDir, configFile)
-	if recursiveErr != nil {
+	if config.IsConfigTreeError(recursiveErr) {
+		fail("Config warning: %w", recursiveErr)
+	} else if recursiveErr != nil {
+		// A root config with such an error only warns too.
 		warnUnread("Config warning: %v", recursiveErr)
 	}
 
 	if recursiveCfg != nil {
-		allActions = append(allActions, planChildWorkspaces(ctx, recursiveCfg, childDir, opts, warnUnread)...)
+		allActions = append(allActions, planChildWorkspaces(ctx, recursiveCfg, childDir, opts, warnUnread, fail)...)
 	}
 
 	// A config that plans nothing can still declare what later ones may write.
@@ -225,10 +234,11 @@ func runChildSync(ctx context.Context, childDir string, opts recursiveSyncOpts) 
 		State:      state,
 	})
 	if err != nil {
-		warnUnread("Child workspace sync failed: %v", err)
+		fail("Child workspace sync failed: %w", err)
 		return
 	}
 	opts.Deferred.addSynced(execResult, childDir)
+	opts.Deferred.failChild(absPath, errSyncPartialFailure(execResult))
 
 	// push checks this record, because a repository outside this tree has no
 	// config above it that names the read-only workspace. Only finish may lift
@@ -249,8 +259,9 @@ func runChildSync(ctx context.Context, childDir string, opts recursiveSyncOpts) 
 }
 
 // planChildWorkspaces plans the forge and git workspaces that cfg, the config
-// in childDir, declares. What it cannot plan goes to warnUnread.
-func planChildWorkspaces(ctx context.Context, cfg *config.Config, childDir string, opts recursiveSyncOpts, warnUnread func(format string, args ...any)) []reposync.Action {
+// in childDir, declares. What it cannot plan goes to fail, and an error while
+// looking for the workspaces, which a root config only warns about, to warnUnread.
+func planChildWorkspaces(ctx context.Context, cfg *config.Config, childDir string, opts recursiveSyncOpts, warnUnread, fail func(format string, args ...any)) []reposync.Action {
 	if err := config.LoadWorkspaces(childDir, cfg, config.HybridMode); err != nil {
 		warnUnread("Failed to find workspaces: %v", err)
 		return nil
@@ -261,14 +272,14 @@ func planChildWorkspaces(ctx context.Context, cfg *config.Config, childDir strin
 	var actions []reposync.Action
 	forgeActions, err := planForgeWorkspaces(ctx, cfg, opts.Enclosing, opts.Out, opts.Strategy, false, false)
 	if err != nil {
-		warnUnread("Failed to plan forge workspaces: %v", err)
+		fail("Failed to plan forge workspaces: %w", err)
 	} else {
 		actions = append(actions, keepActionsOffEnclosingConfigDirs(forgeActions, opts.Enclosing, childDir, opts.Out)...)
 	}
 
 	gitActions, err := planGitWorkspaces(ctx, cfg, childDir, opts.Enclosing, opts.Out, opts.Strategy, false)
 	if err != nil {
-		warnUnread("Failed to plan git workspaces: %v", err)
+		fail("Failed to plan git workspaces: %w", err)
 	} else {
 		actions = append(actions, gitActions...)
 	}
