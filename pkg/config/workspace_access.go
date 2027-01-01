@@ -219,8 +219,9 @@ func readAccessConfig(configPath, canonicalConfig string) (cfg Config, bases []s
 // workspace counts only when it lies above dirPath or is one of configPaths.
 //
 // ownerReadOnly says that the workspace asking is itself read-only. Its own
-// declaration does not stop it from cleaning up. A config that cannot be read
-// is an error, and the directory must then stay as well.
+// declaration does not stop it from cleaning up. A config that cannot be read,
+// or that links lead back to without end, is an error, and the directory must
+// then stay as well.
 func WorkspaceRemovalVeto(dirPath string, ownerReadOnly bool, configPaths ...string) (reason string, err error) {
 	dirAbs, err := canonicalWorkspacePath(dirPath)
 	if err != nil {
@@ -230,14 +231,9 @@ func WorkspaceRemovalVeto(dirPath string, ownerReadOnly bool, configPaths ...str
 
 	above, aboveErr := ancestorAccessConfigs(dirPath)
 	errs := []error{aboveErr}
-	// trail holds the directories of the configs that led to a config.
-	type step struct {
-		configPath string
-		trail      []string
-	}
-	var queue []step
+	var queue []accessConfigStep
 	for _, configPath := range slices.Concat(above, configPaths) {
-		queue = append(queue, step{configPath: configPath})
+		queue = append(queue, accessConfigStep{configPath: configPath})
 	}
 	var trail []string // of the config being read, itself included
 
@@ -253,7 +249,7 @@ func WorkspaceRemovalVeto(dirPath string, ownerReadOnly bool, configPaths ...str
 			if err != nil {
 				errs = append(errs, err)
 			} else if child != "" {
-				queue = append(queue, step{child, trail})
+				queue = append(queue, accessConfigStep{child, trail})
 			}
 		}
 		if pathContains(declared, dirAbs) {
@@ -270,39 +266,63 @@ func WorkspaceRemovalVeto(dirPath string, ownerReadOnly bool, configPaths ...str
 		return nil
 	}
 
-	// A config counts once for each path that leads to its directory, because
-	// its relative paths may start there. Links can spell such a path in endless
-	// ways, so a directory already read is read again only where sync would
-	// enter it: not in a cycle, and not below MaxConfigDepth. An error does not
-	// end the search: a later config may still give the reason.
-	type place struct{ file, dir string }
-	seen := map[place]bool{}
+	// An error does not end the search: a later config may still give the reason.
+	seen := accessConfigsRead{}
 	for i := 0; i < len(queue); i++ {
-		configPath := queue[i].configPath
-		file, fileErr := canonicalWorkspacePath(configPath)
-		dir, dirErr := canonicalWorkspacePath(filepath.Dir(configPath))
-		written, writtenErr := filepath.Abs(filepath.Dir(configPath))
-		if err := errors.Join(fileErr, dirErr, writtenErr); err != nil {
-			errs = append(errs, err)
+		next, err := seen.enter(queue[i])
+		errs = append(errs, err)
+		if next == nil {
 			continue
 		}
-		if seen[place{file, written}] {
-			continue
-		}
-		if seen[place{file, dir}] && (slices.Contains(queue[i].trail, dir) || len(queue[i].trail) > MaxConfigDepth) {
-			continue
-		}
-		seen[place{file, written}] = true
-		seen[place{file, dir}] = true
-		trail = append(slices.Clone(queue[i].trail), dir)
+		trail = next
 		// Each config starts its own parent chain. A child whose `parent:`
 		// names the config that led here is no cycle.
-		errs = append(errs, visitDeclaredWorkspaces(configPath, map[string]bool{}, visit))
+		errs = append(errs, visitDeclaredWorkspaces(queue[i].configPath, map[string]bool{}, visit))
 		if reason != "" {
 			return reason, nil
 		}
 	}
 	return "", errors.Join(errs...)
+}
+
+// accessConfigStep is a config to read. Its trail holds the directories of the
+// configs that led to it.
+type accessConfigStep struct {
+	configPath string
+	trail      []string
+}
+
+// accessConfigsRead holds the configs already read, each with the directory it
+// was read from, both as written and with its links resolved.
+type accessConfigsRead map[struct{ file, dir string }]bool
+
+// enter returns the trail of a config to read, itself included, or nil when it
+// was read before. A config counts once for each path that leads to its
+// directory, because its relative paths may start there. Links can spell such
+// paths without end. So a directory read before is refused under another path
+// where sync refuses it too: in a cycle and below MaxConfigDepth.
+func (r accessConfigsRead) enter(step accessConfigStep) ([]string, error) {
+	type place = struct{ file, dir string }
+	file, fileErr := canonicalWorkspacePath(step.configPath)
+	dir, dirErr := canonicalWorkspacePath(filepath.Dir(step.configPath))
+	written, writtenErr := filepath.Abs(filepath.Dir(step.configPath))
+	if err := errors.Join(fileErr, dirErr, writtenErr); err != nil {
+		return nil, err
+	}
+	if r[place{file, written}] {
+		return nil, nil
+	}
+	if r[place{file, dir}] {
+		if slices.Contains(step.trail, dir) {
+			return nil, fmt.Errorf("%w: %s", ErrConfigCycle, written)
+		}
+		if len(step.trail) > MaxConfigDepth {
+			return nil, fmt.Errorf("%w (max %d): %s", ErrConfigDepth, MaxConfigDepth, written)
+		}
+	}
+	r[place{file, written}] = true
+	r[place{file, dir}] = true
+	return append(slices.Clone(step.trail), dir), nil
 }
 
 // childAccessConfig returns the config in dir, the directory of ws, when ws is

@@ -140,7 +140,8 @@ func TestWorkspaceRemovalVetoFollowsConfigWorkspaces(t *testing.T) {
 				"far/a": "workspaces:\n  b:\n    path: b\n    type: config\n",
 				"far/b": "workspaces:\n  a:\n    path: a\n    type: config\n",
 			},
-			dirs: map[string]string{"org/a": "far/a", "org/b": "far/b", "far/a/b": "far/b", "far/b/a": "far/a"},
+			dirs:    map[string]string{"org/a": "far/a", "org/b": "far/b", "far/a/b": "far/b", "far/b/a": "far/a"},
+			wantErr: true,
 		},
 		{name: "child names its parent", files: map[string]string{"org": tools, "org/tools": "parent: ..\nrepositories: []\n"}},
 		{
@@ -186,21 +187,10 @@ func TestWorkspaceRemovalVetoFollowsConfigWorkspaces(t *testing.T) {
 				writeAccessConfig(t, configIn(dir), content)
 			}
 			for dir, target := range tc.links {
-				if err := os.MkdirAll(filepath.Dir(configIn(dir)), 0o755); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.Symlink(configIn(target), configIn(dir)); err != nil {
-					t.Fatal(err)
-				}
+				linkTo(t, configIn(target), configIn(dir))
 			}
 			for dir, target := range tc.dirs {
-				link := filepath.Join(root, filepath.FromSlash(dir))
-				if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.Symlink(filepath.Join(root, filepath.FromSlash(target)), link); err != nil {
-					t.Fatal(err)
-				}
+				linkTo(t, filepath.Join(root, filepath.FromSlash(target)), filepath.Join(root, filepath.FromSlash(dir)))
 			}
 			orphan := filepath.Join(root, "org", "old")
 			if err := os.MkdirAll(orphan, 0o755); err != nil {
@@ -219,5 +209,15 @@ func TestWorkspaceRemovalVetoFollowsConfigWorkspaces(t *testing.T) {
 				t.Errorf("reason = %q, want %q", reason, tc.want)
 			}
 		})
+	}
+}
+
+func linkTo(t *testing.T, target, link string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
 	}
 }
