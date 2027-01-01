@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"regexp"
 	"strings"
 	"time"
 
@@ -52,6 +53,31 @@ type redactedError struct{ err error }
 func (e redactedError) Error() string { return gitcmd.RedactText(e.err.Error()) }
 func (e redactedError) Unwrap() error { return e.err }
 
+// urlArg matches an argument that is a URL as a whole.
+var urlArg = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*://`)
+
+// displayCommand hides URL credentials in a command for messages. It looks at
+// the parsed arguments, because quotes inside a URL would cut a secret in two.
+func displayCommand(cmd string) string {
+	args := ParseCommand(cmd)
+	hidden := false
+	for i, arg := range args {
+		shown := gitcmd.RedactText(arg)
+		if urlArg.MatchString(arg) {
+			shown = gitcmd.RedactURL(arg)
+		}
+		hidden = hidden || shown != arg
+		if strings.ContainsAny(shown, " \t") {
+			shown = "'" + shown + "'"
+		}
+		args[i] = shown
+	}
+	if !hidden {
+		return cmd
+	}
+	return strings.Join(args, " ")
+}
+
 // ExecuteCommands runs a list of commands in the specified directory.
 // Returns error if any command fails.
 func ExecuteCommands(ctx context.Context, commands []string, workDir string, logger Logger) error {
@@ -81,11 +107,11 @@ func ExecuteCommands(ctx context.Context, commands []string, workDir string, log
 		cancel()
 
 		if err != nil {
-			return fmt.Errorf("hook %q failed: %w (output: %s)", gitcmd.RedactText(cmd), redactedError{err}, gitcmd.RedactText(strings.TrimSpace(string(output))))
+			return fmt.Errorf("hook %q failed: %w (output: %s)", displayCommand(cmd), redactedError{err}, gitcmd.RedactText(strings.TrimSpace(string(output))))
 		}
 
 		if logger != nil && len(output) > 0 {
-			logger.Info("hook completed", "command", gitcmd.RedactText(cmd), "output", gitcmd.RedactText(strings.TrimSpace(string(output))))
+			logger.Info("hook completed", "command", displayCommand(cmd), "output", gitcmd.RedactText(strings.TrimSpace(string(output))))
 		}
 	}
 
@@ -185,7 +211,7 @@ func HasUnsafeCharacters(cmd string) bool {
 func ValidateCommands(commands []string) error {
 	for _, cmd := range commands {
 		if HasUnsafeCharacters(cmd) {
-			return fmt.Errorf("command %q contains shell special characters (pipes, redirects, etc.) - use a script instead", gitcmd.RedactText(cmd))
+			return fmt.Errorf("command %q contains shell special characters (pipes, redirects, etc.) - use a script instead", displayCommand(cmd))
 		}
 	}
 	return nil

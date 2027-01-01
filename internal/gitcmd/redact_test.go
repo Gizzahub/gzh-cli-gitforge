@@ -113,6 +113,8 @@ func TestRedactText(t *testing.T) {
 		},
 		{"URL after a host", "tried https://h1,https://u:SECRET@h2/x now", "tried https://h1,https://u:***@h2/x now"},
 		{"quoted query token", `Get "https://h/api?access_token=SECRET": EOF`, `Get "https://h/api?access_token=***": EOF`},
+		{"quoted value", `curl https://h/x?private_token='SECRET'&b=1`, "curl https://h/x?private_token=***&b=1"},
+		{"no value before a quote", `Get "https://h/api?access_token=": EOF`, `Get "https://h/api?access_token=": EOF`},
 		{"option value", "remote.o.url=https://SECRET@host/r", "remote.o.url=https://***@host/r"},
 		{"slash in password", "to https://u:SEC/RET@host/r now", "to https://u:***@host/r now"},
 		{"cut off before the host", "to https://u:SECRET", "to https://u:***"},

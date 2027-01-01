@@ -24,8 +24,9 @@ var urlInText = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.-]*://\S*`)
 var schemeAtEnd = regexp.MustCompile(`(?i)(?:^|[^\w+.-])((?:https?|ssh|git|ftps?|file):)$`)
 
 // sensitiveParam matches the query parameters in which GitHub, GitLab and Gitea
-// take credentials. Other parameter names are not recognized.
-var sensitiveParam = regexp.MustCompile(`(?i)([?&#](?:access_|private_|oauth_|job_)?token=)[^&#'"]+`)
+// take credentials. Other parameter names are not recognized. A value can be
+// quoted on its own, as in a command line.
+var sensitiveParam = regexp.MustCompile(`(?i)([?&#](?:access_|private_|oauth_|job_)?token=)(?:'[^']+'|"[^"]+"|[^&#'"]+)`)
 
 // RedactURL hides the credentials in a remote URL, for logs, messages and
 // errors. Usernames stay readable unless they carry the secret themselves, as

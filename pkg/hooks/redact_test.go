@@ -61,3 +61,26 @@ func TestExecuteCommandsHideCredentials(t *testing.T) {
 	}
 	check("validation error", err.Error())
 }
+
+// Quotes inside a URL are not part of it, so they must not cut a secret in two.
+func TestHookErrorsHideQuotedCredentials(t *testing.T) {
+	tests := map[string]string{
+		"false https://h.invalid/x?private_token='SECRET'":       "false https://h.invalid/x?private_token=***",
+		`false https://h.invalid/x?private_token="SECRET"`:       "false https://h.invalid/x?private_token=***",
+		"false https://h.invalid/x?private_token=ab'SECRET'":     "false https://h.invalid/x?private_token=***",
+		"false https://h.invalid/x?private_token='a SECRET'&b=1": "false https://h.invalid/x?private_token=***&b=1",
+		"false 'https://u:a SECRET@h.invalid/x' 'b c'":           "false https://u:***@h.invalid/x 'b c'",
+		"false 'b c'": "false 'b c'",
+	}
+	for cmd, want := range tests {
+		if got := displayCommand(cmd); got != want {
+			t.Errorf("displayCommand(%q) = %q, want %q", cmd, got, want)
+		}
+		if err := ExecuteCommands(t.Context(), []string{cmd}, t.TempDir(), nil); err == nil || strings.Contains(err.Error(), "SECRET") {
+			t.Errorf("error = %v, want a failure without the secret", err)
+		}
+		if err := ValidateCommands([]string{cmd + " | sh"}); err == nil || strings.Contains(err.Error(), "SECRET") {
+			t.Errorf("validation error = %v, want a refusal without the secret", err)
+		}
+	}
+}
