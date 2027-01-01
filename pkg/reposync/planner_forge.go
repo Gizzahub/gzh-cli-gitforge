@@ -360,12 +360,20 @@ func (p *ForgePlanner) stripOrgPrefix(fullName string) string {
 
 // planOrphanCleanup identifies directories that should be deleted. It fails
 // without planning any deletion when a repository has no valid target path,
-// because the set of expected directories would then be incomplete.
+// because the set of expected directories would then be incomplete. It fails the
+// same way when a root does not say which directory is meant: the entries would
+// be listed in one directory and deleted from another.
 //
 // Only the direct children of each root are candidates. A directory that
 // contains an expected repository, such as a subgroup in nested mode, is kept
 // whole: an orphan next to that repository is not reported.
 func (p *ForgePlanner) planOrphanCleanup(repos []*provider.Repository, roots []string) ([]Action, error) {
+	for _, root := range roots {
+		if err := checkCleanupPath(root); err != nil {
+			return nil, fmt.Errorf("orphan cleanup root: %w", err)
+		}
+	}
+
 	keepNames, err := p.expectedTopLevelNames(repos)
 	if err != nil {
 		return nil, err

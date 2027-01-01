@@ -258,6 +258,90 @@ func TestForgePlanner_OrphanCleanupStopsOnUnresolvablePath(t *testing.T) {
 	}
 }
 
+// The commands pass one path as both target and root. The system opens
+// "link/../repos" below the parent of the link target, but the paths to delete
+// are built from the cleaned form. A directory there that shares its name with a
+// listed one, such as "notes", must not be deleted.
+func TestForgePlanner_OrphanCleanupRefusesRootWithLinkParent(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows drops link/.. before it follows the link")
+	}
+	base := t.TempDir()
+	mkLocalRepos(t, base, []string{"repos/repo", "repos/notes", "other/ws", "other/repos/notes"})
+	mkSymlink(t, filepath.Join("other", "ws"), filepath.Join(base, "link"))
+
+	for _, root := range []string{
+		base + "/link/../repos",
+		base + "/link/../repos/",
+		base + "/link/../missing",
+	} {
+		t.Run(root[len(base):], func(t *testing.T) {
+			planMustFail(t, root, root)
+		})
+	}
+}
+
+// A ".." that does not follow a link is clear and must keep working.
+func TestForgePlanner_OrphanCleanupAcceptsRootWithPlainParent(t *testing.T) {
+	base := t.TempDir()
+	mkLocalRepos(t, base, []string{"repos/repo", "repos/gone", "ws"})
+
+	root := base + filepath.FromSlash("/ws/../repos")
+	got := planDeletes(t, ForgePlannerConfig{TargetPath: root}, []string{"org/repo"}, root)
+	if want := []string{filepath.Join(base, "repos", "gone")}; !slices.Equal(got, want) {
+		t.Errorf("deletes = %v, want %v", got, want)
+	}
+}
+
+// A root that does not say which directory is meant must not plan anything, even
+// when a directory with the literal name "~" holds something to delete.
+func TestForgePlanner_OrphanCleanupRefusesUnclearRoot(t *testing.T) {
+	work := t.TempDir()
+	mkLocalRepos(t, work, []string{"~/repos/notes", "~alice/repos/notes"})
+	t.Chdir(work)
+
+	for _, root := range []string{"", "~", "~/repos", "~alice/repos"} {
+		t.Run("root "+root, func(t *testing.T) {
+			planMustFail(t, root, root)
+		})
+	}
+}
+
+// One unclear root stops the cleanup of the roots before it as well.
+func TestForgePlanner_OrphanCleanupChecksAllRootsFirst(t *testing.T) {
+	root := t.TempDir()
+	mkLocalRepos(t, root, []string{"repo", "gone"})
+	planMustFail(t, root, root, "")
+}
+
+// A root that does not exist yet, as before the first sync, is skipped.
+func TestForgePlanner_OrphanCleanupSkipsMissingRoot(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "missing")
+	got := planDeletes(t, ForgePlannerConfig{TargetPath: root}, []string{"org/repo"}, root)
+	if len(got) != 0 {
+		t.Errorf("deletes = %v, want none", got)
+	}
+}
+
+// planMustFail checks that Plan returns an error and no action at all.
+func planMustFail(t *testing.T, target string, roots ...string) {
+	t.Helper()
+	planner := NewForgePlanner(&mockForgeProvider{
+		name:     "gitea",
+		orgRepos: []*provider.Repository{{Name: "repo", FullName: "org/repo"}},
+	}, ForgePlannerConfig{TargetPath: target, Organization: "org"})
+
+	plan, err := planner.Plan(context.Background(), PlanRequest{
+		Options: PlanOptions{CleanupOrphans: true, Roots: roots},
+	})
+	if err == nil {
+		t.Error("Plan() error = nil, want an error")
+	}
+	if len(plan.Actions) != 0 {
+		t.Errorf("actions = %v, want none", plan.Actions)
+	}
+}
+
 func mkSymlink(t *testing.T, to, name string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
