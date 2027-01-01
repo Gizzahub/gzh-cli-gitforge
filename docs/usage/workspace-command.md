@@ -301,6 +301,8 @@ git -C /path/to/repo config --local workflow.integrationBranch master
 `type: git`과 forge workspace에도 1번, 2번, 5번, 7번, 8번이 같은 순서로 적용됩니다.
 이 workspace가 `type: config` workspace의 config 안에 있으면 그 config가 직접 선언한 값,
 바깥 항목의 `sync.strategy`, 그 config의 `parent:`, 바깥 config의 값 순서로 찾습니다.
+`type: config` workspace가 여러 단계로 중첩되면 가까운 단계부터 같은 순서를 되풀이합니다. 그래서
+두 단계 이상 위에 선언한 `reset`도 적용되며, 그 저장소의 커밋하지 않은 변경과 push하지 않은 커밋을 버립니다.
 
 한 config에서 같은 저장소가 여러 항목에 나오면 한 번만 동기화하고, 그중 하나라도
 `access: read-only` 아래이면 읽기 전용으로 다룹니다. 경로가 `access: read-only`
@@ -351,19 +353,31 @@ Git 저장소를 지웁니다. 다음 경로는 지우지 않고, 남긴 이유�
 `--recursive-depth`를 넘어 동기화하지 않은 config는 실패로 보지 않습니다.
 `sync.recursive: true`인 workspace의 config에서 `workspaces:`를 읽지 못했을 때도 경고로 표시하고,
 나머지를 모두 동기화한 뒤 실패 종료 코드로 끝납니다.
-실행한 config의 `parent:`나 `type: config` workspace의 config를 읽지 못하면 `workspaces:` 전체를
-동기화하지 않습니다. 경고를 표시하고, 그 파일의 `repositories:` 목록은 동기화한 뒤 실패 종료 코드로
-끝납니다. `workspaces:`가 없어 디렉터리에서 workspace를 찾다가 그 디렉터리를 읽지 못했을 때도 같습니다.
+실행한 config의 `parent:`를 읽지 못하면 `workspaces:` 전체를 동기화하지 않습니다. 경고를 표시하고,
+그 파일의 `repositories:` 목록은 동기화한 뒤 실패 종료 코드로 끝납니다. `workspaces:`가 없어 디렉터리에서 workspace를 찾다가 그 디렉터리를 읽지 못했을 때도 같습니다.
 다만 그 목록의 전략을 읽지 못한 `parent:`에서 찾아야 하면 위에서 설명한 대로 아무것도 동기화하지 않고
 오류로 끝납니다.
 
-`type: config` workspace의 config가 다시 선언한 `type: config` workspace는 동기화하지 않습니다.
-나머지를 모두 동기화한 뒤 그 디렉터리와 따로 실행할 명령을 표시하고 실패 종료 코드로 끝납니다.
-명령은 경로가 글자, 숫자, 공백과 `/ \ : . _ -`로만 되어 있을 때 표시합니다.
-`--dry-run`과 JSON 출력에서도 같으며, `--recurse-workspaces`로 찾은 config가 선언한 `type: config`
-workspace에도 적용됩니다. `--recurse-workspaces`가 그 디렉터리를 저장소로 동기화하면서 config까지
-읽었으면 실패로 보지 않습니다. `--recurse-workspaces --dry-run`은 저장소 안에서 찾은 config를 읽지
-않으므로, 그 config가 선언한 `type: config` workspace는 실제 실행에서만 알 수 있습니다.
+`type: config` workspace의 config가 다시 선언한 `type: config` workspace도 깊이에 상관없이
+동기화합니다. `workspace status`가 보여 주는 저장소와 대상이 같습니다.
+
+- 여러 config가 같은 저장소를 선언하면 실행한 config에 가장 가까운 선언을 따릅니다. 같은 깊이의
+  config끼리 strategy, URL, branch가 다르면 그 저장소는 건드리지 않고, 선언한 위치를 모두 표시한 뒤
+  실패 종료 코드로 끝납니다.
+- 도중에 `access: read-only`인 항목이 하나라도 있으면 그 아래는 모두 읽기 전용입니다. `pull`만 하고
+  push하거나 지우지 않습니다.
+- 중첩된 config가 없거나 읽을 수 없으면 나머지를 모두 동기화한 뒤 실패 종료 코드로 끝납니다. 이때
+  `cleanupOrphans`는 아무것도 지우지 않습니다.
+- config가 서로 순환하거나 중첩 한도를 넘으면 저장소를 동기화하거나 훅을 실행하기 전에 오류로 끝납니다.
+  실행한 config의 `configLink`는 그 전에 만들어집니다.
+- 없는 config를 만들거나 `configLink`를 연결하는 것은 실행한 config가 직접 선언한 workspace뿐입니다.
+  더 깊은 곳에서는 연결하지 않았다는 경고만 표시하고, 있던 파일은 그대로 둡니다.
+
+`--recurse-workspaces`로 저장소 안에서 찾은 config에도 같은 규칙을 적용합니다. 그 config가 직접 선언한
+Git 저장소와 forge workspace의 `configLink`는 연결하지만, 링크가 아닌 파일이 이미 있으면 경고를 표시하고
+그 파일을 남깁니다. `type: config` workspace의 config는 연결하지도 만들지도 않습니다.
+`--recurse-workspaces --dry-run`은 저장소 안에서 찾은 config를 읽지 않으므로, 그 config가 선언한
+workspace는 실제 실행에서만 알 수 있습니다.
 
 `--push`가 저장소를 하나라도 push하지 못하면 나머지를 모두 push한 뒤 실패 종료 코드로 끝납니다.
 다음 저장소는 건너뛰며 실패로 보지 않습니다.

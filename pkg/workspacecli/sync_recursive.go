@@ -294,10 +294,11 @@ func runChildSync(ctx context.Context, childDir string, opts recursiveSyncOpts) 
 // in childDir, declares. What it cannot plan goes to fail.
 func planChildWorkspaces(ctx context.Context, cfg *config.Config, childDir string, opts recursiveSyncOpts, fail func(format string, args ...any)) []reposync.Action {
 	// This is the post-execution recursion: child syncs always run for real
-	// here, so the planners keep writing child configs.
+	// here, so the planners keep writing child configs. A configLink inside a
+	// synced repository never replaces a config that a user wrote.
 	var actions []reposync.Action
 	var kept []reposync.KeptDirectory
-	forgeActions, err := planForgeWorkspaces(ctx, cfg, opts.Enclosing, opts.Out, opts.Strategy, false, false, &kept)
+	forgeActions, err := planForgeWorkspacesLinking(ctx, cfg, opts.Enclosing, opts.Out, opts.Strategy, false, false, true, &kept)
 	printKeptDirectories(opts.Out, kept)
 	if err != nil {
 		fail("Failed to plan forge workspaces: %w", err)
@@ -305,7 +306,7 @@ func planChildWorkspaces(ctx context.Context, cfg *config.Config, childDir strin
 		actions = append(actions, keepActionsOffEnclosingConfigDirs(forgeActions, opts.Enclosing, childDir, opts.Out)...)
 	}
 
-	gitActions, err := planGitWorkspaces(ctx, keepUserConfigs(cfg, childDir, opts.Out), childDir, opts.Enclosing, opts.Out, opts.Strategy, false)
+	gitActions, err := planGitWorkspacesLinking(ctx, cfg, childDir, opts.Enclosing, opts.Out, opts.Strategy, false, true)
 	if err != nil {
 		fail("Failed to plan git workspaces: %w", err)
 	} else {

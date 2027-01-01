@@ -225,6 +225,14 @@ Config File Structure (Reference):
 					fmt.Fprintf(planOut, "⚠️  Config warning: %v\n", err)
 					childErr = errors.Join(recursiveErr, err)
 				} else {
+					// The links made above may have completed a cycle. Refuse it
+					// before hooks run and repository lists are written. The plan
+					// below walks again, because those may change a config.
+					if _, err := config.WalkConfigs(configDir, recursiveCfg); err != nil {
+						endPlanning()
+						return err
+					}
+
 					// Get forge actions
 					forgeActions, err := planForgeWorkspaces(ctx, recursiveCfg, nil, planOut, strategy, fullOutput, dryRun, &keptDirs)
 					if err != nil {
@@ -1104,7 +1112,14 @@ func createActionsFromFlatConfig(req reposync.PlanRequest, configDir string) []r
 // planForgeWorkspaces generates actions from recursive config workspaces. The
 // directories that orphan cleanup leaves in place go to kept, because out may
 // be discarded.
-func planForgeWorkspaces(ctx context.Context, cfg *config.Config, enclosing []string, out io.Writer, strategyOverrideStr string, fullOutput, dryRun bool, kept *[]reposync.KeptDirectory) ([]reposync.Action, error) { //nolint:gocognit,gocyclo // forge workspace planning requires handling many config combinations
+func planForgeWorkspaces(ctx context.Context, cfg *config.Config, enclosing []string, out io.Writer, strategyOverrideStr string, fullOutput, dryRun bool, kept *[]reposync.KeptDirectory) ([]reposync.Action, error) {
+	return planForgeWorkspacesLinking(ctx, cfg, enclosing, out, strategyOverrideStr, fullOutput, dryRun, false, kept)
+}
+
+// planForgeWorkspacesLinking is planForgeWorkspaces with a choice for the
+// configLink of a workspace that holds a config already, one that is not a link:
+// it fails the plan, or keepFiles leaves that config there and goes on.
+func planForgeWorkspacesLinking(ctx context.Context, cfg *config.Config, enclosing []string, out io.Writer, strategyOverrideStr string, fullOutput, dryRun, keepFiles bool, kept *[]reposync.KeptDirectory) ([]reposync.Action, error) { //nolint:gocognit,gocyclo // forge workspace planning requires handling many config combinations
 	workspaces := config.GetForgeWorkspaces(cfg)
 	if len(workspaces) == 0 {
 		return nil, nil
@@ -1294,10 +1309,14 @@ func planForgeWorkspaces(ctx context.Context, cfg *config.Config, enclosing []st
 		// Handle config: either create symlink (configLink) or write child config
 		if ws.ConfigLink != "" {
 			// Create symlink instead of writing config
-			if dryRun {
-				fmt.Fprintf(out, "  → [dry-run] Would create config symlink: %s → %s\n", filepath.Join(wsPath, ".gz-git.yaml"), ws.ConfigLink)
-			} else {
-				fmt.Fprintf(out, "  → Creating config symlink: %s → %s\n", filepath.Join(wsPath, ".gz-git.yaml"), ws.ConfigLink)
+			linkFile := filepath.Join(wsPath, DefaultConfigFile)
+			switch {
+			case keepFiles && keepsConfigFile(out, wsPath, ws.ConfigLink):
+				// Reported there. The repositories are synced all the same.
+			case dryRun:
+				fmt.Fprintf(out, "  → [dry-run] Would create config symlink: %s → %s\n", linkFile, ws.ConfigLink)
+			default:
+				fmt.Fprintf(out, "  → Creating config symlink: %s → %s\n", linkFile, ws.ConfigLink)
 				if err := config.CreateConfigSymlink(ws.ConfigLink, wsPath, configDir); err != nil {
 					return nil, fmt.Errorf("failed to create config symlink for '%s': %w", name, err)
 				}
@@ -1305,7 +1324,9 @@ func planForgeWorkspaces(ctx context.Context, cfg *config.Config, enclosing []st
 		} else {
 			// Write child config with repository list
 			if dryRun {
-				fmt.Fprintf(out, "  → [dry-run] Would update child config for workspace '%s'\n", name)
+				if forgeConfigMode(cfg, ws) != config.ChildConfigModeNone {
+					fmt.Fprintf(out, "  → [dry-run] Would update child config for workspace '%s'\n", name)
+				}
 			} else if err := writeChildForgeConfig(out, cfg, ws, wsPath, plan.Actions, cloneProto, sshPort, fullOutput); err != nil {
 				return nil, fmt.Errorf("failed to write child config for '%s': %w", name, err)
 			}
@@ -1347,7 +1368,14 @@ func effectiveForgeWorkspacePatterns(cfg *config.Config, ws *config.Workspace) (
 }
 
 // planGitWorkspaces generates actions from git workspaces (type=git with URL).
-func planGitWorkspaces(ctx context.Context, cfg *config.Config, configDir string, enclosing []string, out io.Writer, strategyOverrideStr string, dryRun bool) ([]reposync.Action, error) { //nolint:gocognit,gocyclo // git workspace planning requires handling hooks, branches, strategies, and config inheritance
+func planGitWorkspaces(ctx context.Context, cfg *config.Config, configDir string, enclosing []string, out io.Writer, strategyOverrideStr string, dryRun bool) ([]reposync.Action, error) {
+	return planGitWorkspacesLinking(ctx, cfg, configDir, enclosing, out, strategyOverrideStr, dryRun, false)
+}
+
+// planGitWorkspacesLinking is planGitWorkspaces with a choice for the configLink
+// of a workspace that holds a config already, one that is not a link: the link
+// replaces it, or keepFiles leaves it there.
+func planGitWorkspacesLinking(ctx context.Context, cfg *config.Config, configDir string, enclosing []string, out io.Writer, strategyOverrideStr string, dryRun, keepFiles bool) ([]reposync.Action, error) { //nolint:gocognit,gocyclo // git workspace planning requires handling hooks, branches, strategies, and config inheritance
 	workspaces := config.GetGitWorkspaces(cfg)
 	if len(workspaces) == 0 {
 		return nil, nil
@@ -1415,7 +1443,9 @@ func planGitWorkspaces(ctx context.Context, cfg *config.Config, configDir string
 		// configLink 명시 = 사용자의 명시적 의도이므로, 기존 파일이 user-maintained여도
 		// 경고만 출력하고 symlink로 교체한다 (CreateConfigSymlinkForce 사용).
 		// dry-run에서는 교체하지 않고 예정된 링크만 미리보기로 알린다.
-		if ws.ConfigLink != "" {
+		// keepFiles면 링크가 아닌 파일을 남긴다. before hook이 만든 파일도 남도록
+		// hook 실행 뒤, 쓰기 직전에 확인한다.
+		if ws.ConfigLink != "" && (!keepFiles || !keepsConfigFile(out, wsPath, ws.ConfigLink)) {
 			childCfgFile := filepath.Join(wsPath, ".gz-git.yaml")
 			isSymlink, symlinkErr := config.IsConfigSymlink(childCfgFile)
 			if symlinkErr != nil {
@@ -1430,7 +1460,11 @@ func planGitWorkspaces(ctx context.Context, cfg *config.Config, configDir string
 				fmt.Fprintf(out, "  → [dry-run] Would create config symlink: %s → %s\n", childCfgFile, ws.ConfigLink)
 			} else {
 				fmt.Fprintf(out, "  → Creating config symlink: %s → %s\n", childCfgFile, ws.ConfigLink)
-				if err := config.CreateConfigSymlinkForce(ws.ConfigLink, wsPath, configDir); err != nil {
+				link := config.CreateConfigSymlinkForce
+				if keepFiles {
+					link = config.CreateConfigSymlink
+				}
+				if err := link(ws.ConfigLink, wsPath, configDir); err != nil {
 					return nil, fmt.Errorf("failed to create config symlink for '%s': %w", name, err)
 				}
 			}
@@ -1576,6 +1610,32 @@ func markActionsReadOnly(actions []reposync.Action) {
 	}
 }
 
+// forgeConfigMode returns the child config mode of a forge workspace in cfg:
+// workspace > config > default.
+func forgeConfigMode(cfg *config.Config, ws *config.Workspace) config.ChildConfigMode {
+	mode := ws.ChildConfigMode
+	if mode == "" && cfg != nil {
+		mode = cfg.ChildConfigMode
+	}
+	return mode.Default()
+}
+
+// keepsConfigFile reports whether something other than a link is, or may be, in
+// the place of the configLink of the workspace in dir, and names it in out.
+func keepsConfigFile(out io.Writer, dir, link string) bool {
+	file := filepath.Join(dir, DefaultConfigFile)
+	linked, err := config.IsConfigSymlink(file)
+	if err != nil {
+		fmt.Fprintf(out, "  ⚠️  Not linking %s to %s: %v\n", file, link, err)
+		return true
+	}
+	if _, err := os.Lstat(file); linked || os.IsNotExist(err) {
+		return false
+	}
+	fmt.Fprintf(out, "  ⚠️  Not linking %s to %s: the file there is not a link\n", file, link)
+	return true
+}
+
 // writeChildForgeConfig writes a child config file with the list of repositories.
 // It respects the workspace's ChildConfigMode and protects user-maintained files.
 func writeChildForgeConfig(out io.Writer, parentCfg *config.Config, ws *config.Workspace, wsPath string, actions []reposync.Action, cloneProto string, sshPort int, fullOutput bool) error {
@@ -1587,12 +1647,7 @@ func writeChildForgeConfig(out io.Writer, parentCfg *config.Config, ws *config.W
 		return action.Type == reposync.ActionDelete
 	})
 
-	// Get child config mode (workspace > config > default)
-	mode := ws.ChildConfigMode
-	if mode == "" && parentCfg != nil && parentCfg.ChildConfigMode != "" {
-		mode = parentCfg.ChildConfigMode
-	}
-	mode = mode.Default()
+	mode := forgeConfigMode(parentCfg, ws)
 
 	// If mode is "none": create directory only, no config file
 	if mode == config.ChildConfigModeNone {

@@ -366,12 +366,14 @@ func TestRecursiveSyncKeepsConfigInPlaceOfLink(t *testing.T) {
 		configs  map[string]string
 		dev      string
 		own      string // the config in lib before the sync, if any
+		link     bool   // lib holds a link to another file before the sync
 		wantLink bool
 	}{
 		{name: "repository of the root", configs: map[string]string{".": "workspaces:\n" + gitWorkspace("dev", dev.Origin)}, dev: "dev", own: own},
 		{name: "nested repository", configs: nested, dev: "kids/dev", own: own},
 		{name: "read-only above", configs: readOnly, dev: "kids/dev", own: own},
 		{name: "no config there", configs: nested, dev: "kids/dev", wantLink: true},
+		{name: "another link there", configs: nested, dev: "kids/dev", link: true, wantLink: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := writeNestedTree(t, tc.configs)
@@ -381,6 +383,11 @@ func TestRecursiveSyncKeepsConfigInPlaceOfLink(t *testing.T) {
 			file := filepath.Join(dir, "lib", DefaultConfigFile)
 			if tc.own != "" {
 				writeStrategyConfig(t, file, tc.own)
+			}
+			if tc.link {
+				if err := os.Symlink(filepath.Join(root, DefaultConfigFile), file); err != nil {
+					t.Fatal(err)
+				}
 			}
 
 			output, err := runSyncForExit(t, root, "--recurse-workspaces")
@@ -395,10 +402,142 @@ func TestRecursiveSyncKeepsConfigInPlaceOfLink(t *testing.T) {
 					t.Errorf("config = %q, error = %v, want it unchanged", got, readErr)
 				}
 			}
+			if tc.wantLink {
+				if got, readErr := os.ReadFile(file); readErr != nil || string(got) != "repositories: []\n" {
+					t.Errorf("linked config = %q, error = %v, want that of shared.yaml", got, readErr)
+				}
+			}
 			if got := strings.Contains(output, "Not linking"); got == tc.wantLink {
 				t.Errorf("output reports a skipped link: %v\n%s", got, output)
 			}
 		})
+	}
+}
+
+// originWithFiles is a repository that holds files, keyed by path.
+func originWithFiles(t *testing.T, files map[string]string) string {
+	t.Helper()
+	fx := testutil.TempWorktreeWithBareOrigin(t)
+	for _, name := range slices.Sorted(maps.Keys(files)) {
+		writeStrategyConfig(t, filepath.Join(fx.Clone, filepath.FromSlash(name)), files[name])
+	}
+	runGit(t, fx.Clone, "add", ".")
+	runGit(t, fx.Clone, "commit", "-q", "-m", "files")
+	runGit(t, fx.Clone, "push", "-q", "origin", "HEAD")
+	return fx.Origin
+}
+
+// A before hook may write the config of its workspace. The link must not
+// replace that either, and the repository is synced all the same. The
+// repository is reached at the second level of the recursion.
+func TestRecursiveSyncKeepsConfigWrittenByHook(t *testing.T) {
+	lib := testutil.TempWorktreeWithBareOrigin(t)
+	writeStrategyConfig(t, filepath.Join(lib.Clone, ".gitignore"), DefaultConfigFile+"\n")
+	runGit(t, lib.Clone, "add", ".")
+	runGit(t, lib.Clone, "commit", "-q", "-m", "ignore the config")
+	runGit(t, lib.Clone, "push", "-q", "origin", "HEAD")
+
+	const own = "# from the hook\nrepositories: []\n"
+	inner := originWithFiles(t, map[string]string{
+		DefaultConfigFile: "workspaces:\n" + gitWorkspace("lib", lib.Origin) +
+			"    configLink: ./shared.yaml\n    hooks:\n      before:\n        - cp own.yaml lib/" + DefaultConfigFile + "\n",
+		"shared.yaml": "repositories: []\n",
+		"own.yaml":    own,
+		".gitignore":  "lib/\n",
+	})
+	outer := originWithFiles(t, map[string]string{
+		DefaultConfigFile: "workspaces:\n" + gitWorkspace("inner", inner),
+		".gitignore":      "inner/\n",
+	})
+	root := writeNestedTree(t, map[string]string{".": "workspaces:\n" + gitWorkspace("outer", outer)})
+	dir := filepath.Join(root, "outer", "inner", "lib")
+	runGit(t, root, "clone", "-q", outer, filepath.Join(root, "outer"))
+	runGit(t, root, "clone", "-q", inner, filepath.Join(root, "outer", "inner"))
+	runGit(t, root, "clone", "-q", lib.Origin, dir)
+	runGit(t, lib.Clone, "commit", "-q", "--allow-empty", "-m", "next")
+	runGit(t, lib.Clone, "push", "-q", "origin", "HEAD")
+
+	output, err := runSyncForExit(t, root, "--recurse-workspaces", "--recursive-depth", "5")
+	if err != nil {
+		t.Errorf("sync: %v\n%s", err, output)
+	}
+	file := filepath.Join(dir, DefaultConfigFile)
+	if isLink, linkErr := config.IsConfigSymlink(file); linkErr != nil || isLink {
+		t.Errorf("config is a symlink: %v, error = %v\n%s", isLink, linkErr, output)
+	}
+	if got, readErr := os.ReadFile(file); readErr != nil || string(got) != own {
+		t.Errorf("config = %q, error = %v, want that of the hook\n%s", got, readErr, output)
+	}
+	if headOf(t, dir) != headOf(t, lib.Clone) {
+		t.Errorf("the repository was not updated\n%s", output)
+	}
+}
+
+// A forge workspace that keeps the config of a user is synced like the others,
+// and its orphan cleanup spares what that config declares.
+func TestRecursiveSyncKeepsConfigOfForgeWorkspace(t *testing.T) {
+	repo := testutil.TempWorktreeWithBareOrigin(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprintf(w, `[{"id":1,"name":"app","path":"app","path_with_namespace":"g/app","default_branch":"master","http_url_to_repo":%[1]q,"ssh_url_to_repo":%[1]q}]`, repo.Origin)
+	}))
+	defer server.Close()
+	forge := func(name string) string {
+		return fmt.Sprintf("  %[1]s:\n    path: %[1]s\n    configLink: ./shared.yaml\n    source:\n      provider: gitlab\n      org: first\n      baseURL: %[2]s\n"+
+			"    sync:\n      strategy: pull\n      cleanupOrphans: true\n", name, server.URL)
+	}
+	dev := originWithFiles(t, map[string]string{
+		DefaultConfigFile: "workspaces:\n" + forge("kept") + forge("linked"),
+		"shared.yaml":     "repositories: []\n",
+		".gitignore":      "kept/\nlinked/\n",
+	})
+	root := writeNestedTree(t, map[string]string{".": "workspaces:\n" + gitWorkspace("dev", dev)})
+	dir := filepath.Join(root, "dev")
+	runGit(t, root, "clone", "-q", dev, dir)
+	for _, name := range []string{"mine", "orphan"} {
+		runGit(t, root, "clone", "-q", repo.Origin, filepath.Join(dir, "kept", name))
+	}
+	own := "# mine\n" + listRepo("mine", "mine", repo.Origin, "")
+	file := filepath.Join(dir, "kept", DefaultConfigFile)
+	writeStrategyConfig(t, file, own)
+
+	output, err := runSyncForExit(t, root, "--recurse-workspaces")
+	if err != nil {
+		t.Errorf("sync: %v\n%s", err, output)
+	}
+	if got, readErr := os.ReadFile(file); readErr != nil || string(got) != own {
+		t.Errorf("config = %q, error = %v, want it unchanged", got, readErr)
+	}
+	if isLink, linkErr := config.IsConfigSymlink(filepath.Join(dir, "linked", DefaultConfigFile)); linkErr != nil || !isLink {
+		t.Errorf("the other workspace is linked: %v, error = %v", isLink, linkErr)
+	}
+	for path, want := range map[string]bool{"kept/app": true, "linked/app": true, "kept/mine": true, "kept/orphan": false} {
+		if _, statErr := os.Stat(filepath.Join(dir, filepath.FromSlash(path), ".git")); (statErr == nil) != want {
+			t.Errorf("%s exists: %v, want %v", path, statErr == nil, want)
+		}
+	}
+	if t.Failed() {
+		t.Log(output)
+	}
+}
+
+// The link of a root workspace may complete a cycle that no config shows before
+// it. The sync then ends before a hook runs or a repository is cloned.
+func TestSyncRefusesCycleThroughNewLink(t *testing.T) {
+	repo := testutil.TempWorktreeWithBareOrigin(t)
+	root := writeNestedTree(t, map[string]string{".": "workspaces:\n" +
+		gitWorkspace("app", repo.Origin) + "    hooks:\n      before:\n        - touch hook-ran\n" +
+		nestedEntry("kids", "    configLink: ./loop.yaml\n"+entryRecursive)})
+	writeStrategyConfig(t, filepath.Join(root, "loop.yaml"), "workspaces:\n  back:\n    type: config\n    path: ../\n"+entryRecursive)
+
+	output, err := runSyncForExit(t, root)
+	if !errors.Is(err, config.ErrConfigCycle) {
+		t.Errorf("sync error = %v, want a config cycle\n%s", err, output)
+	}
+	for _, name := range []string{"hook-ran", "app"} {
+		if _, statErr := os.Stat(filepath.Join(root, name)); statErr == nil {
+			t.Errorf("the sync created %s before it refused the config\n%s", name, output)
+		}
 	}
 }
 
@@ -418,6 +557,9 @@ func TestNestedSyncWritesNoMissingConfig(t *testing.T) {
 			before := listTree(t, root)
 
 			output, err := runSyncForExit(t, root)
+			if reported := strings.Contains(output, "only the root config links configs"); reported != (tc.name == "link") {
+				t.Errorf("output reports a skipped link: %v\n%s", reported, output)
+			}
 			if err == nil || !strings.Contains(err.Error(), "has no config") || !strings.Contains(err.Error(), filepath.Join("kids", "sub")) {
 				t.Errorf("sync error = %v, want it to report kids/sub\n%s", err, output)
 			}
