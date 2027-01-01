@@ -1373,7 +1373,7 @@ func planGitWorkspaces(ctx context.Context, cfg *config.Config, configDir string
 			continue
 		}
 
-		fmt.Fprintf(out, "Planning git workspace '%s' (%s)...\n", name, ws.URL)
+		fmt.Fprintf(out, "Planning git workspace '%s' (%s)...\n", name, gitcmd.RedactURL(ws.URL))
 
 		// Merge root and workspace hooks
 		mergedHooks := hooks.Merge(cfg.Hooks, ws.Hooks)
@@ -2619,7 +2619,7 @@ func displayRepoChange(out io.Writer, change RepoChanges) {
 
 	// Show URL for clones
 	if change.Action == reposync.ActionClone && change.URL != "" {
-		fmt.Fprintf(out, "    → %s\n", change.URL)
+		fmt.Fprintf(out, "    → %s\n", gitcmd.RedactURL(change.URL))
 	}
 
 	// Show conflicts
