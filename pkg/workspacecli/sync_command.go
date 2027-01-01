@@ -199,6 +199,7 @@ Config File Structure (Reference):
 			}
 
 			var loadWorkspacesErr error
+			var childErr error // what failed below this config, returned after the sync
 			if recursiveCfg != nil {
 				// Auto-create child configs if missing
 				// This handles bootstrapping where child directories don't exist yet.
@@ -241,7 +242,9 @@ Config File Structure (Reference):
 
 					// Get config workspace actions (type=config with sync.recursive=true)
 					cfgWsActions, err := planConfigWorkspacesWithDryRun(ctx, recursiveCfg, configDir, planOut, strategy, dryRun)
-					if err != nil {
+					if config.IsConfigTreeError(err) {
+						childErr = err // the other workspaces are still synced
+					} else if err != nil {
 						if planSpinnerProgram != nil {
 							planSpinnerProgram.Send(planDoneMsg{})
 							planSpinnerProgram.Wait()
@@ -293,7 +296,7 @@ Config File Structure (Reference):
 				default:
 					fmt.Println("No repositories found to sync.")
 				}
-				return nil
+				return childErr
 			}
 
 			out := cmd.OutOrStdout()
@@ -345,7 +348,7 @@ Config File Structure (Reference):
 						scanForChildConfigs(out, allActions, rOpts)
 					}
 					fmt.Fprintln(out, "\n[dry-run] No changes made.")
-					return nil
+					return childErr
 				}
 			}
 
@@ -468,7 +471,7 @@ Config File Structure (Reference):
 				if participationErr != nil {
 					return fmt.Errorf("workspace integration participation reconcile failed: %w", participationErr)
 				}
-				return errSyncPartialFailure(execResult)
+				return errors.Join(errSyncPartialFailure(execResult), childErr)
 			case format == "llm":
 				if err := displaySyncResultsLLM(out, execResult, durationMs); err != nil {
 					return fmt.Errorf("failed to display LLM output: %w", err)
@@ -477,14 +480,14 @@ Config File Structure (Reference):
 				if participationErr != nil {
 					return fmt.Errorf("workspace integration participation reconcile failed: %w", participationErr)
 				}
-				return errSyncPartialFailure(execResult)
+				return errors.Join(errSyncPartialFailure(execResult), childErr)
 			}
 			if participationErr != nil {
 				return fmt.Errorf("workspace integration participation reconcile failed: %w", participationErr)
 			}
 
 			// Recursive child workspace sync
-			var deferredErr, childErr error
+			var deferredErr error
 			if deferred != nil {
 				absConfigDir, err := filepath.Abs(configDir)
 				if err != nil {
@@ -507,7 +510,7 @@ Config File Structure (Reference):
 
 				var deleted reposync.ExecutionResult
 				deleted, deferredErr = deferred.finish(ctx, out, accessConfigs, runOpts)
-				childErr = errors.Join(deferred.childErrs...)
+				childErr = errors.Join(childErr, errors.Join(deferred.childErrs...))
 				execResult.Succeeded = append(execResult.Succeeded, deleted.Succeeded...)
 				execResult.Failed = append(execResult.Failed, deleted.Failed...)
 				execResult.Skipped = append(execResult.Skipped, deleted.Skipped...)
@@ -1490,7 +1493,9 @@ func planConfigWorkspaces(ctx context.Context, cfg *config.Config, configDir str
 
 // planConfigWorkspacesWithDryRun is the dry-run-aware core of
 // planConfigWorkspaces: with dryRun set, the nested forge/git planners stay
-// read-only instead of writing child configs.
+// read-only instead of writing child configs. A child whose config is refused
+// (config.IsConfigTreeError) does not stop the others: its error comes with the
+// actions planned for them.
 func planConfigWorkspacesWithDryRun(ctx context.Context, cfg *config.Config, configDir string, out io.Writer, strategyOverrideStr string, dryRun bool) ([]reposync.Action, error) { //nolint:gocognit // config workspace planning requires loading and recursing into child configs
 	workspaces := config.GetConfigWorkspaces(cfg)
 	if len(workspaces) == 0 {
@@ -1505,6 +1510,7 @@ func planConfigWorkspacesWithDryRun(ctx context.Context, cfg *config.Config, con
 	fmt.Fprintf(out, "Found %d recursive config workspaces\n", len(workspaces))
 
 	var allActions []reposync.Action
+	var refused []error
 
 	for name, ws := range workspaces {
 		// Default path to workspace name when omitted
@@ -1563,6 +1569,9 @@ func planConfigWorkspacesWithDryRun(ctx context.Context, cfg *config.Config, con
 		if recursiveErr != nil && !os.IsNotExist(recursiveErr) {
 			fmt.Fprintf(out, "  ⚠️  Config warning: %v\n", recursiveErr)
 		}
+		if config.IsConfigTreeError(recursiveErr) {
+			refused = append(refused, fmt.Errorf("child workspace '%s': %w", name, recursiveErr))
+		}
 
 		if childRecursiveCfg != nil {
 			inheritWorkspaceStrategy(childRecursiveCfg, ws, cfg)
@@ -1591,7 +1600,7 @@ func planConfigWorkspacesWithDryRun(ctx context.Context, cfg *config.Config, con
 		}
 	}
 
-	return allActions, nil
+	return allActions, errors.Join(refused...)
 }
 
 // applyWorkspaceStrategy settles the strategy of child, the repositories list

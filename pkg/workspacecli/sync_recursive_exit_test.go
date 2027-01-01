@@ -5,11 +5,14 @@ package workspacecli
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/gizzahub/gzh-cli-gitforge/pkg/config"
 )
 
 // A failure below the root config must fail the command, as scripts and CI see
@@ -85,6 +88,44 @@ func TestRecursiveSyncReportsChildFailure(t *testing.T) {
 				if _, statErr := os.Stat(filepath.Join(root, filepath.FromSlash(repo), ".git")); statErr != nil {
 					t.Errorf("%s was not synced: %v\n%s", repo, statErr, out.String())
 				}
+			}
+		})
+	}
+}
+
+// The config of a recursive config workspace is planned with the root's, which
+// loads it only when the entry says type: config. An inferred one that is
+// refused must fail the command too, after the other repositories were synced.
+func TestSyncReportsRefusedConfigWorkspace(t *testing.T) {
+	good := originWithConfig(t, "")
+	for _, tc := range []struct {
+		name   string
+		args   []string
+		cloned bool
+	}{
+		{name: "sync", cloned: true},
+		{name: "recursive sync", args: []string{"--recurse-workspaces"}, cloned: true},
+		{name: "machine output", args: []string{"--format", "json"}, cloned: true},
+		{name: "dry run", args: []string{"--dry-run"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeSyncKindConfig(t, root, fmt.Sprintf("strategy: pull\nworkspaces:\n  good:\n    path: good\n    url: %q\n  kids:\n    path: kids\n    sync:\n      recursive: true\n", good))
+			writeSyncKindConfig(t, filepath.Join(root, "kids"), "workspaces:\n  bad:\n    type: git\n    source:\n      provider: gitlab\n      org: example\n      baseURL: http://127.0.0.1:1\n")
+			t.Chdir(root)
+
+			cmd := CommandFactory{}.newSyncCmd()
+			var out bytes.Buffer
+			cmd.SetOut(&out)
+			cmd.SetErr(&out)
+			cmd.SetArgs(append([]string{"--config", filepath.Join(root, DefaultConfigFile)}, tc.args...))
+
+			if err := cmd.Execute(); !errors.Is(err, config.ErrWorkspaceTypeConflict) {
+				t.Errorf("sync error = %v, want ErrWorkspaceTypeConflict\n%s", err, out.String())
+			}
+			_, statErr := os.Stat(filepath.Join(root, "good", ".git"))
+			if cloned := statErr == nil; cloned != tc.cloned {
+				t.Errorf("good cloned = %v, want %v\n%s", cloned, tc.cloned, out.String())
 			}
 		})
 	}
