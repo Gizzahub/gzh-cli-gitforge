@@ -24,13 +24,17 @@ func newGitRepo(exec *gitcmd.Executor, dir string) gitRepo {
 }
 
 func (g gitRepo) run(ctx context.Context, args ...string) (*gitcmd.Result, error) {
+	return g.runInput(ctx, "", args...)
+}
+
+func (g gitRepo) runInput(ctx context.Context, input string, args ...string) (*gitcmd.Result, error) {
 	var res *gitcmd.Result
 	var err error
 	if g.isolatedJudgment {
-		res, err = g.exec.RunWithEnv(ctx, g.dir, releaseJudgmentEnv(),
+		res, err = g.exec.RunWithEnvInput(ctx, g.dir, releaseJudgmentEnv(), input,
 			append([]string{"--no-lazy-fetch", "--no-replace-objects"}, args...)...)
 	} else {
-		res, err = g.exec.Run(ctx, g.dir, args...)
+		res, err = g.exec.RunWithEnvInput(ctx, g.dir, nil, input, args...)
 	}
 	if err != nil {
 		return res, fmt.Errorf("git %s: %w", strings.Join(args, " "), err)

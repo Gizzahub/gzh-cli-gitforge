@@ -129,6 +129,11 @@ func (e *Executor) Run(ctx context.Context, dir string, args ...string) (*Result
 //	env := []string{"GIT_SSH_COMMAND=ssh -i /path/to/key -o IdentitiesOnly=yes"}
 //	result, err := executor.RunWithEnv(ctx, "/path/to/repo", env, "clone", url)
 func (e *Executor) RunWithEnv(ctx context.Context, dir string, extraEnv []string, args ...string) (*Result, error) {
+	return e.RunWithEnvInput(ctx, dir, extraEnv, "", args...)
+}
+
+// RunWithEnvInput supplies stdin to a command under the usual environment and timeout.
+func (e *Executor) RunWithEnvInput(ctx context.Context, dir string, extraEnv []string, input string, args ...string) (*Result, error) {
 	start := time.Now()
 
 	// Sanitize arguments to prevent command injection
@@ -151,6 +156,9 @@ func (e *Executor) RunWithEnv(ctx context.Context, dir string, extraEnv []string
 	// Build command
 	cmd := exec.CommandContext(cmdCtx, e.gitBinary, sanitizedArgs...) // #nosec G204 -- arguments are validated by SanitizeArgs and executed without a shell.
 	cmd.Dir = dir
+	if input != "" {
+		cmd.Stdin = bytes.NewBufferString(input)
+	}
 	cmd.WaitDelay = cancelWaitDelay
 
 	// Build environment: inherit system env + executor env + extra env

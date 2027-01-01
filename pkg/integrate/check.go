@@ -290,7 +290,7 @@ func checkOtherBranches(ctx context.Context, g gitRepo, plan TargetPlan) []Check
 		return []CheckItem{{Name: "cross-merge", Status: checkWarn, Detail: err.Error()}}
 	}
 	var items []CheckItem
-	others := 0
+	var names, tips []string
 	for _, line := range splitNonEmpty(raw) {
 		other, sha, ok := strings.Cut(line, "\t")
 		if !ok || sha == "" {
@@ -299,8 +299,12 @@ func checkOtherBranches(ctx context.Context, g gitRepo, plan TargetPlan) []Check
 		if other == plan.Target || other == plan.DefaultRef || other == plan.Remote || other == plan.Remote+"/HEAD" {
 			continue
 		}
-		others++
-		clean, err := g.mergeTreeClean(ctx, plan.BranchSHA, sha)
+		names = append(names, other)
+		tips = append(tips, sha)
+	}
+	results := g.crossMergeResults(ctx, plan.BranchSHA, tips)
+	for i, other := range names {
+		clean, err := results[tips[i]].clean, results[tips[i]].err
 		if err != nil {
 			items = append(items, CheckItem{Name: "cross-merge " + other, Status: checkWarn, Detail: err.Error()})
 			continue
@@ -311,7 +315,7 @@ func checkOtherBranches(ctx context.Context, g gitRepo, plan TargetPlan) []Check
 		}
 		items = append(items, CheckItem{Name: "cross-merge " + other, Status: checkWarn, Detail: "cross conflict"})
 	}
-	if others == 0 {
+	if len(names) == 0 {
 		return []CheckItem{{Name: "cross-merge", Status: checkPass, Detail: "no other open branches"}}
 	}
 	return items
