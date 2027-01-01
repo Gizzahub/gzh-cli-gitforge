@@ -49,7 +49,7 @@ func SanitizeArgs(args []string) ([]string, error) {
 		if !isFormatValue {
 			for _, pattern := range dangerousPatterns {
 				if pattern.MatchString(arg) {
-					return nil, fmt.Errorf("argument %d contains dangerous pattern: %s", i, arg)
+					return nil, fmt.Errorf("argument %d contains dangerous pattern: %s", i, RedactText(RedactURL(arg)))
 				}
 			}
 		}
@@ -119,7 +119,9 @@ func SanitizeURL(value string) error {
 
 	parsed, err := url.Parse(value)
 	if err != nil {
-		return fmt.Errorf("invalid URL: %w", err)
+		// The parse error quotes the URL, or only its password when that looks
+		// like a port, so it must not be passed on.
+		return fmt.Errorf("invalid URL: %s", RedactURL(value))
 	}
 	if parsed.Scheme == "" {
 		// Git accepts local absolute and relative paths as remotes, including
@@ -127,13 +129,13 @@ func SanitizeURL(value string) error {
 		if strings.HasPrefix(value, "/") || strings.HasPrefix(value, "./") || strings.HasPrefix(value, "../") {
 			return nil
 		}
-		return fmt.Errorf("URL has invalid or unsupported scheme: %s", value)
+		return fmt.Errorf("URL has invalid or unsupported scheme: %s", RedactURL(value))
 	}
 	if parsed.Scheme != "https" && parsed.Scheme != "http" && parsed.Scheme != "ssh" && parsed.Scheme != "git" && parsed.Scheme != "file" {
-		return fmt.Errorf("URL has invalid or unsupported scheme: %s", value)
+		return fmt.Errorf("URL has invalid or unsupported scheme: %s", RedactURL(value))
 	}
 	if parsed.Scheme != "file" && parsed.Host == "" {
-		return fmt.Errorf("URL has no host: %s", value)
+		return fmt.Errorf("URL has no host: %s", RedactURL(value))
 	}
 
 	return nil

@@ -350,6 +350,11 @@ func TestMaskTokenInURL(t *testing.T) {
 			url:      "git@github.com:user/repo.git",
 			expected: "git@github.com:user/repo.git",
 		},
+		{
+			name:     "Unparsable URL",
+			url:      "https://oauth2:secret%zztoken@gitlab.com/group/repo.git",
+			expected: "https://oauth2:***@gitlab.com/group/repo.git",
+		},
 	}
 
 	for _, tt := range tests {

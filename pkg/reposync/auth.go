@@ -10,6 +10,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/gizzahub/gzh-cli-gitforge/internal/gitcmd"
 )
 
 // AuthConfig holds authentication settings for git operations.
@@ -128,7 +130,7 @@ func injectTokenToURL(cloneURL, token, provider string) (string, error) {
 
 	parsed, err := url.Parse(cloneURL)
 	if err != nil {
-		return "", fmt.Errorf("invalid URL: %w", err)
+		return "", fmt.Errorf("invalid URL: %s", gitcmd.RedactURL(cloneURL))
 	}
 
 	// Only modify http/https URLs
@@ -303,38 +305,5 @@ func expandHomePath(path string) (string, error) {
 
 // MaskTokenInURL masks the token in a URL for safe logging.
 func MaskTokenInURL(urlStr string) string {
-	// Skip non-HTTP URLs
-	if !strings.HasPrefix(urlStr, "http://") && !strings.HasPrefix(urlStr, "https://") {
-		return urlStr
-	}
-
-	parsed, err := url.Parse(urlStr)
-	if err != nil {
-		return urlStr
-	}
-
-	if parsed.User == nil {
-		return urlStr
-	}
-
-	// Reconstruct URL with masked credentials
-	// Format: scheme://user:pass@host/path or scheme://user@host/path
-	username := parsed.User.Username()
-	_, hasPass := parsed.User.Password()
-
-	var maskedUserInfo string
-	if hasPass {
-		maskedUserInfo = username + ":***"
-	} else if username != "" {
-		maskedUserInfo = "***"
-	}
-
-	// Build the masked URL manually to avoid URL encoding of ***
-	result := parsed.Scheme + "://"
-	if maskedUserInfo != "" {
-		result += maskedUserInfo + "@"
-	}
-	result += parsed.Host + parsed.RequestURI()
-
-	return result
+	return gitcmd.RedactURL(urlStr)
 }

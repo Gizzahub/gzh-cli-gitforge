@@ -186,7 +186,7 @@ func (e *Executor) RunWithEnv(ctx context.Context, dir string, extraEnv []string
 
 	result := &Result{
 		Stdout:   stdout.String(),
-		Stderr:   stderr.String(),
+		Stderr:   RedactText(stderr.String()),
 		ExitCode: exitCode,
 		Duration: duration,
 		Error:    execErr,
@@ -312,7 +312,7 @@ func commandResult(stdout, stderr string, commandErr error, started time.Time) *
 			exitCode = -1
 		}
 	}
-	return &Result{Stdout: stdout, Stderr: stderr, ExitCode: exitCode, Duration: time.Since(started), Error: commandErr}
+	return &Result{Stdout: stdout, Stderr: RedactText(stderr), ExitCode: exitCode, Duration: time.Since(started), Error: commandErr}
 }
 
 type outputLimitWriter struct {
@@ -368,7 +368,7 @@ func (e *Executor) RunOutputWithEnv(ctx context.Context, dir string, extraEnv []
 
 	if result.ExitCode != 0 {
 		return "", &GitError{
-			Command:  "git " + strings.Join(args, " "),
+			Command:  RedactText("git " + strings.Join(args, " ")),
 			ExitCode: result.ExitCode,
 			Stderr:   result.Stderr,
 			Cause:    result.Error,

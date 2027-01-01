@@ -10,6 +10,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/gizzahub/gzh-cli-gitforge/internal/gitcmd"
 )
 
 // UpdateStrategy defines how to handle existing repositories during clone-or-update operations.
@@ -160,7 +162,7 @@ func (c *client) CloneOrUpdate(ctx context.Context, opts CloneOrUpdateOptions) (
 	}
 	opts.Destination = absPath
 
-	logger.Debug("clone-or-update starting", "url", opts.URL, "destination", opts.Destination, "strategy", opts.Strategy)
+	logger.Debug("clone-or-update starting", "url", gitcmd.RedactURL(opts.URL), "destination", opts.Destination, "strategy", opts.Strategy)
 
 	// Check if target directory exists and is a git repository
 	exists, isGitRepo, err := checkTargetDirectory(opts.Destination)
@@ -223,7 +225,7 @@ func (c *client) performCloneOperation(ctx context.Context, opts CloneOrUpdateOp
 		Action:       "cloned",
 		StrategyUsed: opts.Strategy,
 		Success:      true,
-		Message:      fmt.Sprintf("Successfully cloned %s to %s", opts.URL, opts.Destination),
+		Message:      fmt.Sprintf("Successfully cloned %s to %s", gitcmd.RedactURL(opts.URL), opts.Destination),
 	}, nil
 }
 
@@ -547,7 +549,7 @@ func ExtractRepoNameFromURL(repoURL string) (string, error) {
 		// HTTP/HTTPS URLs: https://github.com/user/repo
 		parts := strings.Split(url, "/")
 		if len(parts) < 2 {
-			return "", fmt.Errorf("invalid HTTP/HTTPS URL format: %s", repoURL)
+			return "", fmt.Errorf("invalid HTTP/HTTPS URL format: %s", gitcmd.RedactURL(repoURL))
 		}
 		repoPath = parts[len(parts)-1]
 	case strings.Contains(url, "@") && strings.Contains(url, ":"):
@@ -556,14 +558,14 @@ func ExtractRepoNameFromURL(repoURL string) (string, error) {
 			// ssh://git@server.com/user/repo
 			parts := strings.Split(url, "/")
 			if len(parts) < 2 {
-				return "", fmt.Errorf("invalid SSH URL format: %s", repoURL)
+				return "", fmt.Errorf("invalid SSH URL format: %s", gitcmd.RedactURL(repoURL))
 			}
 			repoPath = parts[len(parts)-1]
 		} else {
 			// git@github.com:user/repo
 			colonIndex := strings.LastIndex(url, ":")
 			if colonIndex == -1 {
-				return "", fmt.Errorf("invalid SSH URL format: %s", repoURL)
+				return "", fmt.Errorf("invalid SSH URL format: %s", gitcmd.RedactURL(repoURL))
 			}
 			pathPart := url[colonIndex+1:]
 			parts := strings.Split(pathPart, "/")
@@ -573,7 +575,7 @@ func ExtractRepoNameFromURL(repoURL string) (string, error) {
 		// Fallback: try to extract from the last part of the path
 		parts := strings.Split(url, "/")
 		if len(parts) < 1 {
-			return "", fmt.Errorf("unable to extract repository name from URL: %s", repoURL)
+			return "", fmt.Errorf("unable to extract repository name from URL: %s", gitcmd.RedactURL(repoURL))
 		}
 		repoPath = parts[len(parts)-1]
 	}
@@ -581,12 +583,12 @@ func ExtractRepoNameFromURL(repoURL string) (string, error) {
 	// Clean up the repository name
 	repoPath = strings.TrimSpace(repoPath)
 	if repoPath == "" {
-		return "", fmt.Errorf("extracted repository name is empty from URL: %s", repoURL)
+		return "", fmt.Errorf("extracted repository name is empty from URL: %s", gitcmd.RedactURL(repoURL))
 	}
 
 	// Validate repository name (basic validation)
 	if strings.Contains(repoPath, " ") || strings.Contains(repoPath, "\t") {
-		return "", fmt.Errorf("invalid repository name extracted: %s", repoPath)
+		return "", fmt.Errorf("invalid repository name extracted: %s", gitcmd.RedactURL(repoPath))
 	}
 
 	return repoPath, nil

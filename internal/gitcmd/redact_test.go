@@ -1,0 +1,131 @@
+// Copyright (c) 2025 Gizzahub
+// SPDX-License-Identifier: MIT
+
+package gitcmd
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestRedactURL(t *testing.T) {
+	tests := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{"user and password", "https://oauth2:SECRET@host/r.git", "https://oauth2:***@host/r.git"},
+		{"token as username", "https://SECRET@host/r.git", "https://***@host/r.git"},
+		{"token with empty password", "https://SECRET:@host/r.git", "https://***:***@host/r.git"},
+		{"token with fixed password", "https://SECRET:x-oauth-basic@host/r.git", "https://***:***@host/r.git"},
+		{"empty username", "https://:SECRET@host/r.git", "https://:***@host/r.git"},
+		{"colon in password", "https://u:SEC:RET@host/r.git", "https://u:***@host/r.git"},
+		{"at sign in password", "https://u:SEC@RET@host/r.git", "https://u:***@host/r.git"},
+		{"percent encoding", "https://u:SEC%2FRET@host/r.git", "https://u:***@host/r.git"},
+		{"ssh password", "ssh://git:SECRET@host/r.git", "ssh://git:***@host/r.git"},
+		{"upper case scheme", "HTTPS://SECRET@host/r.git", "HTTPS://***@host/r.git"},
+		{"at sign in path", "https://u:SECRET@host/r@v1", "https://u:***@host/r@v1"},
+
+		{"slash in password", "https://u:SEC/RET@host/r.git", "https://u:***@host/r.git"},
+		{"question mark in password", "https://u:SEC?RET@host/r.git", "https://u:***@host/r.git"},
+		{"bad escape in password", "https://u:SEC%zzRET@host/r.git", "https://u:***@host/r.git"},
+		{"space in password", "https://u:SEC RET@host/r.git", "https://u:***@host/r.git"},
+		{"missing host", "https://u:SECRET/r.git", "https://u:***/r.git"},
+		{"missing scheme", "u:SECRET@host/r.git", "u:***@host/r.git"},
+		{"missing scheme, token only", "SECRET@host/r.git", "***@host/r.git"},
+
+		{"plain", "https://host/r.git", "https://host/r.git"},
+		{"port", "https://host:8080/r@v1", "https://host:8080/r@v1"},
+		{"ipv6", "http://[::1]:8080/r@v1", "http://[::1]:8080/r@v1"},
+		{"ssh user", "ssh://git@host:22/r.git", "ssh://git@host:22/r.git"},
+		{"scp", "git@host:org/r.git", "git@host:org/r.git"},
+		{"scp with at sign in path", "git@host:org/r@v1", "git@host:org/r@v1"},
+		{"file", "file:///srv/r@v1", "file:///srv/r@v1"},
+		{"local path", "../shared/r@v1", "../shared/r@v1"},
+		{"empty", "", ""},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := RedactURL(tt.in)
+			if got != tt.want {
+				t.Errorf("RedactURL(%q) = %q, want %q", tt.in, got, tt.want)
+			}
+			if again := RedactURL(got); again != got {
+				t.Errorf("RedactURL is not idempotent: %q became %q", got, again)
+			}
+		})
+	}
+}
+
+func TestRedactText(t *testing.T) {
+	tests := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{
+			"git error",
+			"fatal: unable to access 'https://oauth2:SECRET@host/r.git/': refused\n",
+			"fatal: unable to access 'https://oauth2:***@host/r.git/': refused\n",
+		},
+		{
+			"command line",
+			"git clone --branch main https://SECRET@host/r.git /tmp/a@b",
+			"git clone --branch main https://***@host/r.git /tmp/a@b",
+		},
+		{
+			"several URLs",
+			"https://a:SECRET@h1/x,https://SECRET@h2/y https://b:SECRET@h3",
+			"https://a:***@h1/x,https://***@h2/y https://b:***@h3",
+		},
+		{"option value", "remote.o.url=https://SECRET@host/r", "remote.o.url=https://***@host/r"},
+		{"slash in password", "to https://u:SEC/RET@host/r now", "to https://u:***@host/r now"},
+		{"cut off before the host", "to https://u:SECRET", "to https://u:***"},
+		{"nothing to hide", "a@b: see http://host:80: git@host:r, x://", "a@b: see http://host:80: git@host:r, x://"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := RedactText(tt.in); got != tt.want {
+				t.Errorf("RedactText(%q) = %q, want %q", tt.in, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestSanitizeErrorsHideCredentials(t *testing.T) {
+	urls := []string{
+		"https://u:SEC%zzRET@host/r.git",
+		"https://u:SEC/RET@host/r.git",
+		"https://u:SECRET@host:port/r.git",
+		"ftp://u:SECRET@host/r.git",
+		"https://u:SECRET@/r.git",
+		"u:SECRET@host/r.git",
+		"SECRET@host/r.git",
+	}
+	for _, value := range urls {
+		err := SanitizeURL(value)
+		if err == nil {
+			t.Errorf("SanitizeURL(%q) accepted the URL", value)
+			continue
+		}
+		assertHidden(t, err.Error())
+	}
+
+	for _, arg := range []string{"https://u:SEC$RET@host/r.git", "https://u:SEC\nRET@host/r.git", "https://SEC;RET@host/r.git"} {
+		_, err := SanitizeArgs([]string{"clone", arg})
+		if err == nil {
+			t.Errorf("SanitizeArgs accepted %q", arg)
+			continue
+		}
+		assertHidden(t, err.Error())
+	}
+}
+
+func assertHidden(t *testing.T, text string) {
+	t.Helper()
+	if strings.Contains(text, "SEC") || strings.Contains(text, "RET") {
+		t.Errorf("credentials in %q", text)
+	}
+}

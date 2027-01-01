@@ -126,7 +126,7 @@ func (c *client) Open(ctx context.Context, path string) (*Repository, error) {
 //
 //nolint:gocognit,gocyclo // TODO: Refactor clone logic into smaller functions
 func (c *client) Clone(ctx context.Context, opts CloneOptions) (*Repository, error) {
-	c.logger.Debug("Cloning repository from %s to %s", opts.URL, opts.Destination)
+	c.logger.Debug("Cloning repository from %s to %s", gitcmd.RedactURL(opts.URL), opts.Destination)
 
 	// Validate options
 	if opts.URL == "" {
@@ -148,7 +148,7 @@ func (c *client) Clone(ctx context.Context, opts CloneOptions) (*Repository, err
 	// config, or CLI) and flow to git as positional/flag values. Reject values
 	// that git could parse as options (e.g. --upload-pack=…) before use.
 	if err := gitcmd.SanitizeURL(opts.URL); err != nil {
-		return nil, &ValidationError{Field: "URL", Value: opts.URL, Reason: err.Error()}
+		return nil, &ValidationError{Field: "URL", Value: gitcmd.RedactURL(opts.URL), Reason: err.Error()}
 	}
 	if opts.Branch != "" {
 		if err := gitcmd.SanitizeBranchName(opts.Branch); err != nil {
@@ -204,7 +204,7 @@ func (c *client) Clone(ctx context.Context, opts CloneOptions) (*Repository, err
 		if !branchNotFound || opts.Branch == "" {
 			// Other git error
 			return nil, &gitcmd.GitError{
-				Command:  "git " + strings.Join(args, " "),
+				Command:  gitcmd.RedactText("git " + strings.Join(args, " ")),
 				ExitCode: result.ExitCode,
 				Stderr:   result.Stderr,
 			}
@@ -240,7 +240,7 @@ func (c *client) Clone(ctx context.Context, opts CloneOptions) (*Repository, err
 		}
 		if result.ExitCode != 0 {
 			return nil, &gitcmd.GitError{
-				Command:  "git " + strings.Join(argsWithoutBranch, " "),
+				Command:  gitcmd.RedactText("git " + strings.Join(argsWithoutBranch, " ")),
 				ExitCode: result.ExitCode,
 				Stderr:   result.Stderr,
 			}
@@ -262,7 +262,7 @@ func (c *client) Clone(ctx context.Context, opts CloneOptions) (*Repository, err
 		opts.Progress.Done()
 	}
 
-	c.logger.Info("Cloned repository from %s to %s", opts.URL, opts.Destination)
+	c.logger.Info("Cloned repository from %s to %s", gitcmd.RedactURL(opts.URL), opts.Destination)
 
 	// Open the cloned repository
 	return c.Open(ctx, opts.Destination)
