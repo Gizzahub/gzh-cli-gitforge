@@ -204,7 +204,7 @@ func (g gitRepo) currentBranch(ctx context.Context) (string, error) {
 
 // branchPair binds the abbreviated HEAD to the other value from the
 // same Git invocation. Do not split paths on whitespace or accept extra rows.
-func (g gitRepo) branchPair(ctx context.Context, common bool) (string, string, error) {
+func (g gitRepo) branchPair(ctx context.Context, common bool) (identity, branch string, err error) {
 	args := []string{"rev-parse", "HEAD", "--abbrev-ref", "HEAD"}
 	if common {
 		args = []string{"rev-parse", "--path-format=absolute", "--git-common-dir", "--abbrev-ref", "HEAD"}
@@ -219,7 +219,7 @@ func (g gitRepo) branchPair(ctx context.Context, common bool) (string, string, e
 	return parseBranchPair(r.Stdout, common)
 }
 
-func parseBranchPair(raw string, common bool) (string, string, error) {
+func parseBranchPair(raw string, common bool) (identity, branch string, err error) {
 	first, rest, ok := strings.Cut(raw, "\n")
 	branch, end, terminated := strings.Cut(rest, "\n")
 	if !ok || !terminated || end != "" || branch == "" {

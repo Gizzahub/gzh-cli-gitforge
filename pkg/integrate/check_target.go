@@ -128,7 +128,7 @@ func (p TargetPlan) releasesRemoteRef() bool {
 	return p.Release && p.Remote != "" && p.Integration.Name != "" && p.Branch == p.Remote+"/"+p.Integration.Name
 }
 
-func resolveTarget(ctx context.Context, g gitRepo, exec *gitcmd.Executor, opts CheckOptions) (TargetPlan, error) {
+func initialSourcePlan(ctx context.Context, g gitRepo, opts CheckOptions) (TargetPlan, error) {
 	var plan TargetPlan
 
 	implicitSource := strings.TrimSpace(opts.Branch) == ""
@@ -156,7 +156,16 @@ func resolveTarget(ctx context.Context, g gitRepo, exec *gitcmd.Executor, opts C
 		}
 	}
 	plan.HeadSHA = head
+	return plan, nil
+}
 
+func resolveTarget(ctx context.Context, g gitRepo, exec *gitcmd.Executor, opts CheckOptions) (TargetPlan, error) {
+	plan, err := initialSourcePlan(ctx, g, opts)
+	if err != nil {
+		return plan, err
+	}
+	implicitSource := strings.TrimSpace(opts.Branch) == ""
+	branch := plan.Branch
 	remote, err := detectRemote(ctx, g, branch)
 	if err != nil {
 		return plan, err
