@@ -454,23 +454,10 @@ const maxLinkHops = 255
 // repository, including the directories that symbolic links pass through.
 // Deleting any of them would delete the repository or make it unreachable.
 func (p *ForgePlanner) expectedDirs(repos []*provider.Repository) ([]os.FileInfo, error) {
-	// Clean the target like buildTargetPath does, so that both name the same
-	// directory. The working directory is not merged lexically: ".." after a
-	// symbolic link must leave the directory the link points to.
-	base := filepath.Clean(p.config.TargetPath)
-	if !filepath.IsAbs(base) {
-		cwd, err := os.Getwd()
-		if err != nil {
-			return nil, fmt.Errorf("resolve target directory before orphan cleanup: %w", err)
-		}
-		base = cwd + string(filepath.Separator) + base
-	}
-	if runtime.GOOS == "windows" {
-		// Windows itself resolves ".." lexically and knows drive-relative paths.
-		var err error
-		if base, err = filepath.Abs(p.config.TargetPath); err != nil {
-			return nil, fmt.Errorf("resolve target directory before orphan cleanup: %w", err)
-		}
+	// Cleaned like buildTargetPath does, so that both name the same directory.
+	base, err := walkablePath(p.config.TargetPath)
+	if err != nil {
+		return nil, fmt.Errorf("resolve target directory before orphan cleanup: %w", err)
 	}
 
 	dirs := make(map[string]os.FileInfo) // by physical path
@@ -483,6 +470,25 @@ func (p *ForgePlanner) expectedDirs(repos []*provider.Repository) ([]os.FileInfo
 		}
 	}
 	return slices.Collect(maps.Values(dirs)), nil
+}
+
+// walkablePath returns the cleaned name as an absolute path for collectDirs. The
+// working directory is not merged lexically: ".." after a symbolic link must
+// leave the directory the link points to.
+func walkablePath(name string) (string, error) {
+	name = filepath.Clean(name)
+	if runtime.GOOS == "windows" {
+		// Windows itself resolves ".." lexically and knows drive-relative paths.
+		return filepath.Abs(name)
+	}
+	if filepath.IsAbs(name) {
+		return name, nil
+	}
+	cwd, err := os.Getwd()
+	if err != nil {
+		return "", err
+	}
+	return cwd + string(filepath.Separator) + name, nil
 }
 
 // collectDirs walks the absolute path like the operating system does and adds

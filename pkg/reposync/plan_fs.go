@@ -8,8 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -30,7 +32,6 @@ func (FSPlanner) Plan(ctx context.Context, req PlanRequest) (Plan, error) {
 	}
 
 	actions := make([]Action, 0, len(req.Input.Repos))
-	desired := make(map[string]RepoSpec, len(req.Input.Repos))
 
 	for _, repo := range req.Input.Repos {
 		select {
@@ -42,13 +43,16 @@ func (FSPlanner) Plan(ctx context.Context, req PlanRequest) (Plan, error) {
 		repo.Strategy = effectiveStrategy(repo.Strategy, defaultStrategy)
 		repo.TargetPath = filepath.Clean(repo.TargetPath)
 
-		desired[repo.TargetPath] = repo
 		action := planForRepo(repo)
 		actions = append(actions, action)
 	}
 
 	if req.Options.CleanupOrphans && len(req.Options.Roots) > 0 {
-		actions = append(actions, findOrphans(ctx, req.Options.Roots, desired)...)
+		orphanActions, err := findOrphans(ctx, req.Options.Roots, req.Input.Repos)
+		if err != nil {
+			return Plan{}, err
+		}
+		actions = append(actions, orphanActions...)
 	}
 
 	return Plan{Actions: actions}, nil
@@ -105,35 +109,46 @@ func planForRepo(repo RepoSpec) Action {
 	}
 }
 
-func findOrphans(ctx context.Context, roots []string, desired map[string]RepoSpec) []Action {
-	var actions []Action
-	protected := buildProtectedDirs(desired)
-
+// findOrphans plans the deletion of the directories directly below the roots that
+// neither are nor lead to an expected repository. Directories are compared by
+// identity, because a root and a target path can spell the same one differently.
+//
+// Every path is checked before a root is listed, and a path that leaves open which
+// directory is meant fails the whole cleanup. Roots are listed as they were given,
+// because rewriting one could open a directory nobody asked to clean up.
+func findOrphans(ctx context.Context, roots []string, repos []RepoSpec) ([]Action, error) {
 	for _, root := range roots {
-		select {
-		case <-ctx.Done():
-			return actions
-		default:
+		if err := checkCleanupPath(root); err != nil {
+			return nil, fmt.Errorf("orphan cleanup root: %w", err)
+		}
+	}
+	keepDirs, err := repoDirs(repos)
+	if err != nil {
+		return nil, err
+	}
+
+	var actions []Action
+	for _, root := range roots {
+		if err := ctx.Err(); err != nil {
+			return nil, err
 		}
 
 		entries, err := os.ReadDir(root)
 		if err != nil {
-			continue
+			continue // Nothing to clean up in a root that cannot be read
 		}
 
 		for _, entry := range entries {
-			if !entry.IsDir() {
-				continue
-			}
 			name := entry.Name()
-			if name == ".git" || strings.HasPrefix(name, ".") {
+			if !entry.IsDir() || strings.HasPrefix(name, ".") {
 				continue
 			}
-			path := filepath.Clean(filepath.Join(root, name))
-			if _, ok := desired[path]; ok {
-				continue
+			path := filepath.Join(root, name)
+			keep, err := isAnyOf(path, keepDirs)
+			if err != nil {
+				return nil, err
 			}
-			if _, ok := protected[path]; ok {
+			if keep {
 				continue
 			}
 
@@ -149,26 +164,66 @@ func findOrphans(ctx context.Context, roots []string, desired map[string]RepoSpe
 		}
 	}
 
-	return actions
+	return actions, nil
 }
 
-func buildProtectedDirs(desired map[string]RepoSpec) map[string]struct{} {
-	protected := make(map[string]struct{}, len(desired))
-
-	for targetPath := range desired {
-		dir := filepath.Clean(filepath.Dir(targetPath))
-		for dir != "." && dir != string(filepath.Separator) && dir != targetPath {
-			protected[dir] = struct{}{}
-
-			parent := filepath.Clean(filepath.Dir(dir))
-			if parent == dir {
-				break
-			}
-			dir = parent
-		}
+// checkCleanupPath rejects a path that does not say which directory is meant. An
+// empty path names none. A leading "~" or "~user" was meant for the shell to
+// expand, but the file system takes it for a directory of that name, so the real
+// repositories would look like orphans. Such a directory can be given as "./~name".
+//
+// Planning cleans paths, which drops "link/.." although the system goes to the
+// parent of the link target. Each ".." must therefore lead to the same directory
+// before and after cleaning. If it leads nowhere before, only the cleaned path
+// names a directory, and there is nothing to confuse it with.
+func checkCleanupPath(path string) error {
+	if path == "" {
+		return errors.New("empty path")
+	}
+	if strings.HasPrefix(path, "~") {
+		return fmt.Errorf("path %q: expand ~ before planning", path)
 	}
 
-	return protected
+	for end := 1; end <= len(path); end++ {
+		atElementEnd := end == len(path) || os.IsPathSeparator(path[end])
+		if !atElementEnd || !strings.HasSuffix(path[:end], "..") {
+			continue
+		}
+		given, err := os.Stat(path[:end])
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("path %q: %w", path, err)
+		}
+		cleaned, err := os.Stat(filepath.Clean(path[:end]))
+		if err != nil {
+			return fmt.Errorf("path %q: %w", path, err)
+		}
+		if !os.SameFile(given, cleaned) {
+			return fmt.Errorf("path %q: names another directory than %q", path, filepath.Clean(path))
+		}
+	}
+	return nil
+}
+
+// repoDirs returns every existing directory on the way to the target path of a
+// repository, including the directories that symbolic links pass through.
+func repoDirs(repos []RepoSpec) ([]os.FileInfo, error) {
+	dirs := make(map[string]os.FileInfo) // by physical path
+	for _, repo := range repos {
+		if err := checkCleanupPath(repo.TargetPath); err != nil {
+			return nil, fmt.Errorf("target of repository %q before orphan cleanup: %w", repo.Name, err)
+		}
+		target, err := walkablePath(repo.TargetPath)
+		if err == nil {
+			err = collectDirs(dirs, target)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("resolve target path %q before orphan cleanup: %w", repo.TargetPath, err)
+		}
+	}
+	return slices.Collect(maps.Values(dirs)), nil
 }
 
 func isGitRepo(path string) bool {

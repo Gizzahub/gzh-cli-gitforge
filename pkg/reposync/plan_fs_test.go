@@ -173,14 +173,12 @@ func TestFindOrphans(t *testing.T) {
 		t.Fatalf("mkdir hidden: %v", err)
 	}
 
-	desired := map[string]RepoSpec{
-		desiredPath: {
-			Name:       "repo1",
-			TargetPath: desiredPath,
-		},
-	}
+	repos := []RepoSpec{{Name: "repo1", TargetPath: desiredPath}}
 
-	actions := findOrphans(context.Background(), []string{root}, desired)
+	actions, err := findOrphans(context.Background(), []string{root}, repos)
+	if err != nil {
+		t.Fatalf("findOrphans() error = %v", err)
+	}
 	if len(actions) != 1 {
 		t.Fatalf("expected 1 orphan action, got %d", len(actions))
 	}
