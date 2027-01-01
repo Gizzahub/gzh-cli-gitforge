@@ -203,6 +203,12 @@ func TestWorkspaceRemovalVetoFollowsConfigWorkspaces(t *testing.T) {
 			want:    declared,
 		},
 		{
+			name:    "generated config inherits the list",
+			files:   map[string]string{"org": "# AUTO-GENERATED\nparent: ../shared/base.yaml\nrepositories: []\n"},
+			parents: map[string]string{"shared/base.yaml": "repositories:\n  - path: old\n    url: https://example.invalid/old.git\n"},
+			want:    declared,
+		},
+		{
 			name:    "own list replaces that of the parent",
 			files:   map[string]string{"org": tools, "org/tools": inherits + mine},
 			parents: map[string]string{"far/away/base.yaml": declares},

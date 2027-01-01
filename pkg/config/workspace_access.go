@@ -212,9 +212,9 @@ func readAccessConfig(configPath, canonicalConfig string) (cfg Config, bases []s
 // it may be. Two kinds of declaration forbid it, in a config above dirPath or
 // one of configPaths: a read-only workspace that holds dirPath, and any
 // workspace or listed repository at or below dirPath, whether or not a sync
-// acts on it. A list that a sync generated does not count. A repository list
-// taken from `parent:` counts from the directory of the config that inherits it
-// and from that of the parent.
+// acts on it. The list that a sync generated for the owner does not count. A
+// repository list taken from `parent:` counts from the directory of the config
+// that inherits it, whoever wrote either file, and from that of the parent.
 //
 // The configs of config workspaces count too, at any depth, and also those
 // that sync.recursive does not turn on. A config inside a forge or git
@@ -239,7 +239,7 @@ func WorkspaceRemovalVeto(dirPath string, ownerReadOnly bool, configPaths ...str
 	}
 	var trail []string // of the config being read, itself included
 
-	visit := func(configPath, written string, ws *Workspace) error {
+	visit := func(configPath, written string, ws *Workspace, inherited bool) error {
 		declared, err := canonicalWorkspacePath(written)
 		if err != nil {
 			return err
@@ -262,7 +262,7 @@ func WorkspaceRemovalVeto(dirPath string, ownerReadOnly bool, configPaths ...str
 				reason = "a config declares it read-only"
 			}
 		}
-		if reason == "" && pathContains(dirAbs, declared) && !generatedListOf(configPath, owner) {
+		if reason == "" && pathContains(dirAbs, declared) && (inherited || !generatedListOf(configPath, owner)) {
 			reason = "a config declares a workspace there"
 		}
 		return nil
@@ -391,29 +391,27 @@ func declaredRepositories(canonicalConfig string) ([]string, ConfigKind, error) 
 
 // visitDeclaredWorkspaces calls visit for every workspace and every listed
 // repository a config declares, nested ones and those of its parents included.
-// For a listed repository ws is nil. The path is passed as written, with its
-// links unresolved: paths in the config of a linked directory start at the link.
-func visitDeclaredWorkspaces(configPath string, visit func(configPath, written string, ws *Workspace) error) error {
+// For a listed repository ws is nil, and inherited says that the path is the one
+// it has for a config that takes the list from `parent:`. The path is passed as
+// written, with its links unresolved: paths in the config of a linked directory
+// start at the link.
+func visitDeclaredWorkspaces(configPath string, visit declarationVisitor) error {
 	chain := declarationChain{visited: map[string]bool{}, visit: visit}
 	return chain.follow(configPath, nil)
 }
 
+type declarationVisitor func(configPath, written string, ws *Workspace, inherited bool) error
+
 // declarationChain visits what a config and its parents declare.
 type declarationChain struct {
 	visited map[string]bool
-	visit   func(configPath, written string, ws *Workspace) error
-}
-
-// listHeir is a config without a repository list, which takes the one of its
-// parent. The paths in that list start from the directories of the heir.
-type listHeir struct {
-	configPath string
-	bases      []string
+	visit   declarationVisitor
 }
 
 // follow visits the declarations of one config, then those of its parents.
-// heirs are the configs below it that still lack a repository list.
-func (c declarationChain) follow(configPath string, heirs []listHeir) error {
+// heirBases are the directories of the configs below it that still lack a
+// repository list: the paths in the list they inherit start there.
+func (c declarationChain) follow(configPath string, heirBases []string) error {
 	canonicalConfig, err := enterAccessConfig(configPath, c.visited)
 	if err != nil {
 		return err
@@ -429,23 +427,31 @@ func (c declarationChain) follow(configPath string, heirs []listHeir) error {
 		return err
 	}
 	visitHere := func(written string, ws *Workspace) error {
-		return c.visit(configPath, written, ws)
+		return c.visit(configPath, written, ws, false)
+	}
+	visitInherited := func(written string, ws *Workspace) error {
+		return c.visit(configPath, written, ws, true)
 	}
 	for _, base := range bases {
 		if err := visitWorkspaceMap(base, cfg.Workspaces, visitHere); err != nil {
 			return err
 		}
+		if err := visitRepositoryList(base, repositories, visitHere); err != nil {
+			return err
+		}
 	}
-	// A config that is only a parent here can also be used on its own.
-	self := listHeir{configPath: configPath, bases: bases}
-	if err := c.visitList(repositories, slices.Concat(heirs, []listHeir{self})); err != nil {
-		return err
+	for _, base := range heirBases {
+		if err := visitRepositoryList(base, repositories, visitInherited); err != nil {
+			return err
+		}
 	}
 	switch {
 	case len(repositories) > 0:
-		heirs = nil // The nearest list replaces those of the parents.
-	case kind == KindRepositories: // A workspace config inherits no list.
-		heirs = slices.Concat(heirs, []listHeir{self})
+		heirBases = nil // The nearest list replaces those of the parents.
+	case kind == KindRepositories:
+		// A workspace config inherits no list. Any other does, also one that is
+		// only a parent here: it can be used on its own.
+		heirBases = slices.Concat(heirBases, bases)
 	}
 	if cfg.Parent == "" {
 		return nil
@@ -455,23 +461,8 @@ func (c declarationChain) follow(configPath string, heirs []listHeir) error {
 		return err
 	}
 	for _, parent := range parents {
-		if err := c.follow(parent, heirs); err != nil {
+		if err := c.follow(parent, heirBases); err != nil {
 			return err
-		}
-	}
-	return nil
-}
-
-// visitList visits a repository list once for each config that uses it.
-func (c declarationChain) visitList(repositories []string, users []listHeir) error {
-	for _, user := range users {
-		visitUser := func(written string, ws *Workspace) error {
-			return c.visit(user.configPath, written, ws)
-		}
-		for _, base := range user.bases {
-			if err := visitRepositoryList(base, repositories, visitUser); err != nil {
-				return err
-			}
 		}
 	}
 	return nil
