@@ -320,14 +320,15 @@ cd ~/mydevbox
 # Health check 먼저
 report=$(gz-git forge status --timeout 30s -o json)
 
-# 동기화하면 안 되는 저장소: 원격 확인 실패, 커밋하지 않은 수정, push하지 않은 커밋 등
+# 먼저 확인할 저장소: 원격 확인 실패, 커밋하지 않은 수정, 추적하지 않는 파일, push하지 않은 커밋 등
 # 아직 clone하지 않은 저장소(경로 없음)는 동기화가 clone하므로 제외
 blocked=$(
     jq -r '.results[]
         | select((.network_status == "ok"
             and .worktree_status == "clean"
+            and .untracked_files == 0
             and (.divergence_type == "none" or .divergence_type == "fast-forward")) | not)
-        | [.path, .name, (.error // "worktree=\(.worktree_status) branch=\(.divergence_type)")] | @tsv' <<<"$report" |
+        | [.path, .name, (.error // "worktree=\(.worktree_status) untracked=\(.untracked_files) branch=\(.divergence_type)")] | @tsv' <<<"$report" |
         while IFS=$'\t' read -r path detail; do
             if [ -e "$path" ]; then echo "$detail"; fi
         done
@@ -338,13 +339,14 @@ if [ -n "$blocked" ]; then
     exit 1
 fi
 
-# 문제 없으면 동기화
-gz-git workspace sync
+# 문제 없으면 동기화. 기본 strategy인 reset 대신 pull을 지정해 로컬 커밋과 수정을 보존
+gz-git workspace sync --strategy pull
 ```
 
 - `forge status`는 문제가 있는 저장소를 찾아도 종료 코드가 `0`이므로, 종료 코드 대신 JSON 결과로 판단합니다.
 - 최신이거나 뒤처지기만 한 저장소, 아직 clone하지 않은 저장소만 있을 때 동기화합니다. 그 밖의 저장소가 하나라도 있으면 전체를 동기화하지 않고 종료 코드 `1`로 끝납니다.
-- 검사는 현재 체크아웃된 branch만 봅니다. 다른 branch에 push하지 않은 커밋이 있으면 기본 strategy인 `reset`이 지울 수 있습니다. 이를 피하려면 `repositories` 형식 config의 최상위에 `strategy: pull`을 지정합니다.
+- `--strategy pull`을 빼지 마세요. 기본값인 `reset`은 이 검사로 찾지 못하는 로컬 커밋을 지울 수 있습니다. 체크아웃하지 않은 branch의 커밋과, 원격 branch가 삭제된 branch의 커밋이 그런 경우입니다.
+- 추적하지 않는 파일이 있는 저장소도 막습니다. `pull`은 이런 저장소를 건너뛰고도 종료 코드 `0`으로 끝나므로, 막지 않으면 뒤처진 상태를 알 수 없습니다. 남겨 둘 파일은 `.gitignore`에 추가합니다.
 
 ### 3. Profile과 함께 사용
 
