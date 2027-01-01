@@ -151,9 +151,14 @@ func captureReclaimRemote(ctx context.Context, g gitRepo, opts reclaimOpts, befo
 	if err != nil {
 		return reclaimObservedTarget{}, err
 	}
-	selected, err := boundPushEndpoint(ctx, g, opts.Remote, opts.PushRemote)
-	if err != nil {
-		return reclaimObservedTarget{}, err
+	// Identical inputs share the validation above, scoped to this observation.
+	// A different selection still has to resolve independently and match.
+	selected := remote
+	if opts.Remote != r.Remote || opts.PushRemote != r.PushRemote {
+		selected, err = boundPushEndpoint(ctx, g, opts.Remote, opts.PushRemote)
+		if err != nil {
+			return reclaimObservedTarget{}, err
+		}
 	}
 	target := reclaimObservedTarget{Ref: "refs/heads/" + opts.TargetBranch}
 	target.PushEndpoint = remote
@@ -289,6 +294,18 @@ func finishGitReclaimProof(ctx context.Context, g gitRepo, opts reclaimOpts, out
 
 // verifyReclaimState proves local removal and the expected remote ref state.
 func verifyReclaimState(ctx context.Context, g gitRepo, worktree, branch, endpoint, retainedSHA string, failures []string) (after reclaimAfterInventory, updatedFailures []string) {
+	// All mutations have finished. Overlap independent observations, then
+	// join before reporting either outcome, including on cancellation.
+	type remoteObservation struct {
+		sha     string
+		present bool
+		err     error
+	}
+	result := make(chan remoteObservation, 1)
+	go func() {
+		sha, present, err := lsRemoteHead(ctx, g, endpoint, branch)
+		result <- remoteObservation{sha: sha, present: present, err: err}
+	}()
 	trees, err := g.listWorktrees(ctx)
 	if err != nil {
 		failures = append(failures, "verify worktree absence: "+err.Error())
@@ -310,7 +327,8 @@ func verifyReclaimState(ctx context.Context, g gitRepo, worktree, branch, endpoi
 	} else {
 		after.LocalBranchAbsent = !containsExactRef(refs, "refs/heads/"+branch)
 	}
-	remoteSHA, present, err := lsRemoteHead(ctx, g, endpoint, branch)
+	remote := <-result
+	remoteSHA, present, err := remote.sha, remote.present, remote.err
 	if err != nil {
 		if retainedSHA == "" {
 			failures = append(failures, "verify remote ref absence: "+err.Error())
