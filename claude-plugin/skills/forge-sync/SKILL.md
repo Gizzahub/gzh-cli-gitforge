@@ -154,11 +154,14 @@ ______________________________________________________________________
 
 ## Sync Strategies
 
-| Strategy | Behavior                                  |
-| -------- | ----------------------------------------- |
-| `reset`  | Hard reset to remote HEAD (discard local) |
-| `pull`   | Pull with merge (preserve local changes)  |
-| `fetch`  | Fetch only (no checkout, update refs)     |
+| Strategy  | Behavior                                          |
+| --------- | ------------------------------------------------- |
+| `reset`   | Hard reset to remote HEAD (discard local)         |
+| `pull`    | Pull with merge (preserve local changes)          |
+| `fetch`   | Fetch only (no checkout, update refs)             |
+| `rebase`  | Rebase local commits onto the remote              |
+| `skip`    | Clone if missing, leave existing unchanged        |
+| `reclone` | Delete the existing repository and clone it again |
 
 ```bash
 # Safe sync (preserve local changes)

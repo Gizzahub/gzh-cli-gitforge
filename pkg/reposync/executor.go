@@ -51,6 +51,10 @@ const (
 	StrategyFetch  Strategy = "fetch"
 	StrategyRebase Strategy = "rebase"
 
+	// StrategySkip clones a missing repository and leaves an existing one as it
+	// is: no fetch, no branch checkout, no remote changes.
+	StrategySkip Strategy = "skip"
+
 	// StrategyReclone deletes an existing repository and clones it again. It
 	// never deletes a directory that is not a git repository.
 	StrategyReclone Strategy = "reclone"

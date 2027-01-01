@@ -131,6 +131,7 @@ func (e GitExecutor) Execute(ctx context.Context, plan Plan, opts RunOptions, si
 }
 
 func (e GitExecutor) executeOne(ctx context.Context, client repo.Client, logger repo.Logger, action Action, opts RunOptions, sink ProgressSink) (ActionResult, error) {
+	action = SettleSkip(action, action.Repo.TargetPath)
 	sink.OnStart(action)
 
 	if opts.DryRun {
@@ -374,7 +375,7 @@ func prepareCloneOrUpdate(ctx context.Context, client repo.Client, logger repo.L
 		err = cleanup(err)
 		return clonePreparation{}, &ActionResult{Action: action, Message: fmt.Sprintf("target inspection failed: %v", err), Error: err}
 	}
-	freeTarget := strategy == repo.StrategyClone && !(existingTarget && isReclone(action.Strategy))
+	freeTarget := strategy == repo.StrategyClone && (!existingTarget || !isReclone(action.Strategy))
 	if freeTarget {
 		if err = requireFreeCloneTarget(action.Repo.TargetPath); err != nil {
 			err = cleanup(err)
@@ -620,11 +621,14 @@ func cloneIntoFreeTarget(ctx context.Context, client repo.Client, opts repo.Clon
 func toUpdateStrategy(action Action) (repo.UpdateStrategy, error) {
 	// A clone action always clones; prepareCloneOrUpdate decides whether it
 	// may delete an existing repository first.
-	if action.Type == ActionClone || isReclone(action.Strategy) {
+	if action.Type == ActionClone {
 		return repo.StrategyClone, nil
 	}
 
 	switch action.Strategy {
+	case StrategySkip, StrategyReclone, legacyReclone:
+		// An existing repository with the skip strategy never gets here.
+		return repo.StrategyClone, nil
 	case StrategyPull, "":
 		return repo.StrategyPull, nil
 	case StrategyFetch:

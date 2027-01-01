@@ -154,7 +154,7 @@ type RepositoriesBasicData struct {
 	Name         string
 	Team         string
 	Description  string
-	Strategy     string // reset|pull|rebase|fetch|reclone
+	Strategy     string // reset|pull|rebase|fetch|skip|reclone
 	Parallel     int
 	Repositories []RepoData
 }

@@ -171,6 +171,11 @@ func (d *deferredSync) findUnread(ctx context.Context, accessConfigs []string) {
 			d.miss("'%s' was not brought up to date", r.Action.Repo.TargetPath)
 		}
 	}
+	for _, r := range d.synced.Skipped {
+		if r.Action.Strategy == reposync.StrategySkip {
+			d.miss("'%s' was left as it is by the skip strategy", r.Action.Repo.TargetPath)
+		}
+	}
 	reported := resultPaths(d.synced, "")
 	for _, action := range d.planned {
 		path := action.Repo.TargetPath
@@ -209,8 +214,9 @@ func mayBeOutdated(ctx context.Context, r reposync.ActionResult) bool {
 		return status.IsDirty
 	case reposync.StrategyRebase, reposync.StrategyFetch:
 		return status.IsDirty || !containsRemoteTarget(ctx, r.Action.Repo, status.Branch)
-	case reposync.StrategyReset, reposync.StrategyReclone:
-		// Both replace the working tree with the remote state.
+	case reposync.StrategyReset, reposync.StrategyReclone, reposync.StrategySkip:
+		// Reset and reclone replace the working tree with the remote state, and
+		// a skip that succeeded was a fresh clone.
 	}
 	return false
 }

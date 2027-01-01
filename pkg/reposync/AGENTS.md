@@ -44,14 +44,14 @@ ______________________________________________________________________
 
 ## Key Types
 
-| Type          | Purpose                                         |
-| ------------- | ----------------------------------------------- |
-| `PlanRequest` | `PlanInput` + `PlanOptions`                     |
-| `RepoSpec`    | URL, target path, branch, auth, strategy        |
-| `Plan`        | `[]Action` — ordered list                       |
-| `Action`      | type (clone/pull/fetch/skip), spec, strategy    |
-| `Strategy`    | clone strategy: `mirror`, `standard`, `shallow` |
-| `AuthConfig`  | SSH key path or token                           |
+| Type          | Purpose                                             |
+| ------------- | --------------------------------------------------- |
+| `PlanRequest` | `PlanInput` + `PlanOptions`                         |
+| `RepoSpec`    | URL, target path, branch, auth, strategy            |
+| `Plan`        | `[]Action` — ordered list                           |
+| `Action`      | type (clone/pull/fetch/skip), spec, strategy        |
+| `Strategy`    | pull (default), reset, rebase, fetch, skip, reclone |
+| `AuthConfig`  | SSH key path or token                               |
 
 ______________________________________________________________________
 

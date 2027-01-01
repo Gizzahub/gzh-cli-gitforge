@@ -93,12 +93,12 @@ func TestFlatLoaderStrategyPrecedence(t *testing.T) {
 	}
 }
 
-// An unknown strategy must stop the load: reset would discard local work.
+// An unknown strategy must stop the load, not fall back to another one.
 func TestFlatLoaderRejectsUnresolvableStrategy(t *testing.T) {
 	for _, tc := range []struct{ name, child, want string }{
 		{"missing parent", "parent: ../missing.yaml\n", "missing.yaml"},
 		{"cyclic parent", "parent: ./\n", "circular parent reference"},
-		{"unsupported default", "defaults:\n  sync:\n    strategy: skip\n", `unknown strategy "skip"`},
+		{"unsupported default", "defaults:\n  sync:\n    strategy: mirror\n", `unknown strategy "mirror"`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), DefaultConfigFile)
@@ -173,7 +173,7 @@ func TestWorkspaceConfigStrategySpellings(t *testing.T) {
 		{name: "inherited strategy", parent: "strategy: reset\n", want: reposync.StrategyReset},
 		{name: "strategy over inherited sync.strategy", parent: "sync:\n  strategy: pull\n", root: "strategy: reset\n", want: reposync.StrategyReset},
 		{name: "defaults over inherited sync.strategy", parent: "sync:\n  strategy: pull\n", root: "defaults:\n  sync:\n    strategy: reset\n", want: reposync.StrategyReset},
-		{name: "unsupported strategy", root: "strategy: skip\n", wantErr: true},
+		{name: "unsupported strategy", root: "strategy: mirror\n", wantErr: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			base := t.TempDir()
@@ -270,10 +270,12 @@ func TestWorkspaceSyncFlatStrategyProtectsLocalWork(t *testing.T) {
 		wantErr, wantKept          bool
 	}{
 		// The control shows that the fixture loses its work under reset.
-		{name: "undeclared resets"},
+		{name: "declared reset", config: "strategy: reset\n"},
+		{name: "undeclared pulls", wantKept: true},
+		{name: "declared skip", config: "strategy: skip\n", wantKept: true},
 		{name: "defaults.sync.strategy pull", config: "defaults:\n  sync:\n    strategy: pull\n", wantKept: true},
 		{name: "--strategy pull over declared resets", config: "strategy: reset\n", repoStrategy: "reset", args: []string{"--strategy", "pull"}, wantKept: true},
-		{name: "unsupported declaration", config: "strategy: skip\n", args: []string{"--strategy", "pull"}, wantErr: true, wantKept: true},
+		{name: "unsupported declaration", config: "strategy: mirror\n", args: []string{"--strategy", "pull"}, wantErr: true, wantKept: true},
 		{name: "invalid --strategy", args: []string{"--strategy", "pul"}, wantErr: true, wantKept: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

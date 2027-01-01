@@ -28,6 +28,8 @@ func ParseStrategy(value string) (Strategy, error) {
 		return StrategyFetch, nil
 	case "rebase":
 		return StrategyRebase, nil
+	case "skip":
+		return StrategySkip, nil
 	case "reclone", legacyReclone:
 		return StrategyReclone, nil
 	default:

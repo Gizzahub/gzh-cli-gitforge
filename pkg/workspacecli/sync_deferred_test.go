@@ -85,6 +85,10 @@ func TestRecursiveSyncDeletesOrphansLast(t *testing.T) {
 			strategy: "fetch", staleB: ".git/marker", kept: true, output: "was not brought up to date",
 		},
 		{
+			name: "sibling left alone by skip", a: forge("../shared", "first"), b: list("../shared/old"),
+			strategy: "skip", staleB: ".git/marker", kept: true, output: "was left as it is by the skip strategy",
+		},
+		{
 			name: "sibling whose rebase was aborted", a: forge("../shared", "first"), b: list("../shared/old"),
 			strategy: "rebase", staleB: ".git/marker", localB: list("../elsewhere"), kept: true, output: "was not brought up to date",
 		},

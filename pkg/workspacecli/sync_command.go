@@ -101,7 +101,7 @@ Preview Behavior:
         Files: ~3 modified, -1 deleted
 
 Config File Structure (Reference):
-  strategy: pull  # pull|reset|rebase|fetch|reclone
+  strategy: pull  # pull|reset|rebase|fetch|skip|reclone
   parallel: 4
   repositories:
     - name: my-project
@@ -559,7 +559,7 @@ Config File Structure (Reference):
 	}
 
 	cmd.Flags().StringVarP(&configPath, "config", "c", "", "Path to config file (auto-detects "+DefaultConfigFile+")")
-	cmd.Flags().StringVar(&strategy, "strategy", "", "Strategy override (reset|pull|rebase|fetch|reclone)")
+	cmd.Flags().StringVar(&strategy, "strategy", "", "Strategy override (reset|pull|rebase|fetch|skip|reclone)")
 	cmd.Flags().IntVar(&parallel, "parallel", 0, "Parallel workers (overrides config)")
 	cmd.Flags().IntVar(&maxRetries, "max-retries", 0, "Retry attempts per repo (overrides config)")
 	cmd.Flags().BoolVar(&resume, "resume", false, "Resume from previous state")
@@ -2235,10 +2235,10 @@ func buildSyncSummary(actions []reposync.Action) syncSummary {
 // analyzeRepoChanges performs detailed analysis of changes for a repository.
 // Returns nil if repository doesn't exist yet (new clone) or analysis fails.
 // updateTouchesWorktree reports whether an update action can change the
-// working tree. Only the fetch strategy leaves it alone; the executor runs an
-// unset Action.Strategy as reset, so that case keeps the warning too.
+// working tree. The fetch strategy leaves it alone, and the skip strategy only
+// clones what is missing.
 func updateTouchesWorktree(action reposync.Action) bool {
-	return action.Strategy != reposync.StrategyFetch
+	return action.Strategy != reposync.StrategyFetch && action.Strategy != reposync.StrategySkip
 }
 
 func analyzeRepoChanges(ctx context.Context, action reposync.Action) (*RepoChanges, error) { //nolint:unparam // error is always nil; kept for consistent error-return interface

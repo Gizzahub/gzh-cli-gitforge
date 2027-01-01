@@ -28,7 +28,7 @@ gz-git workspace init ~/mydevbox -d 3
 # Config kind 선택 (workspace 또는 repositories)
 gz-git workspace init . --kind repositories
 
-# Sync strategy 선택 (reset, pull, rebase, fetch, reclone)
+# Sync strategy 선택 (reset, pull, rebase, fetch, skip, reclone)
 gz-git workspace init . --strategy pull
 
 # 제외 패턴
@@ -55,12 +55,14 @@ gz-git workspace init . --output-file myworkspace.yaml
 
 ### Strategy 옵션
 
-| Strategy | 설명                              |
-| -------- | --------------------------------- |
-| `reset`  | git fetch + reset --hard          |
-| `pull`   | git pull (기본값)                 |
-| `fetch`  | git fetch만                       |
-| `rebase` | git fetch + rebase                |
+| Strategy  | 설명                               |
+| --------- | ---------------------------------- |
+| `reset`   | git fetch + reset --hard           |
+| `pull`    | git pull (기본값)                  |
+| `fetch`   | git fetch만                        |
+| `rebase`  | git fetch + rebase                 |
+| `skip`    | 없으면 clone, 있으면 건드리지 않음 |
+| `reclone` | 기존 저장소를 지우고 다시 clone    |
 
 ### 생성되는 config
 
@@ -238,13 +240,14 @@ git -C /path/to/repo config --local workflow.integrationBranch master
 
 ### Strategy
 
-| Strategy  | 동작                              |
-| --------- | --------------------------------- |
-| `reset`   | git fetch + reset --hard          |
-| `pull`    | git pull (기본값)                 |
-| `fetch`   | git fetch만                       |
-| `rebase`  | git fetch + rebase                |
-| `reclone` | 기존 저장소를 지우고 다시 clone   |
+| Strategy  | 동작                               |
+| --------- | ---------------------------------- |
+| `reset`   | git fetch + reset --hard           |
+| `pull`    | git pull (기본값)                  |
+| `fetch`   | git fetch만                        |
+| `rebase`  | git fetch + rebase                 |
+| `skip`    | 없으면 clone, 있으면 건드리지 않음 |
+| `reclone` | 기존 저장소를 지우고 다시 clone    |
 
 기본값은 `pull`입니다. 커밋하지 않은 파일이 있는 저장소는 건너뜁니다. upstream이 없는 브랜치는
 오류로 표시하고, 원격과 갈라진 브랜치는 git의 `pull` 설정(`pull.rebase`, `pull.ff`)을 따릅니다.
@@ -252,6 +255,9 @@ git -C /path/to/repo config --local workflow.integrationBranch master
 필요한 저장소에만 선언하세요. 이전 버전의 기본값은 `reset`이었습니다. 원격과 똑같이 맞추려면
 `strategy: reset`을 직접 적어야 합니다. `--strategy`에 모르는 값을 주면 아무 저장소도
 건드리지 않고 오류로 끝납니다.
+
+`skip`은 없는 저장소만 clone합니다. 이미 있는 저장소는 fetch, 브랜치 전환, remote 추가를 하지 않고
+`--push`에서도 제외합니다.
 
 어떤 strategy도 git 저장소가 아닌 폴더를 지우지 않습니다. 저장소를 받을 경로에 비어 있지 않은
 일반 폴더가 있으면 그 경로를 밝힌 오류로 끝납니다.
@@ -309,12 +315,13 @@ forge workspace의 `cleanupOrphans`는 그 workspace 디렉터리 바로 아래�
 - 원격의 최신 상태로 맞추지 못한 저장소가 있을 때. 예를 들어 `reset`이 아닌 전략에서
   커밋하지 않은 파일이 있거나, `rebase`가 충돌해 취소됐거나, `fetch`만 해서 설정한 원격
   브랜치(없으면 원격의 기본 브랜치)보다 뒤처진 경우입니다.
+- `skip`으로 건드리지 않은 저장소가 있을 때
 - `--recursive-depth`를 넘는 등의 이유로 동기화하지 않은 config가 있을 때
 
 이 옵션이 없으면 저장소 안의 config를 읽지 않으므로, 그 config에만 있는 선언은 삭제를 막지
 못합니다.
 
-`repositories:` 목록이 있는 파일에서 3번, 4번, 6번으로 찾은 값이 `skip`처럼 지원하지
+`repositories:` 목록이 있는 파일에서 3번, 4번, 6번으로 찾은 값이 `mirror`처럼 지원하지
 않는 값이거나, 값을 찾으려고 연 `parent:` 파일을 읽을 수 없거나 서로 순환하면
 기본값으로 넘어가지 않고 오류로 끝납니다. `--strategy`를 주어도 마찬가지입니다.
 5번과 7번의 값은 실제로 적용될 때만 검사합니다. `--recurse-workspaces`로 찾은 config의
@@ -493,7 +500,7 @@ Errors:
 
 Suggestions:
   → Add 'kind: workspace' for hierarchical config or 'kind: repositories' for flat list
-  → Add 'strategy: pull' (or reset, rebase, fetch, reclone) to specify sync behavior
+  → Add 'strategy: pull' (or reset, rebase, fetch, skip, reclone) to specify sync behavior
 
 Found: 1 error(s)
 Error: validation failed with 1 error(s)
@@ -529,12 +536,14 @@ No issues found.
 
 ### Strategy 값
 
-| 값       | 설명                     |
-| -------- | ------------------------ |
-| `reset`  | git fetch + reset --hard |
-| `pull`   | git pull                 |
-| `rebase` | git fetch + rebase       |
-| `fetch`  | git fetch만              |
+| 값        | 설명                               |
+| --------- | ---------------------------------- |
+| `reset`   | git fetch + reset --hard           |
+| `pull`    | git pull                           |
+| `rebase`  | git fetch + rebase                 |
+| `fetch`   | git fetch만                        |
+| `skip`    | 없으면 clone, 있으면 건드리지 않음 |
+| `reclone` | 기존 저장소를 지우고 다시 clone    |
 
 ## generate-config
 

@@ -45,7 +45,7 @@ metadata:
   description: My development workspace
 
 # Sync settings (optional)
-strategy: pull       # pull | reset | rebase | fetch | reclone
+strategy: pull       # pull | reset | rebase | fetch | skip | reclone
 parallel: 10         # concurrent workers
 maxRetries: 3        # retry failed ops
 cleanupOrphans: false
@@ -87,7 +87,7 @@ repositories:
 | -------- | -------------------------------------------- |
 | `reset`  | Hard reset to remote (discard local changes) |
 | `pull`   | Pull with merge (preserve local changes)     |
-| `skip`   | Skip sync (useful for submodules)            |
+| `skip`   | Clone if missing, leave existing unchanged   |
 
 ______________________________________________________________________
 

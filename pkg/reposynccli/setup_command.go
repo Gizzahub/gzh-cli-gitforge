@@ -226,13 +226,9 @@ func (f CommandFactory) executeSyncFromWizard(ctx context.Context, cmd *cobra.Co
 	orchestrator := reposync.NewOrchestrator(planner, executor, nil)
 
 	// Build plan request
-	strategy, err := reposync.ParseStrategy("reset")
-	if err != nil {
-		return fmt.Errorf("invalid strategy: %w", err)
-	}
 	planReq := reposync.PlanRequest{
 		Options: reposync.PlanOptions{
-			DefaultStrategy: strategy,
+			DefaultStrategy: reposync.DefaultStrategy,
 		},
 	}
 

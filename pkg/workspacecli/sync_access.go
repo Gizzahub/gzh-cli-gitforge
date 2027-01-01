@@ -92,15 +92,15 @@ func settleActions(actions []reposync.Action, baseDir string, accessConfigs []st
 		case err != nil:
 			unknown[accessPathKey(target, baseDir)] = true
 			warn("Not pushing, and keeping the recorded access, where access cannot be determined: %v", err)
-			// Every other strategy, an empty one included, discards local work.
+			// Every other strategy can discard local work.
 			if !slices.Contains([]reposync.Strategy{
-				reposync.StrategyPull, reposync.StrategyFetch, reposync.StrategyRebase,
+				reposync.StrategyPull, reposync.StrategyFetch, reposync.StrategyRebase, reposync.StrategySkip,
 			}, action.Strategy) {
 				warn("Using 'pull' instead of '%s' where access cannot be determined: %v", action.Strategy, err)
 				action.Strategy = reposync.StrategyPull
 			}
 		}
-		settled = append(settled, action)
+		settled = append(settled, reposync.SettleSkip(action, absoluteFrom(target, baseDir)))
 	}
 	return settled, unknown, warnings
 }

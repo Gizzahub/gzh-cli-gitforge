@@ -9,7 +9,7 @@ version: 1
 kind: repositories
 
 # Sync settings
-strategy: pull        # pull|reset|rebase|fetch|reclone
+strategy: pull        # pull|reset|rebase|fetch|skip|reclone
 parallel: 4
 maxRetries: 3
 cleanupOrphans: false
