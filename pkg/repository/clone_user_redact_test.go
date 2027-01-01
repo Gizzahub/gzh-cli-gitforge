@@ -4,6 +4,7 @@
 package repository
 
 import (
+	"context"
 	"path/filepath"
 	"testing"
 )
@@ -44,4 +45,16 @@ func TestCloneDestinationLeavesOutCredentials(t *testing.T) {
 		}
 		assertNoSecret(t, "destination", got)
 	}
+}
+
+// Like git@host:path this URL has no scheme, but it fails without a network.
+func TestFailedCloneErrorHidesTokenParameter(t *testing.T) {
+	_, err := NewClient().Clone(context.Background(), CloneOptions{
+		URL:         "./missing.git?private_token=SECRET",
+		Destination: filepath.Join(t.TempDir(), "r"),
+	})
+	if err == nil {
+		t.Fatal("cloning a missing repository succeeded")
+	}
+	assertNoSecret(t, "error", err.Error())
 }

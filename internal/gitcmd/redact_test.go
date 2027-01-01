@@ -118,6 +118,12 @@ func TestRedactText(t *testing.T) {
 		{"option value", "remote.o.url=https://SECRET@host/r", "remote.o.url=https://***@host/r"},
 		{"slash in password", "to https://u:SEC/RET@host/r now", "to https://u:***@host/r now"},
 		{"cut off before the host", "to https://u:SECRET", "to https://u:***"},
+		{
+			"token parameter without a scheme",
+			"git clone git@h:own/r.git?private_token=SECRET /tmp/r (exit code 128)\nfatal: 'git@h:own/r.git?private_token=SECRET' failed",
+			"git clone git@h:own/r.git?private_token=*** /tmp/r (exit code 128)\nfatal: 'git@h:own/r.git?private_token=***' failed",
+		},
+		{"token fragment without a scheme", "clone git@h:own/r#token=SECRET now", "clone git@h:own/r#token=*** now"},
 		{"nothing to hide", "a@b: see http://host:80: git@host:r, x://", "a@b: see http://host:80: git@host:r, x://"},
 	}
 

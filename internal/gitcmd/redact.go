@@ -19,6 +19,10 @@ const oauthBasicFiller = "x-oauth-basic"
 // urlInText matches a URL up to the next whitespace.
 var urlInText = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.-]*://\S*`)
 
+// paramInText matches a token parameter up to the next whitespace. Remotes such
+// as git@host:path have no scheme, so urlInText does not find theirs.
+var paramInText = regexp.MustCompile(`(?i)[?&#](?:access_|private_|oauth_|job_)?token=\S+`)
+
 // schemeAtEnd captures the scheme of a URL that directly follows a host. Only
 // whole, known schemes count, because a username can precede "://" as well.
 var schemeAtEnd = regexp.MustCompile(`(?i)(?:^|[^\w+.-])((?:https?|ssh|git|ftps?|file):)$`)
@@ -61,9 +65,11 @@ func RedactURL(value string) string {
 }
 
 // RedactText hides the credentials of every URL inside free text, such as the
-// error output of git or a command line.
+// error output of git or a command line. Without a scheme it recognizes only
+// token parameters, because user:secret@host is ambiguous in a sentence.
 func RedactText(text string) string {
-	return urlInText.ReplaceAllStringFunc(text, redactURLs)
+	text = urlInText.ReplaceAllStringFunc(text, redactURLs)
+	return paramInText.ReplaceAllStringFunc(text, redactParams)
 }
 
 // isLocalPath reports whether the value starts like a file path. "//" does not
